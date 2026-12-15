@@ -66,8 +66,8 @@ integration: ## Run unit and integration tests against a disposable PostgreSQL
 live: ## Run the opt-in test against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
 	$(GO) test -count=1 -run Live -v ./internal/stripe/
 
-run: ## Run till with the configuration file CONFIG, deploy/till.yaml by default
-	$(GO) run ./cmd/till -config $(or $(CONFIG),deploy/till.yaml)
+run: ## Run till with the configuration file CONFIG, deploy/till.toml by default
+	$(GO) run ./cmd/till -config $(or $(CONFIG),deploy/till.toml)
 
 build: ## Build bin/till
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/till ./cmd/till

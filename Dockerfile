@@ -24,4 +24,4 @@ COPY --from=build /out/till /till
 USER 65532:65532
 EXPOSE 8080/tcp 9090/tcp 9100/tcp
 ENTRYPOINT ["/till"]
-CMD ["-config", "/etc/till/till.yaml"]
+CMD ["-config", "/etc/till/till.toml"]

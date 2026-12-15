@@ -12,24 +12,16 @@ import (
 	"github.com/luminyra/till/internal/till"
 )
 
-const good = `apps:
-  - id: shop
-    keys: [till_sk_0123456789abcdefghijklmnopqrstuv]
-    top_up: {currencies: [usd], min: 100, max: 10000}
-    webhook: {url: "https://shop.example/hooks/till", secrets: ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"], types: ["payment.*"]}
-auth:
-  issuer: https://auth.example.com
-  gateway_secrets: ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="]
-stripe:
-  secret_key: sk_test_123
-  webhook_secrets: [whsec_abc]
-database: {url: "postgres://till@localhost/till"}
+const good = `apps = [{ id = "shop", keys = ["till_sk_0123456789abcdefghijklmnopqrstuv"], top_up = { currencies = ["usd"], min = 100, max = 10000 }, webhook = { url = "https://shop.example/hooks/till", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"], types = ["payment.*"] } }]
+auth = { issuer = "https://auth.example.com", gateway_secrets = ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="] }
+stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }
+database = { url = "postgres://till@localhost/till" }
 `
 
-func load(t *testing.T, yaml string, env map[string]string) (till.Config, error) {
+func load(t *testing.T, doc string, env map[string]string) (till.Config, error) {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "till.yaml")
-	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
+	file := filepath.Join(t.TempDir(), "till.toml")
+	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return till.Load([]string{"-config", file}, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, &bytes.Buffer{})
@@ -50,20 +42,20 @@ func TestLoad(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	bad := map[string]string{
-		"no apps":         "apps: []\n",
-		"app id":          "apps: [{id: 'a b'}]\n",
-		"twice":           "apps: [{id: a}, {id: a}]\n",
-		"short key":       "apps: [{id: a, keys: [till_sk_short]}]\n",
-		"same key":        "apps: [{id: a, keys: [till_sk_0123456789abcdefghijklmnopqrstuv]}, {id: b, keys: [till_sk_0123456789abcdefghijklmnopqrstuv]}]\n",
-		"hook url":        "apps: [{id: a, webhook: {url: 'ftp://x', secrets: [nope]}}]\n",
-		"hook secrets":    "apps: [{id: a, webhook: {url: 'https://x'}}]\n",
-		"hook types":      "apps: [{id: a, webhook: {url: 'https://x', secrets: ['whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'], types: [user.*]}}]\n",
-		"top-up currency": "apps: [{id: a, top_up: {currencies: [dollars]}}]\n",
-		"top-up bounds":   "apps: [{id: a, top_up: {min: 10, max: 5}}]\n",
+		"no apps":         "apps = []\n",
+		"app id":          "apps = [{ id = \"a b\" }]\n",
+		"twice":           "apps = [{ id = \"a\" }, { id = \"a\" }]\n",
+		"short key":       "apps = [{ id = \"a\", keys = [\"till_sk_short\"] }]\n",
+		"same key":        "apps = [{ id = \"a\", keys = [\"till_sk_0123456789abcdefghijklmnopqrstuv\"] }, { id = \"b\", keys = [\"till_sk_0123456789abcdefghijklmnopqrstuv\"] }]\n",
+		"hook url":        "apps = [{ id = \"a\", webhook = { url = \"ftp://x\", secrets = [\"nope\"] } }]\n",
+		"hook secrets":    "apps = [{ id = \"a\", webhook = { url = \"https://x\" } }]\n",
+		"hook types":      "apps = [{ id = \"a\", webhook = { url = \"https://x\", secrets = [\"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw\"], types = [\"user.*\"] } }]\n",
+		"top-up currency": "apps = [{ id = \"a\", top_up = { currencies = [\"dollars\"] } }]\n",
+		"top-up bounds":   "apps = [{ id = \"a\", top_up = { min = 10, max = 5 } }]\n",
 	}
-	base := strings.SplitN(good, "auth:", 2)[1]
+	base := strings.SplitN(good, "auth =", 2)[1]
 	for name, apps := range bad {
-		if _, err := load(t, apps+"auth:"+base, nil); err == nil {
+		if _, err := load(t, apps+"auth ="+base, nil); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
 	}
@@ -88,11 +80,11 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: want an error", name)
 		}
 	}
-	noIssuer := strings.Replace(good, "  issuer: https://auth.example.com\n", "", 1)
+	noIssuer := strings.Replace(good, `issuer = "https://auth.example.com", `, "", 1)
 	if _, err := load(t, noIssuer, nil); err == nil {
 		t.Error("gateway secrets without an issuer: want an error")
 	}
-	backendsOnly := strings.Replace(noIssuer, "  gateway_secrets: [\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=\"]\n", "", 1)
+	backendsOnly := strings.Replace(noIssuer, `gateway_secrets = ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="]`, "", 1)
 	if _, err := load(t, backendsOnly, nil); err != nil {
 		t.Errorf("backends only: %v", err)
 	}

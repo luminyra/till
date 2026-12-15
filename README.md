@@ -42,8 +42,8 @@ Three modules:
 ```sh
 go install github.com/luminyra/till/cmd/till@latest
 till key                                   # a key for your app's backend
-till check -config deploy/till.yaml        # validate the configuration
-till -config deploy/till.yaml              # serve
+till check -config deploy/till.toml        # validate the configuration
+till -config deploy/till.toml              # serve
 ```
 
 In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and put its signing secret in `stripe.webhook_secrets`.
@@ -154,7 +154,7 @@ Errors carry a reason in domain `till.luminyra.dev`:
 
 ## Configuration
 
-YAML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.yaml](deploy/till.yaml).
+TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

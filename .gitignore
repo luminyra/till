@@ -3,7 +3,7 @@
 /till
 /coverage.out
 *.pem
-*.local.yaml
+*.local.toml
 /deploy/postgres-password
 *.out
 *.test

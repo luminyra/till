@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+Released as `sdk/v0.2.0`.
+
+### Changed
+
+- **Breaking:** `ClientConfig` carries `toml` tags instead of `yaml` tags, for configuration files in TOML.
+
 ## [0.1.0] - 2026-12-15
 
 Released as `sdk/v0.1.0`.

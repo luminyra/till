@@ -19,15 +19,15 @@ const KeyPrefix = "till_sk_"
 const authorizationKey = "authorization"
 
 // ClientConfig says how a backend reaches till. Its tags let
-// github.com/luminyra/conf and YAML decoders fill it.
+// github.com/luminyra/conf and TOML decoders fill it.
 type ClientConfig struct {
 	// Address is till's gRPC address, host:port.
-	Address string `yaml:"address" json:"address" env:"ADDRESS" required:"true" usage:"till's gRPC address, host:port"`
+	Address string `toml:"address" json:"address" env:"ADDRESS" required:"true" usage:"till's gRPC address, host:port"`
 	// Key is the app's till key, till_sk_.
-	Key string `yaml:"key" json:"key" env:"KEY" secret:"true" required:"true" usage:"the app's till key, till_sk_"`
+	Key string `toml:"key" json:"key" env:"KEY" secret:"true" required:"true" usage:"the app's till key, till_sk_"`
 	// Insecure connects without TLS, inside a private network only: the key
 	// is sent in the clear.
-	Insecure bool `yaml:"insecure" json:"insecure" env:"INSECURE" usage:"connect without TLS, inside a private network only"`
+	Insecure bool `toml:"insecure" json:"insecure" env:"INSECURE" usage:"connect without TLS, inside a private network only"`
 }
 
 // Client calls till as an app's backend. It is safe for concurrent use.

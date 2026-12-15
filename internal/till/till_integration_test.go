@@ -153,17 +153,11 @@ func start(t *testing.T) *app {
 	natsURL := startNATS(t)
 	dbURL := dbtest.URL(t)
 
-	file := filepath.Join(t.TempDir(), "till.yaml")
-	yaml := fmt.Sprintf(`apps:
-  - id: shop
-    keys: [%s]
-    top_up: {currencies: [usd], min: 100, max: 100000}
-    webhook: {url: %q, secrets: [%q]}
-  - id: other
-    keys: [till_sk_otherotherotherotherotherother12]
-log: {level: debug}
+	file := filepath.Join(t.TempDir(), "till.toml")
+	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
+log = { level = "debug" }
 `, tillKey, hooks.URL, hookSecret.Encode())
-	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := till.Load([]string{"-config", file}, func(name string) (string, bool) {

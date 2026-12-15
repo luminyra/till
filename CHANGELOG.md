@@ -7,6 +7,15 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+Released as `v0.2.0`.
+
+### Changed
+
+- **Breaking:** the configuration file, and the Consul key, are TOML. `deploy/till.yaml` is now `deploy/till.toml`, and the image runs `-config /etc/till/till.toml`. Sections become tables such as `[stripe]`, and each app is an `[[apps]]` table. Environment variables and flags are unchanged.
+- Requires ward/sdk v0.6.0, seal v0.7.0, conf v0.5.0, cask v0.5.0, sl v0.7.0, srv v0.7.0, dove nats/v0.7.0, outbox/v0.4.0 and obs/telemetry v0.7.0.
+
 ## [0.1.0] - 2026-12-15
 
 Released as `v0.1.0`.

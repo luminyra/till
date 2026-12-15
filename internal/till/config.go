@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/luminyra/cask"
-	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/conf"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
@@ -32,171 +32,171 @@ import (
 	"github.com/luminyra/veto"
 )
 
-// Config is till's configuration, read from a YAML file and TILL_
+// Config is till's configuration, read from a TOML file and TILL_
 // variables.
 type Config struct {
 	// Apps are the apps whose backends and users till serves.
-	Apps []App `yaml:"apps"`
+	Apps []App `toml:"apps"`
 	// Auth checks the access tokens of the apps' users. Without an issuer,
 	// only backends, with their till keys, may call.
-	Auth Auth `yaml:"auth" env:"AUTH"`
+	Auth Auth `toml:"auth" env:"AUTH"`
 	// Stripe is the one Stripe account that takes the payments.
-	Stripe Stripe `yaml:"stripe" env:"STRIPE"`
+	Stripe Stripe `toml:"stripe" env:"STRIPE"`
 	// Payments tunes the payments and the polling for what webhooks missed.
-	Payments Payments `yaml:"payments" env:"PAYMENTS"`
+	Payments Payments `toml:"payments" env:"PAYMENTS"`
 	// Reconciliation matches each day's balance transactions.
-	Reconciliation Reconciliation `yaml:"reconciliation" env:"RECONCILIATION"`
+	Reconciliation Reconciliation `toml:"reconciliation" env:"RECONCILIATION"`
 	// Database is PostgreSQL.
-	Database cask.PoolConfig `yaml:"database" env:"DATABASE"`
+	Database cask.PoolConfig `toml:"database" env:"DATABASE"`
 	// Events publishes events to NATS JetStream.
-	Events Events `yaml:"events" env:"EVENTS"`
+	Events Events `toml:"events" env:"EVENTS"`
 	// Webhooks tunes the delivery of the apps' webhooks.
-	Webhooks Webhooks `yaml:"webhooks" env:"WEBHOOKS"`
+	Webhooks Webhooks `toml:"webhooks" env:"WEBHOOKS"`
 
-	HTTP      HTTP             `yaml:"http" env:"HTTP"`
-	GRPC      GRPC             `yaml:"grpc" env:"GRPC"`
-	Internal  Internal         `yaml:"internal" env:"INTERNAL"`
-	Log       sl.Config        `yaml:"log" env:"LOG"`
-	Telemetry telemetry.Config `yaml:"telemetry" env:"TELEMETRY"`
-	Lifecycle srv.Config       `yaml:"lifecycle" env:"LIFECYCLE"`
+	HTTP      HTTP             `toml:"http" env:"HTTP"`
+	GRPC      GRPC             `toml:"grpc" env:"GRPC"`
+	Internal  Internal         `toml:"internal" env:"INTERNAL"`
+	Log       sl.Config        `toml:"log" env:"LOG"`
+	Telemetry telemetry.Config `toml:"telemetry" env:"TELEMETRY"`
+	Lifecycle srv.Config       `toml:"lifecycle" env:"LIFECYCLE"`
 }
 
 // App is an app that till takes payments for.
 type App struct {
 	// ID is the app's ID, as ward knows it: the audience of its users'
 	// access tokens.
-	ID string `yaml:"id"`
+	ID string `toml:"id"`
 	// Keys are the app's till keys, which its backend calls with, each
 	// starting with till_sk_. Several allow rotation; till key makes one.
-	Keys []string `yaml:"keys" secret:"true"`
+	Keys []string `toml:"keys" secret:"true"`
 	// Webhook, when it has a URL, receives the app's events.
-	Webhook AppWebhook `yaml:"webhook"`
+	Webhook AppWebhook `toml:"webhook"`
 	// TopUp says what the app's users may top up themselves.
-	TopUp TopUp `yaml:"top_up"`
+	TopUp TopUp `toml:"top_up"`
 }
 
 // AppWebhook is where an app's events are posted, signed as Standard
 // Webhooks are.
 type AppWebhook struct {
-	URL string `yaml:"url"`
+	URL string `toml:"url"`
 	// Secrets sign the requests, whsec_ and base64; the first signs, all
 	// are sent while a secret rotates.
-	Secrets []string `yaml:"secrets" secret:"true"`
+	Secrets []string `toml:"secrets" secret:"true"`
 	// Types, when not empty, are the event types sent: exact, or a prefix
 	// ending in *, such as payment.*.
-	Types []string `yaml:"types"`
+	Types []string `toml:"types"`
 }
 
 // TopUp limits the top-ups that users start themselves. Backends may top
 // up any amount.
 type TopUp struct {
 	// Currencies users may top up in; empty lets users start none.
-	Currencies []string `yaml:"currencies"`
+	Currencies []string `toml:"currencies"`
 	// Min and Max bound the amount, in the currency's smallest unit; zero
 	// sets no bound.
-	Min int64 `yaml:"min"`
-	Max int64 `yaml:"max"`
+	Min int64 `toml:"min"`
+	Max int64 `toml:"max"`
 }
 
 // Auth checks users' access tokens, as ward's VerifierConfig does.
 type Auth struct {
-	Issuer         string          `yaml:"issuer" env:"ISSUER"`
-	JWKSURL        string          `yaml:"jwks_url" env:"JWKS_URL"`
-	JWKS           seal.JWKSConfig `yaml:"jwks" env:"JWKS"`
-	Leeway         time.Duration   `yaml:"leeway" env:"LEEWAY" default:"30s"`
-	GatewaySecrets []string        `yaml:"gateway_secrets" env:"GATEWAY_SECRETS" secret:"true"`
+	Issuer         string          `toml:"issuer" env:"ISSUER"`
+	JWKSURL        string          `toml:"jwks_url" env:"JWKS_URL"`
+	JWKS           seal.JWKSConfig `toml:"jwks" env:"JWKS"`
+	Leeway         time.Duration   `toml:"leeway" env:"LEEWAY" default:"30s"`
+	GatewaySecrets []string        `toml:"gateway_secrets" env:"GATEWAY_SECRETS" secret:"true"`
 }
 
 // Stripe is the Stripe account.
 type Stripe struct {
 	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
 	// restricted key, rk_.
-	SecretKey string `yaml:"secret_key" env:"SECRET_KEY" secret:"true" required:"true"`
+	SecretKey string `toml:"secret_key" env:"SECRET_KEY" secret:"true" required:"true"`
 	// WebhookSecrets are the signing secrets of the webhook endpoint,
 	// whsec_; list both while one is rolled.
-	WebhookSecrets []string `yaml:"webhook_secrets" env:"WEBHOOK_SECRETS" secret:"true"`
+	WebhookSecrets []string `toml:"webhook_secrets" env:"WEBHOOK_SECRETS" secret:"true"`
 	// WebhookPath is where Stripe posts events, on the HTTP listener.
-	WebhookPath string `yaml:"webhook_path" env:"WEBHOOK_PATH" default:"/stripe/webhook"`
+	WebhookPath string `toml:"webhook_path" env:"WEBHOOK_PATH" default:"/stripe/webhook"`
 	// WebhookTolerance bounds the age of a signature.
-	WebhookTolerance time.Duration `yaml:"webhook_tolerance" env:"WEBHOOK_TOLERANCE" default:"5m"`
+	WebhookTolerance time.Duration `toml:"webhook_tolerance" env:"WEBHOOK_TOLERANCE" default:"5m"`
 	// BaseURL is Stripe's API, changed only for tests.
-	BaseURL string `yaml:"base_url" env:"BASE_URL" default:"https://api.stripe.com"`
+	BaseURL string `toml:"base_url" env:"BASE_URL" default:"https://api.stripe.com"`
 	// APIVersion pins Stripe-Version; empty uses the account's.
-	APIVersion string        `yaml:"api_version" env:"API_VERSION"`
-	Timeout    time.Duration `yaml:"timeout" env:"TIMEOUT" default:"30s"`
+	APIVersion string        `toml:"api_version" env:"API_VERSION"`
+	Timeout    time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
 }
 
 // Payments tunes payments.
 type Payments struct {
 	// Currencies payments may be made in; empty takes any.
-	Currencies []string `yaml:"currencies" env:"CURRENCIES"`
+	Currencies []string `toml:"currencies" env:"CURRENCIES"`
 	// PollInterval is how often till looks for payments and refunds that
 	// no webhook settled within PollAfter, and asks Stripe.
-	PollInterval time.Duration `yaml:"poll_interval" env:"POLL_INTERVAL" default:"1m"`
-	PollAfter    time.Duration `yaml:"poll_after" env:"POLL_AFTER" default:"10m"`
+	PollInterval time.Duration `toml:"poll_interval" env:"POLL_INTERVAL" default:"1m"`
+	PollAfter    time.Duration `toml:"poll_after" env:"POLL_AFTER" default:"10m"`
 	// AbandonAfter cancels payments not paid for so long.
-	AbandonAfter time.Duration `yaml:"abandon_after" env:"ABANDON_AFTER" default:"72h"`
+	AbandonAfter time.Duration `toml:"abandon_after" env:"ABANDON_AFTER" default:"72h"`
 	// HoldTimeout is how long a credit hold lasts when its spend names
 	// none.
-	HoldTimeout time.Duration `yaml:"hold_timeout" env:"HOLD_TIMEOUT" default:"1h"`
+	HoldTimeout time.Duration `toml:"hold_timeout" env:"HOLD_TIMEOUT" default:"1h"`
 	// EventRetention keeps the IDs of Stripe's events, to tell a
 	// redelivery, for so long.
-	EventRetention time.Duration `yaml:"event_retention" env:"EVENT_RETENTION" default:"720h"`
+	EventRetention time.Duration `toml:"event_retention" env:"EVENT_RETENTION" default:"720h"`
 }
 
 // Reconciliation matches each day's balance transactions.
 type Reconciliation struct {
-	Disabled bool `yaml:"disabled" env:"DISABLED"`
+	Disabled bool `toml:"disabled" env:"DISABLED"`
 	// At is the time of day, UTC, hh:mm, when the previous days are
 	// reconciled.
-	At string `yaml:"at" env:"AT" default:"03:00"`
+	At string `toml:"at" env:"AT" default:"03:00"`
 	// Days are how many previous days each run reconciles again, so that
 	// late transactions are caught.
-	Days int `yaml:"days" env:"DAYS" default:"3"`
+	Days int `toml:"days" env:"DAYS" default:"3"`
 }
 
 // Events publishes till's events to NATS JetStream.
 type Events struct {
-	Enabled       bool                `yaml:"enabled" env:"ENABLED"`
-	NATS          dovenats.Connection `yaml:"nats" env:"NATS"`
-	SubjectPrefix string              `yaml:"subject_prefix" env:"SUBJECT_PREFIX" default:"till.events"`
+	Enabled       bool                `toml:"enabled" env:"ENABLED"`
+	NATS          dovenats.Connection `toml:"nats" env:"NATS"`
+	SubjectPrefix string              `toml:"subject_prefix" env:"SUBJECT_PREFIX" default:"till.events"`
 	// Stream is created over prefix.> unless it exists.
-	Stream      string        `yaml:"stream" env:"STREAM" default:"TILL_EVENTS"`
-	MaxAge      time.Duration `yaml:"max_age" env:"MAX_AGE" default:"168h"`
-	Interval    time.Duration `yaml:"interval" env:"INTERVAL" default:"1s"`
-	Concurrency int           `yaml:"concurrency" env:"CONCURRENCY" default:"2"`
-	Retention   time.Duration `yaml:"retention" env:"RETENTION" default:"1h"`
+	Stream      string        `toml:"stream" env:"STREAM" default:"TILL_EVENTS"`
+	MaxAge      time.Duration `toml:"max_age" env:"MAX_AGE" default:"168h"`
+	Interval    time.Duration `toml:"interval" env:"INTERVAL" default:"1s"`
+	Concurrency int           `toml:"concurrency" env:"CONCURRENCY" default:"2"`
+	Retention   time.Duration `toml:"retention" env:"RETENTION" default:"1h"`
 }
 
 // Webhooks tunes the delivery of webhooks.
 type Webhooks struct {
-	Interval time.Duration `yaml:"interval" env:"INTERVAL" default:"1s"`
-	Timeout  time.Duration `yaml:"timeout" env:"TIMEOUT" default:"15s"`
+	Interval time.Duration `toml:"interval" env:"INTERVAL" default:"1s"`
+	Timeout  time.Duration `toml:"timeout" env:"TIMEOUT" default:"15s"`
 	// Lifetime is how long an event is retried before it is dropped.
-	Lifetime time.Duration `yaml:"lifetime" env:"LIFETIME" default:"72h"`
+	Lifetime time.Duration `toml:"lifetime" env:"LIFETIME" default:"72h"`
 	// AllowPrivateNetworks lets webhooks reach private, loopback and
 	// link-local addresses, which are refused otherwise.
-	AllowPrivateNetworks bool `yaml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
+	AllowPrivateNetworks bool `toml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
 }
 
 type HTTP struct {
-	Addr           string         `yaml:"addr" env:"ADDR" default:":8080"`
-	TrustedProxies []netip.Prefix `yaml:"trusted_proxies" env:"TRUSTED_PROXIES"`
+	Addr           string         `toml:"addr" env:"ADDR" default:":8080"`
+	TrustedProxies []netip.Prefix `toml:"trusted_proxies" env:"TRUSTED_PROXIES"`
 }
 
 type GRPC struct {
-	Addr string `yaml:"addr" env:"ADDR" default:":9090"`
+	Addr string `toml:"addr" env:"ADDR" default:":9090"`
 }
 
 // Internal serves /metrics, /livez, /readyz and /reconciliations, for the
 // cluster alone.
 type Internal struct {
-	Addr     string `yaml:"addr" env:"ADDR" default:":9100"`
-	Disabled bool   `yaml:"disabled" env:"DISABLED"`
+	Addr     string `toml:"addr" env:"ADDR" default:":9100"`
+	Disabled bool   `toml:"disabled" env:"DISABLED"`
 }
 
-// Decode decodes YAML.
-func Decode(data []byte, v any) error { return yaml.Unmarshal(data, v) }
+// Decode decodes TOML strictly.
+func Decode(data []byte, v any) error { return toml.Unmarshal(data, v) }
 
 // Load reads and validates the configuration: the file that -config or
 // TILL_CONFIG names, then TILL_ variables.
@@ -204,7 +204,7 @@ func Load(args []string, lookup func(string) (string, bool), out io.Writer) (Con
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	program := conf.Program{Name: "till", Decode: Decode, Keys: "yaml", Env: true, Lookup: lookup, Output: out}
+	program := conf.Program{Name: "till", Decode: Decode, Keys: "toml", Env: true, Lookup: lookup, Output: out}
 	cfg, err := program.Load[Config](args)
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		return cfg, srv.UsageError(err)

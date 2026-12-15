@@ -1,8 +1,8 @@
 // Command till takes the payments of apps through Stripe and keeps their
 // customers' credit in a double-entry ledger.
 //
-//	till -config till.yaml        serve
-//	till check -config till.yaml  validate the configuration and exit
+//	till -config till.toml        serve
+//	till check -config till.toml  validate the configuration and exit
 //	till key                      print a new till key for an app's backend
 //	till version                  print the version
 package main
