@@ -1,0 +1,164 @@
+-- till's schema. Until 1.0 this file is edited in place: recreate the
+-- database to take a new version.
+
+-- Payments, one per app and idempotency key. Card details never reach
+-- till: customers pay Stripe directly.
+CREATE TABLE IF NOT EXISTS payments (
+	id                      TEXT PRIMARY KEY,
+	app                     TEXT NOT NULL,
+	customer                TEXT NOT NULL,
+	purpose                 TEXT NOT NULL,
+	flow                    TEXT NOT NULL,
+	amount                  BIGINT NOT NULL CHECK (amount > 0),
+	currency                TEXT NOT NULL,
+	status                  TEXT NOT NULL,
+	description             TEXT NOT NULL DEFAULT '',
+	reference               TEXT NOT NULL DEFAULT '',
+	metadata                JSONB NOT NULL DEFAULT '{}',
+	idempotency_key         TEXT NOT NULL,
+	request_hash            TEXT NOT NULL,
+	success_url             TEXT NOT NULL DEFAULT '',
+	cancel_url              TEXT NOT NULL DEFAULT '',
+	receipt_email           TEXT NOT NULL DEFAULT '',
+	client_secret           TEXT NOT NULL DEFAULT '',
+	checkout_url            TEXT NOT NULL DEFAULT '',
+	stripe_payment_intent   TEXT NOT NULL DEFAULT '',
+	stripe_checkout_session TEXT NOT NULL DEFAULT '',
+	stripe_charge           TEXT NOT NULL DEFAULT '',
+	amount_refunded         BIGINT NOT NULL DEFAULT 0,
+	fee                     BIGINT NOT NULL DEFAULT 0,
+	failure_code            TEXT NOT NULL DEFAULT '',
+	failure_message         TEXT NOT NULL DEFAULT '',
+	disputed                BOOLEAN NOT NULL DEFAULT false,
+	created_at              TIMESTAMPTZ NOT NULL,
+	updated_at              TIMESTAMPTZ NOT NULL,
+	succeeded_at            TIMESTAMPTZ NULL,
+	checked_at              TIMESTAMPTZ NULL,
+	UNIQUE (app, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS payments_customer ON payments (app, customer, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS payments_app ON payments (app, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS payments_intent ON payments (stripe_payment_intent) WHERE stripe_payment_intent <> '';
+CREATE INDEX IF NOT EXISTS payments_session ON payments (stripe_checkout_session) WHERE stripe_checkout_session <> '';
+CREATE INDEX IF NOT EXISTS payments_charge ON payments (stripe_charge) WHERE stripe_charge <> '';
+CREATE INDEX IF NOT EXISTS payments_open ON payments (COALESCE(checked_at, created_at)) WHERE status NOT IN ('succeeded', 'canceled');
+CREATE INDEX IF NOT EXISTS payments_succeeded ON payments (succeeded_at) WHERE succeeded_at IS NOT NULL;
+
+-- Refunds of payments, by till or in Stripe's dashboard.
+CREATE TABLE IF NOT EXISTS refunds (
+	id              TEXT PRIMARY KEY,
+	app             TEXT NOT NULL,
+	payment_id      TEXT NOT NULL REFERENCES payments (id),
+	amount          BIGINT NOT NULL CHECK (amount > 0),
+	currency        TEXT NOT NULL,
+	status          TEXT NOT NULL,
+	reason          TEXT NOT NULL DEFAULT '',
+	failure_reason  TEXT NOT NULL DEFAULT '',
+	stripe_refund   TEXT NOT NULL DEFAULT '',
+	idempotency_key TEXT NOT NULL,
+	external        BOOLEAN NOT NULL DEFAULT false,
+	created_at      TIMESTAMPTZ NOT NULL,
+	updated_at      TIMESTAMPTZ NOT NULL,
+	checked_at      TIMESTAMPTZ NULL,
+	UNIQUE (app, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS refunds_payment ON refunds (payment_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS refunds_stripe ON refunds (stripe_refund) WHERE stripe_refund <> '';
+CREATE INDEX IF NOT EXISTS refunds_pending ON refunds (COALESCE(checked_at, created_at)) WHERE status = 'pending';
+
+-- Stripe's webhook events, so that one delivered twice is handled once.
+CREATE TABLE IF NOT EXISTS stripe_events (
+	id          TEXT PRIMARY KEY,
+	type        TEXT NOT NULL,
+	received_at TIMESTAMPTZ NOT NULL,
+	handled_at  TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS stripe_events_received ON stripe_events (received_at);
+
+-- The daily reconciliation of the Stripe balance with the ledger.
+CREATE TABLE IF NOT EXISTS reconciliations (
+	day          DATE PRIMARY KEY,
+	status       TEXT NOT NULL,
+	transactions INTEGER NOT NULL,
+	matched      INTEGER NOT NULL,
+	posted       INTEGER NOT NULL,
+	problems     JSONB NOT NULL,
+	ran_at       TIMESTAMPTZ NOT NULL
+);
+
+-- The ledger, github.com/luminyra/book's Schema().
+CREATE TABLE IF NOT EXISTS book_accounts (
+	id              TEXT PRIMARY KEY,
+	currency        TEXT NOT NULL,
+	normal          BIGINT NOT NULL,
+	no_overdraft    BOOLEAN NOT NULL,
+	metadata        JSONB,
+	debits_posted   BIGINT NOT NULL DEFAULT 0,
+	credits_posted  BIGINT NOT NULL DEFAULT 0,
+	debits_pending  BIGINT NOT NULL DEFAULT 0,
+	credits_pending BIGINT NOT NULL DEFAULT 0,
+	created_at      TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS book_transfers (
+	seq             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	id              TEXT NOT NULL UNIQUE,
+	debit_account   TEXT NOT NULL,
+	credit_account  TEXT NOT NULL,
+	amount          BIGINT NOT NULL,
+	currency        TEXT NOT NULL,
+	hold            BOOLEAN NOT NULL,
+	timeout_ns      BIGINT NOT NULL DEFAULT 0,
+	state           TEXT NOT NULL,
+	hold_id         TEXT NOT NULL DEFAULT '',
+	captured_amount BIGINT NOT NULL DEFAULT 0,
+	code            TEXT NOT NULL DEFAULT '',
+	metadata        JSONB,
+	expires_at      TIMESTAMPTZ,
+	created_at      TIMESTAMPTZ NOT NULL,
+	closed_at       TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS book_transfers_expiry ON book_transfers (expires_at, seq) WHERE state = 'pending' AND expires_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS book_entries (
+	seq        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	account    TEXT NOT NULL,
+	transfer   TEXT NOT NULL,
+	side       BIGINT NOT NULL,
+	amount     BIGINT NOT NULL,
+	balance    BIGINT NOT NULL,
+	code       TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS book_entries_account ON book_entries (account, seq);
+
+-- The events outbox, github.com/luminyra/dove/outbox's Schema(): events
+-- staged with the changes they tell of, which the relay publishes to NATS.
+CREATE TABLE IF NOT EXISTS till_events_lanes (lane INTEGER PRIMARY KEY, owner VARCHAR(64) NULL, expires BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS till_events (seq BIGSERIAL PRIMARY KEY, lane INTEGER NOT NULL, key_hash CHAR(64) NOT NULL DEFAULT '', envelope BYTEA NOT NULL, sent BIGINT NULL, attempts INTEGER NOT NULL DEFAULT 0, retry_at BIGINT NOT NULL DEFAULT 0, last_error TEXT NULL, dead BIGINT NULL);
+CREATE INDEX IF NOT EXISTS till_events_unsent ON till_events(lane,seq) WHERE sent IS NULL AND dead IS NULL;
+CREATE INDEX IF NOT EXISTS till_events_sent ON till_events(sent);
+CREATE TABLE IF NOT EXISTS till_events_dedup (claim_key CHAR(64) PRIMARY KEY, owner VARCHAR(64) NOT NULL, done INTEGER NOT NULL, expires BIGINT NOT NULL);
+
+-- The webhooks queue, github.com/luminyra/hail's Schema("till_webhooks").
+CREATE TABLE IF NOT EXISTS till_webhooks (
+	seq        BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	id         TEXT        NOT NULL,
+	tenant     TEXT        NOT NULL,
+	order_key  TEXT        NULL,
+	event_type TEXT        NOT NULL DEFAULT '',
+	headers    JSONB       NOT NULL DEFAULT '{}',
+	payload    BYTEA       NOT NULL,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	attempts   INTEGER     NOT NULL DEFAULT 0,
+	due_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	last_error TEXT        NULL,
+	-- A failed dead-letter write, retried without sending the event again.
+	dead_letter_pending BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS till_webhooks_due ON till_webhooks (tenant, due_at, seq);
+CREATE INDEX IF NOT EXISTS till_webhooks_key ON till_webhooks (tenant, order_key, seq);
+CREATE TABLE IF NOT EXISTS till_webhooks_leases (
+	tenant     TEXT        PRIMARY KEY,
+	owner      TEXT        NOT NULL,
+	expires_at TIMESTAMPTZ NOT NULL,
+	strikes    INTEGER     NOT NULL DEFAULT 0
+);

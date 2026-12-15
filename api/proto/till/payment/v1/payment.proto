@@ -1,0 +1,405 @@
+syntax = "proto3";
+
+package till.payment.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/till/api/gen/go/till/payment/v1;paymentv1";
+
+// PaymentService takes payments through Stripe for the apps till serves.
+//
+// An app's backend calls it with one of the app's till keys, as
+// Authorization: Bearer <key>, and acts for any customer of the app. A
+// signed-in user calls it with ward's access token, or through a gateway
+// that signs their identity, and acts for themselves: they may top up
+// their own prepaid credit, when the app allows it, and read and cancel
+// their own payments.
+service PaymentService {
+  // CreatePayment starts a payment and returns what the client needs to
+  // pay: a PaymentIntent's client_secret for Stripe Elements, or the URL
+  // of a Stripe Checkout page. Creating a payment again with the same
+  // idempotency_key returns the first one.
+  rpc CreatePayment(CreatePaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/v1/payments"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // GetPayment returns a payment.
+  rpc GetPayment(GetPaymentRequest) returns (Payment) {
+    option (google.api.http) = {get: "/v1/payments/{id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // ListPayments lists payments, newest first.
+  rpc ListPayments(ListPaymentsRequest) returns (ListPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/payments"};
+    option (trans.v1.access) = {};
+  }
+
+  // CancelPayment cancels a payment that has not succeeded. Canceling a
+  // canceled payment returns it.
+  rpc CancelPayment(CancelPaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/v1/payments/{id}:cancel"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // RefundPayment refunds all or part of a payment that succeeded. Only an
+  // app's backend refunds. Refunding again with the same idempotency_key
+  // returns the first refund.
+  rpc RefundPayment(RefundPaymentRequest) returns (Refund) {
+    option (google.api.http) = {
+      post: "/v1/payments/{payment_id}/refunds"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListRefunds lists the refunds of a payment, oldest first.
+  rpc ListRefunds(ListRefundsRequest) returns (ListRefundsResponse) {
+    option (google.api.http) = {get: "/v1/payments/{payment_id}/refunds"};
+    option (trans.v1.access) = {};
+  }
+}
+
+// CreditService keeps customers' prepaid credit, in a double-entry ledger.
+// Top-ups add to it when their payments succeed. An app's backend spends
+// it, at once or by holding an estimate and capturing what was used, and
+// grants it; a signed-in user reads their own.
+service CreditService {
+  // GetBalance returns a customer's credit in a currency.
+  rpc GetBalance(GetBalanceRequest) returns (Balance) {
+    option (google.api.http) = {get: "/v1/customers/{customer_id}/balances/{currency}"};
+    option (trans.v1.access) = {};
+  }
+
+  // ListEntries lists the changes of a customer's credit, newest first.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse) {
+    option (google.api.http) = {get: "/v1/customers/{customer_id}/balances/{currency}/entries"};
+    option (trans.v1.access) = {};
+  }
+
+  // GrantCredit adds credit that nobody paid for, such as a promotion or a
+  // goodwill gesture. Only an app's backend grants.
+  rpc GrantCredit(GrantCreditRequest) returns (Balance) {
+    option (google.api.http) = {
+      post: "/v1/customers/{customer_id}/balances/{currency}:grant"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // SpendCredit takes credit, at once or, with hold, by reserving it until
+  // CaptureSpend or ReleaseSpend. It fails with TILL_INSUFFICIENT_CREDIT
+  // when less is available. Only an app's backend spends. Spending again
+  // with the same id returns the first spend.
+  rpc SpendCredit(SpendCreditRequest) returns (Spend) {
+    option (google.api.http) = {
+      post: "/v1/customers/{customer_id}/balances/{currency}:spend"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // GetSpend returns a spend.
+  rpc GetSpend(GetSpendRequest) returns (Spend) {
+    option (google.api.http) = {get: "/v1/spends/{id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // CaptureSpend takes all or part of a held spend and returns the rest.
+  rpc CaptureSpend(CaptureSpendRequest) returns (Spend) {
+    option (google.api.http) = {
+      post: "/v1/spends/{id}:capture"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ReleaseSpend returns a held spend.
+  rpc ReleaseSpend(ReleaseSpendRequest) returns (Spend) {
+    option (google.api.http) = {
+      post: "/v1/spends/{id}:release"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+}
+
+// Purpose says what a payment pays for.
+enum Purpose {
+  PURPOSE_UNSPECIFIED = 0;
+  // An order of the app's: its amount is income.
+  PURPOSE_ORDER = 1;
+  // Prepaid credit: its amount becomes the customer's credit.
+  PURPOSE_TOP_UP = 2;
+}
+
+// Flow says how the customer pays.
+enum Flow {
+  // A PaymentIntent, confirmed by the client with Stripe.js or a mobile
+  // SDK using client_secret.
+  FLOW_UNSPECIFIED = 0;
+  FLOW_PAYMENT_INTENT = 1;
+  // A Stripe Checkout page, at checkout_url.
+  FLOW_CHECKOUT = 2;
+}
+
+// PaymentStatus is where a payment stands.
+enum PaymentStatus {
+  PAYMENT_STATUS_UNSPECIFIED = 0;
+  // Recorded, but Stripe has not been reached yet; till keeps trying.
+  PAYMENT_STATUS_PENDING = 1;
+  // Waiting for the customer to pay, or to pay again after a failure.
+  PAYMENT_STATUS_REQUIRES_PAYMENT = 2;
+  // Waiting for the customer to authenticate, such as with 3-D Secure.
+  PAYMENT_STATUS_REQUIRES_ACTION = 3;
+  // Paid, and Stripe is confirming it, as with bank debits.
+  PAYMENT_STATUS_PROCESSING = 4;
+  // Paid. Only a succeeded payment is refunded.
+  PAYMENT_STATUS_SUCCEEDED = 5;
+  // Canceled, or its checkout page expired, before it was paid.
+  PAYMENT_STATUS_CANCELED = 6;
+}
+
+message Payment {
+  // id is till's ID of the payment, pay_ followed by 26 characters.
+  string id = 1;
+  string customer_id = 2;
+  Purpose purpose = 3;
+  Flow flow = 4;
+  // amount is in the currency's smallest unit, such as cents.
+  int64 amount = 5;
+  // currency is the ISO 4217 code, upper case, such as USD.
+  string currency = 6;
+  PaymentStatus status = 7;
+  string description = 8;
+  // reference is the app's own reference, such as an order number.
+  string reference = 9;
+  map<string, string> metadata = 10;
+  // client_secret confirms a PaymentIntent from the client. It is given to
+  // the customer who pays, and to nobody else.
+  string client_secret = 11;
+  // checkout_url is the Stripe Checkout page of the checkout flow.
+  string checkout_url = 12;
+  string stripe_payment_intent_id = 13;
+  string stripe_checkout_session_id = 14;
+  // amount_refunded is what refunds that succeeded returned.
+  int64 amount_refunded = 15;
+  // fee is Stripe's fee, once its balance transaction is known.
+  int64 fee = 16;
+  // failure_code and failure_message tell why the last attempt to pay
+  // failed, as Stripe said, until another attempt succeeds.
+  string failure_code = 17;
+  string failure_message = 18;
+  // disputed is true once the customer disputed the payment.
+  bool disputed = 19;
+  google.protobuf.Timestamp create_time = 20;
+  google.protobuf.Timestamp update_time = 21;
+  google.protobuf.Timestamp succeed_time = 22;
+}
+
+message CreatePaymentRequest {
+  // customer_id is the customer who pays, the user's ID in the app. A user
+  // pays for themselves and leaves it empty.
+  string customer_id = 1;
+  Purpose purpose = 2;
+  Flow flow = 3;
+  int64 amount = 4;
+  string currency = 5;
+  string description = 6;
+  string reference = 7;
+  map<string, string> metadata = 8;
+  // idempotency_key names the request, such as the order's ID, so that a
+  // retry returns the first payment. It is required.
+  string idempotency_key = 9;
+  // success_url and cancel_url are where Stripe Checkout sends the
+  // customer back, for the checkout flow.
+  string success_url = 10;
+  string cancel_url = 11;
+  // receipt_email, when set, gets Stripe's receipt.
+  string receipt_email = 12;
+}
+
+message GetPaymentRequest {
+  string id = 1;
+}
+
+message ListPaymentsRequest {
+  // customer_id filters the payments of one customer. A user sees their
+  // own alone.
+  string customer_id = 1;
+  // status filters by status; unspecified lists all.
+  PaymentStatus status = 2;
+  // page_size is 1 to 100; zero means 20.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListPaymentsResponse {
+  repeated Payment payments = 1;
+  string next_page_token = 2;
+}
+
+message CancelPaymentRequest {
+  string id = 1;
+}
+
+// RefundStatus is where a refund stands.
+enum RefundStatus {
+  REFUND_STATUS_UNSPECIFIED = 0;
+  // Asked of Stripe, not yet confirmed.
+  REFUND_STATUS_PENDING = 1;
+  REFUND_STATUS_SUCCEEDED = 2;
+  REFUND_STATUS_FAILED = 3;
+  REFUND_STATUS_CANCELED = 4;
+}
+
+message Refund {
+  // id is till's ID of the refund, re_ followed by 26 characters.
+  string id = 1;
+  string payment_id = 2;
+  int64 amount = 3;
+  string currency = 4;
+  RefundStatus status = 5;
+  string reason = 6;
+  string failure_reason = 7;
+  string stripe_refund_id = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+}
+
+message RefundPaymentRequest {
+  string payment_id = 1;
+  // amount is what to return, at most what is left of the payment; zero
+  // returns all of it.
+  int64 amount = 2;
+  // reason is duplicate, fraudulent, requested_by_customer or empty.
+  string reason = 3;
+  // idempotency_key names the refund, so that a retry returns the first.
+  // It is required.
+  string idempotency_key = 4;
+}
+
+message ListRefundsRequest {
+  string payment_id = 1;
+}
+
+message ListRefundsResponse {
+  repeated Refund refunds = 1;
+}
+
+message Balance {
+  string customer_id = 1;
+  string currency = 2;
+  // balance is the credit, and available what holds leave of it.
+  int64 balance = 3;
+  int64 available = 4;
+  int64 held = 5;
+}
+
+message GetBalanceRequest {
+  string customer_id = 1;
+  string currency = 2;
+}
+
+// Entry is one change of a customer's credit.
+message Entry {
+  int64 seq = 1;
+  // kind is top_up, refund, grant or spend.
+  string kind = 2;
+  // amount is the change, negative when credit was taken.
+  int64 amount = 3;
+  // balance is the credit after it.
+  int64 balance = 4;
+  // reference is the payment, refund, grant or spend that made it.
+  string reference = 5;
+  google.protobuf.Timestamp create_time = 6;
+}
+
+message ListEntriesRequest {
+  string customer_id = 1;
+  string currency = 2;
+  // page_size is 1 to 100; zero means 20.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+  string next_page_token = 2;
+}
+
+message GrantCreditRequest {
+  string customer_id = 1;
+  string currency = 2;
+  int64 amount = 3;
+  // idempotency_key names the grant, so that a retry grants once.
+  string idempotency_key = 4;
+  string reason = 5;
+}
+
+// SpendStatus is where a spend stands.
+enum SpendStatus {
+  SPEND_STATUS_UNSPECIFIED = 0;
+  // Taken at once.
+  SPEND_STATUS_POSTED = 1;
+  // Reserved, waiting for CaptureSpend or ReleaseSpend.
+  SPEND_STATUS_HELD = 2;
+  SPEND_STATUS_CAPTURED = 3;
+  SPEND_STATUS_RELEASED = 4;
+  // Released when its hold timed out.
+  SPEND_STATUS_EXPIRED = 5;
+}
+
+message Spend {
+  // id is the app's name for the spend, as given.
+  string id = 1;
+  string customer_id = 2;
+  string currency = 3;
+  // amount is what was taken, or reserved while held.
+  int64 amount = 4;
+  // captured_amount is what a capture took.
+  int64 captured_amount = 5;
+  SpendStatus status = 6;
+  string description = 7;
+  google.protobuf.Timestamp expire_time = 8;
+  google.protobuf.Timestamp create_time = 9;
+}
+
+message SpendCreditRequest {
+  // id names the spend within the app, such as the ID of the request it
+  // pays for, so that a retry spends once. It is required.
+  string id = 1;
+  string customer_id = 2;
+  string currency = 3;
+  int64 amount = 4;
+  // hold reserves the amount instead of taking it.
+  bool hold = 5;
+  // hold_timeout releases a hold that is neither captured nor released in
+  // time. Zero means an hour.
+  google.protobuf.Duration hold_timeout = 6;
+  string description = 7;
+}
+
+message GetSpendRequest {
+  string id = 1;
+}
+
+message CaptureSpendRequest {
+  string id = 1;
+  // amount is what to take, at most what was held; zero takes it all.
+  int64 amount = 2;
+}
+
+message ReleaseSpendRequest {
+  string id = 1;
+}

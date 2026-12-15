@@ -1,0 +1,10 @@
+.env
+.env.local
+/till
+/coverage.out
+*.pem
+*.local.yaml
+/deploy/postgres-password
+*.out
+*.test
+bin/

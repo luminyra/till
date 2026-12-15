@@ -1,0 +1,415 @@
+package till
+
+import (
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/luminyra/cask"
+	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/conf"
+	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/hail"
+	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/pass"
+	"github.com/luminyra/sl"
+	"github.com/luminyra/srv"
+	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/rpc"
+	"github.com/luminyra/veto"
+)
+
+// Config is till's configuration, read from a YAML file and TILL_
+// variables.
+type Config struct {
+	// Apps are the apps whose backends and users till serves.
+	Apps []App `yaml:"apps"`
+	// Auth checks the access tokens of the apps' users. Without an issuer,
+	// only backends, with their till keys, may call.
+	Auth Auth `yaml:"auth" env:"AUTH"`
+	// Stripe is the one Stripe account that takes the payments.
+	Stripe Stripe `yaml:"stripe" env:"STRIPE"`
+	// Payments tunes the payments and the polling for what webhooks missed.
+	Payments Payments `yaml:"payments" env:"PAYMENTS"`
+	// Reconciliation matches each day's balance transactions.
+	Reconciliation Reconciliation `yaml:"reconciliation" env:"RECONCILIATION"`
+	// Database is PostgreSQL.
+	Database cask.PoolConfig `yaml:"database" env:"DATABASE"`
+	// Events publishes events to NATS JetStream.
+	Events Events `yaml:"events" env:"EVENTS"`
+	// Webhooks tunes the delivery of the apps' webhooks.
+	Webhooks Webhooks `yaml:"webhooks" env:"WEBHOOKS"`
+
+	HTTP      HTTP             `yaml:"http" env:"HTTP"`
+	GRPC      GRPC             `yaml:"grpc" env:"GRPC"`
+	Internal  Internal         `yaml:"internal" env:"INTERNAL"`
+	Log       sl.Config        `yaml:"log" env:"LOG"`
+	Telemetry telemetry.Config `yaml:"telemetry" env:"TELEMETRY"`
+	Lifecycle srv.Config       `yaml:"lifecycle" env:"LIFECYCLE"`
+}
+
+// App is an app that till takes payments for.
+type App struct {
+	// ID is the app's ID, as ward knows it: the audience of its users'
+	// access tokens.
+	ID string `yaml:"id"`
+	// Keys are the app's till keys, which its backend calls with, each
+	// starting with till_sk_. Several allow rotation; till key makes one.
+	Keys []string `yaml:"keys" secret:"true"`
+	// Webhook, when it has a URL, receives the app's events.
+	Webhook AppWebhook `yaml:"webhook"`
+	// TopUp says what the app's users may top up themselves.
+	TopUp TopUp `yaml:"top_up"`
+}
+
+// AppWebhook is where an app's events are posted, signed as Standard
+// Webhooks are.
+type AppWebhook struct {
+	URL string `yaml:"url"`
+	// Secrets sign the requests, whsec_ and base64; the first signs, all
+	// are sent while a secret rotates.
+	Secrets []string `yaml:"secrets" secret:"true"`
+	// Types, when not empty, are the event types sent: exact, or a prefix
+	// ending in *, such as payment.*.
+	Types []string `yaml:"types"`
+}
+
+// TopUp limits the top-ups that users start themselves. Backends may top
+// up any amount.
+type TopUp struct {
+	// Currencies users may top up in; empty lets users start none.
+	Currencies []string `yaml:"currencies"`
+	// Min and Max bound the amount, in the currency's smallest unit; zero
+	// sets no bound.
+	Min int64 `yaml:"min"`
+	Max int64 `yaml:"max"`
+}
+
+// Auth checks users' access tokens, as ward's VerifierConfig does.
+type Auth struct {
+	Issuer         string          `yaml:"issuer" env:"ISSUER"`
+	JWKSURL        string          `yaml:"jwks_url" env:"JWKS_URL"`
+	JWKS           seal.JWKSConfig `yaml:"jwks" env:"JWKS"`
+	Leeway         time.Duration   `yaml:"leeway" env:"LEEWAY" default:"30s"`
+	GatewaySecrets []string        `yaml:"gateway_secrets" env:"GATEWAY_SECRETS" secret:"true"`
+}
+
+// Stripe is the Stripe account.
+type Stripe struct {
+	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
+	// restricted key, rk_.
+	SecretKey string `yaml:"secret_key" env:"SECRET_KEY" secret:"true" required:"true"`
+	// WebhookSecrets are the signing secrets of the webhook endpoint,
+	// whsec_; list both while one is rolled.
+	WebhookSecrets []string `yaml:"webhook_secrets" env:"WEBHOOK_SECRETS" secret:"true"`
+	// WebhookPath is where Stripe posts events, on the HTTP listener.
+	WebhookPath string `yaml:"webhook_path" env:"WEBHOOK_PATH" default:"/stripe/webhook"`
+	// WebhookTolerance bounds the age of a signature.
+	WebhookTolerance time.Duration `yaml:"webhook_tolerance" env:"WEBHOOK_TOLERANCE" default:"5m"`
+	// BaseURL is Stripe's API, changed only for tests.
+	BaseURL string `yaml:"base_url" env:"BASE_URL" default:"https://api.stripe.com"`
+	// APIVersion pins Stripe-Version; empty uses the account's.
+	APIVersion string        `yaml:"api_version" env:"API_VERSION"`
+	Timeout    time.Duration `yaml:"timeout" env:"TIMEOUT" default:"30s"`
+}
+
+// Payments tunes payments.
+type Payments struct {
+	// Currencies payments may be made in; empty takes any.
+	Currencies []string `yaml:"currencies" env:"CURRENCIES"`
+	// PollInterval is how often till looks for payments and refunds that
+	// no webhook settled within PollAfter, and asks Stripe.
+	PollInterval time.Duration `yaml:"poll_interval" env:"POLL_INTERVAL" default:"1m"`
+	PollAfter    time.Duration `yaml:"poll_after" env:"POLL_AFTER" default:"10m"`
+	// AbandonAfter cancels payments not paid for so long.
+	AbandonAfter time.Duration `yaml:"abandon_after" env:"ABANDON_AFTER" default:"72h"`
+	// HoldTimeout is how long a credit hold lasts when its spend names
+	// none.
+	HoldTimeout time.Duration `yaml:"hold_timeout" env:"HOLD_TIMEOUT" default:"1h"`
+	// EventRetention keeps the IDs of Stripe's events, to tell a
+	// redelivery, for so long.
+	EventRetention time.Duration `yaml:"event_retention" env:"EVENT_RETENTION" default:"720h"`
+}
+
+// Reconciliation matches each day's balance transactions.
+type Reconciliation struct {
+	Disabled bool `yaml:"disabled" env:"DISABLED"`
+	// At is the time of day, UTC, hh:mm, when the previous days are
+	// reconciled.
+	At string `yaml:"at" env:"AT" default:"03:00"`
+	// Days are how many previous days each run reconciles again, so that
+	// late transactions are caught.
+	Days int `yaml:"days" env:"DAYS" default:"3"`
+}
+
+// Events publishes till's events to NATS JetStream.
+type Events struct {
+	Enabled       bool                `yaml:"enabled" env:"ENABLED"`
+	NATS          dovenats.Connection `yaml:"nats" env:"NATS"`
+	SubjectPrefix string              `yaml:"subject_prefix" env:"SUBJECT_PREFIX" default:"till.events"`
+	// Stream is created over prefix.> unless it exists.
+	Stream      string        `yaml:"stream" env:"STREAM" default:"TILL_EVENTS"`
+	MaxAge      time.Duration `yaml:"max_age" env:"MAX_AGE" default:"168h"`
+	Interval    time.Duration `yaml:"interval" env:"INTERVAL" default:"1s"`
+	Concurrency int           `yaml:"concurrency" env:"CONCURRENCY" default:"2"`
+	Retention   time.Duration `yaml:"retention" env:"RETENTION" default:"1h"`
+}
+
+// Webhooks tunes the delivery of webhooks.
+type Webhooks struct {
+	Interval time.Duration `yaml:"interval" env:"INTERVAL" default:"1s"`
+	Timeout  time.Duration `yaml:"timeout" env:"TIMEOUT" default:"15s"`
+	// Lifetime is how long an event is retried before it is dropped.
+	Lifetime time.Duration `yaml:"lifetime" env:"LIFETIME" default:"72h"`
+	// AllowPrivateNetworks lets webhooks reach private, loopback and
+	// link-local addresses, which are refused otherwise.
+	AllowPrivateNetworks bool `yaml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
+}
+
+type HTTP struct {
+	Addr           string         `yaml:"addr" env:"ADDR" default:":8080"`
+	TrustedProxies []netip.Prefix `yaml:"trusted_proxies" env:"TRUSTED_PROXIES"`
+}
+
+type GRPC struct {
+	Addr string `yaml:"addr" env:"ADDR" default:":9090"`
+}
+
+// Internal serves /metrics, /livez, /readyz and /reconciliations, for the
+// cluster alone.
+type Internal struct {
+	Addr     string `yaml:"addr" env:"ADDR" default:":9100"`
+	Disabled bool   `yaml:"disabled" env:"DISABLED"`
+}
+
+// Decode decodes YAML.
+func Decode(data []byte, v any) error { return yaml.Unmarshal(data, v) }
+
+// Load reads and validates the configuration: the file that -config or
+// TILL_CONFIG names, then TILL_ variables.
+func Load(args []string, lookup func(string) (string, bool), out io.Writer) (Config, error) {
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	program := conf.Program{Name: "till", Decode: Decode, Keys: "yaml", Env: true, Lookup: lookup, Output: out}
+	cfg, err := program.Load[Config](args)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		return cfg, srv.UsageError(err)
+	}
+	return cfg, err
+}
+
+// AppIDs returns the IDs of the apps.
+func (c *Config) AppIDs() []string {
+	ids := make([]string, len(c.Apps))
+	for i, a := range c.Apps {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+var (
+	appPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	atPattern  = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+)
+
+// MinKeySize is the least length of a till key.
+const MinKeySize = len(rpc.KeyPrefix) + 32
+
+type problems struct{ list []veto.Violation }
+
+func (p *problems) add(field, format string, args ...any) {
+	p.list = append(p.list, veto.Violation{Field: field, Reason: "INVALID", Message: fmt.Sprintf(format, args...)})
+}
+
+func (p *problems) check(field string, err error) {
+	if err != nil {
+		p.add(field, "%s", err)
+	}
+}
+
+func (p *problems) address(field, addr string) {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		p.add(field, "must be host:port")
+	}
+}
+
+func (p *problems) positive(field string, d time.Duration) {
+	if d <= 0 {
+		p.add(field, "must be positive")
+	}
+}
+
+func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
+
+// Validate reports every invalid setting at once, as a *veto.Error.
+func (c *Config) Validate() error {
+	var p problems
+	if len(c.Apps) == 0 {
+		p.add("apps", "must list at least one app")
+	}
+	seen, keys := map[string]bool{}, map[string]bool{}
+	for i, a := range c.Apps {
+		field := at("apps", i)
+		switch {
+		case !appPattern.MatchString(a.ID):
+			p.add(field+".id", "must be 1 to 64 letters, digits and ._-")
+		case seen[a.ID]:
+			p.add(field+".id", "is listed twice")
+		}
+		seen[a.ID] = true
+		for j, k := range a.Keys {
+			switch {
+			case !strings.HasPrefix(k, rpc.KeyPrefix) || len(k) < MinKeySize:
+				p.add(at(field+".keys", j), "must be a till key, %s and at least 32 more characters; till key makes one", rpc.KeyPrefix)
+			case keys[k]:
+				p.add(at(field+".keys", j), "is used twice")
+			}
+			keys[k] = true
+		}
+		if a.Webhook.URL != "" {
+			if u, err := url.Parse(a.Webhook.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+				p.add(field+".webhook.url", "must be an http or https URL")
+			}
+			if len(a.Webhook.Secrets) == 0 {
+				p.add(field+".webhook.secrets", "must list at least one secret")
+			}
+			for j, s := range a.Webhook.Secrets {
+				if _, err := hail.ParseSecret(s); err != nil {
+					p.add(at(field+".webhook.secrets", j), "must be a webhook secret, whsec_ and base64")
+				}
+			}
+			for j, pattern := range a.Webhook.Types {
+				if !slices.ContainsFunc(event.Types, func(t event.Type) bool { return t.Matches(pattern) }) {
+					p.add(at(field+".webhook.types", j), "matches no event type")
+				}
+			}
+		}
+		for j, cur := range a.TopUp.Currencies {
+			if !domain.ValidCurrency(strings.ToUpper(cur)) {
+				p.add(at(field+".top_up.currencies", j), "must be an ISO 4217 code")
+			}
+		}
+		if a.TopUp.Min < 0 || a.TopUp.Max < 0 || a.TopUp.Max > 0 && a.TopUp.Max < a.TopUp.Min {
+			p.add(field+".top_up", "min and max must not be negative, and max at least min")
+		}
+	}
+	c.validateAuth(&p)
+	if !strings.HasPrefix(c.Stripe.SecretKey, "sk_") && !strings.HasPrefix(c.Stripe.SecretKey, "rk_") {
+		p.add("stripe.secret_key", "must be a Stripe secret key, sk_ or rk_")
+	}
+	if len(c.Stripe.WebhookSecrets) == 0 {
+		p.add("stripe.webhook_secrets", "must list the signing secret of the webhook endpoint")
+	}
+	for i, s := range c.Stripe.WebhookSecrets {
+		if !strings.HasPrefix(s, "whsec_") {
+			p.add(at("stripe.webhook_secrets", i), "must be a signing secret, whsec_")
+		}
+	}
+	if !strings.HasPrefix(c.Stripe.WebhookPath, "/") {
+		p.add("stripe.webhook_path", "must be a path")
+	}
+	if u, err := url.Parse(c.Stripe.BaseURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		p.add("stripe.base_url", "must be an http or https URL")
+	}
+	p.positive("stripe.webhook_tolerance", c.Stripe.WebhookTolerance)
+	p.positive("stripe.timeout", c.Stripe.Timeout)
+	for i, cur := range c.Payments.Currencies {
+		if !domain.ValidCurrency(strings.ToUpper(cur)) {
+			p.add(at("payments.currencies", i), "must be an ISO 4217 code")
+		}
+	}
+	p.positive("payments.poll_interval", c.Payments.PollInterval)
+	p.positive("payments.poll_after", c.Payments.PollAfter)
+	p.positive("payments.hold_timeout", c.Payments.HoldTimeout)
+	p.positive("payments.event_retention", c.Payments.EventRetention)
+	if c.Payments.AbandonAfter <= c.Payments.PollAfter {
+		p.add("payments.abandon_after", "must be above poll_after")
+	}
+	if !c.Reconciliation.Disabled {
+		if !atPattern.MatchString(c.Reconciliation.At) {
+			p.add("reconciliation.at", "must be hh:mm")
+		}
+		if c.Reconciliation.Days < 1 || c.Reconciliation.Days > 31 {
+			p.add("reconciliation.days", "must be 1 to 31")
+		}
+	}
+	p.check("database", c.Database.Validate())
+	if c.Events.Enabled {
+		if c.Events.NATS.URL == "" {
+			p.add("events.nats.url", "is required with events on")
+		}
+		if c.Events.SubjectPrefix == "" || strings.ContainsAny(c.Events.SubjectPrefix, " *>") {
+			p.add("events.subject_prefix", "must be a NATS subject without wildcards")
+		}
+		if c.Events.Stream == "" {
+			p.add("events.stream", "is required with events on")
+		}
+		p.positive("events.interval", c.Events.Interval)
+		if c.Events.Concurrency < 1 {
+			p.add("events.concurrency", "must be positive")
+		}
+	}
+	p.positive("webhooks.interval", c.Webhooks.Interval)
+	p.positive("webhooks.timeout", c.Webhooks.Timeout)
+	p.positive("webhooks.lifetime", c.Webhooks.Lifetime)
+	p.address("http.addr", c.HTTP.Addr)
+	p.address("grpc.addr", c.GRPC.Addr)
+	if !c.Internal.Disabled {
+		p.address("internal.addr", c.Internal.Addr)
+	}
+	if len(p.list) == 0 {
+		return nil
+	}
+	return &veto.Error{Violations: p.list}
+}
+
+func (c *Config) validateAuth(p *problems) {
+	if c.Auth.Issuer == "" {
+		if len(c.Auth.GatewaySecrets) > 0 {
+			p.add("auth.issuer", "is required with gateway_secrets")
+		}
+		return
+	}
+	if u, err := url.Parse(c.Auth.Issuer); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		p.add("auth.issuer", "must be ward's public URL, such as https://auth.example.com")
+	}
+	if c.Auth.JWKSURL != "" {
+		if u, err := url.Parse(c.Auth.JWKSURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+			p.add("auth.jwks_url", "must be an http or https URL")
+		}
+	}
+	p.check("auth.jwks", c.Auth.JWKS.Validate())
+	if c.Auth.Leeway < 0 {
+		p.add("auth.leeway", "must not be negative")
+	}
+	for i, s := range c.Auth.GatewaySecrets {
+		if b, err := decodeSecret(s); err != nil || len(b) < pass.MinSecretSize {
+			p.add(at("auth.gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
+		}
+	}
+}
+
+// decodeSecret decodes base64, standard or URL-safe, padded or not.
+func decodeSecret(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(s); err == nil {
+			return b, nil
+		}
+	}
+	return nil, errors.New("not base64")
+}

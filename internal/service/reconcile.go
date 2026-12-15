@@ -1,0 +1,185 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/luminyra/book"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store"
+	"github.com/luminyra/till/internal/stripe"
+)
+
+// The statuses of a reconciliation.
+const (
+	ReconciledOK       = "ok"
+	ReconciledProblems = "problems"
+)
+
+// Reconcile matches the balance transactions of a day, in UTC, against
+// till's payments and refunds and the ledger. It posts what only the
+// balance tells of: fees not posted yet, payouts to the bank, and other
+// movements such as dispute withdrawals, under the transactions' IDs, so
+// that reconciling a day again posts nothing twice. What it cannot match
+// it records as problems, with the day's outcome.
+func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconciliation, error) {
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 1)
+	txns, err := s.stripe.BalanceTransactions(ctx, from, to)
+	if err != nil {
+		return store.Reconciliation{}, fmt.Errorf("balance transactions of %s: %w", from.Format(time.DateOnly), err)
+	}
+	r := store.Reconciliation{Day: from, Transactions: len(txns), Problems: []store.Problem{}}
+	seen := map[string]bool{}
+	for _, bt := range txns {
+		seen[bt.Source] = true
+		matched, posted, problem, err := s.reconcileOne(ctx, bt)
+		if err != nil {
+			return r, fmt.Errorf("balance transaction %s: %w", bt.ID, err)
+		}
+		if matched {
+			r.Matched++
+		}
+		if posted {
+			r.Posted++
+		}
+		if problem != nil {
+			r.Problems = append(r.Problems, *problem)
+		}
+	}
+	// Payments that succeeded that day but moved no money. One that
+	// succeeded just after midnight may have been charged the day before.
+	paid, err := s.store.PaymentsSucceeded(ctx, from.Add(10*time.Minute), to)
+	if err != nil {
+		return r, err
+	}
+	for _, p := range paid {
+		if p.StripeCharge != "" && !seen[p.StripeCharge] {
+			r.Problems = append(r.Problems, store.Problem{Kind: "missing_balance_transaction", Object: p.StripeCharge, Payment: p.ID,
+				Detail: "the payment succeeded but Stripe's balance has no transaction of its charge that day"})
+		}
+	}
+	r.Status, r.RanAt = ReconciledOK, s.now()
+	if len(r.Problems) > 0 {
+		r.Status = ReconciledProblems
+		s.log.WarnContext(ctx, "reconciliation found problems", slog.String("day", from.Format(time.DateOnly)), slog.Int("problems", len(r.Problems)))
+	}
+	s.metrics.Reconciled(ctx, r.Status, len(r.Problems))
+	return r, s.store.SaveReconciliation(ctx, r)
+}
+
+func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction) (matched, posted bool, problem *store.Problem, err error) {
+	currency := strings.ToUpper(bt.Currency)
+	if err := s.openCurrency(ctx, currency); err != nil {
+		return false, false, nil, err
+	}
+	report := func(kind, payment, format string, args ...any) *store.Problem {
+		return &store.Problem{Kind: kind, Object: bt.ID, Payment: payment, Detail: fmt.Sprintf(format, args...)}
+	}
+	switch bt.Type {
+	case "charge", "payment":
+		p, err := s.store.PaymentByCharge(ctx, bt.Source)
+		if errors.Is(err, domain.ErrNotFound) {
+			// Charged, with no webhook yet: settle the payment now.
+			p, err = s.chargePayment(ctx, bt.Source)
+		}
+		if errors.Is(err, domain.ErrNotFound) {
+			return false, false, report("unknown_charge", "", "charge %s is not one of till's payments", bt.Source), nil
+		}
+		if err != nil {
+			return false, false, nil, err
+		}
+		switch {
+		case p.Status != domain.Succeeded:
+			return true, false, report("status_mismatch", p.ID, "Stripe charged %s, but the payment is %s", bt.Source, p.Status), nil
+		case currency != p.Currency:
+			return true, false, report("currency_conversion", p.ID, "%d %s settled as %d %s; the fee is not posted", p.Amount, p.Currency, bt.Amount, currency), nil
+		case bt.Amount != p.Amount:
+			return true, false, report("amount_mismatch", p.ID, "Stripe charged %d, the payment is of %d", bt.Amount, p.Amount), nil
+		case p.Fee == 0 && bt.Fee > 0:
+			return true, true, nil, s.recordFee(ctx, p.ID, bt.Fee)
+		case p.Fee != bt.Fee:
+			return true, false, report("fee_mismatch", p.ID, "Stripe's fee is %d, the ledger's %d", bt.Fee, p.Fee), nil
+		}
+		return true, false, nil, nil
+	case "refund", "payment_refund":
+		rf, err := s.store.RefundByStripe(ctx, bt.Source, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return false, false, report("unknown_refund", "", "refund %s is not one of till's", bt.Source), nil
+		}
+		if err != nil {
+			return false, false, nil, err
+		}
+		switch {
+		case rf.Status != domain.RefundSucceeded:
+			return true, false, report("status_mismatch", rf.PaymentID, "Stripe refunded %s, but the refund is %s", bt.Source, rf.Status), nil
+		case currency == rf.Currency && -bt.Amount != rf.Amount:
+			return true, false, report("amount_mismatch", rf.PaymentID, "Stripe refunded %d, the refund is of %d", -bt.Amount, rf.Amount), nil
+		}
+		return true, false, nil, nil
+	case "payout", "payout_cancel", "payout_failure":
+		// Money leaving the balance for the bank, or coming back.
+		return true, true, nil, s.postMovement(ctx, bt, currency, "bank", domain.CodePayout)
+	}
+	if bt.Net == 0 {
+		return true, false, nil, nil
+	}
+	// Fees billed apart, adjustments, dispute withdrawals and their
+	// reversals.
+	return true, true, report("adjustment", "", "%s of %d %s posted to adjustments", bt.Type, bt.Net, currency),
+		s.postMovement(ctx, bt, currency, "adjustments", domain.CodeAdjust)
+}
+
+// chargePayment brings the payment of a charge up to date, from the
+// charge's PaymentIntent, when the charge is one of till's.
+func (s *Service) chargePayment(ctx context.Context, chargeID string) (domain.Payment, error) {
+	ch, err := s.stripe.Charge(ctx, chargeID)
+	if stripe.IsNotFound(err) || err == nil && ch.PaymentIntent == "" {
+		return domain.Payment{}, domain.Fail(domain.ErrNotFound, "", "charge %s", chargeID)
+	}
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	pi, err := s.stripe.PaymentIntent(ctx, ch.PaymentIntent)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	return s.applyIntent(ctx, pi)
+}
+
+// postMovement posts a balance transaction's net amount between the Stripe
+// balance and another account: out of the balance when it is negative.
+func (s *Service) postMovement(ctx context.Context, bt stripe.BalanceTransaction, currency, other, code string) error {
+	t := book.Transfer{ID: "bt:" + bt.ID, Amount: bt.Net, Code: code, Metadata: map[string]string{"type": bt.Type, "source": bt.Source},
+		Debit: domain.Account("stripe", currency), Credit: domain.Account(other, currency)}
+	if bt.Net < 0 {
+		t.Amount, t.Debit, t.Credit = -bt.Net, t.Credit, t.Debit
+	}
+	_, err := s.ledger.Post(ctx, t)
+	return err
+}
+
+// recordFee records and posts the fee of a payment that the reconciliation
+// learned first.
+func (s *Service) recordFee(ctx context.Context, paymentID string, fee int64) error {
+	return s.db.Tx(ctx, func(ctx context.Context) error {
+		p, err := s.store.Payment(ctx, paymentID, true)
+		if err != nil || p.Fee != 0 {
+			return err
+		}
+		p.Fee, p.UpdatedAt = fee, s.now()
+		if err := s.postFee(ctx, p); err != nil {
+			return err
+		}
+		return s.store.UpdatePayment(ctx, p)
+	})
+}
+
+// Reconciliations lists the latest days reconciled.
+func (s *Service) Reconciliations(ctx context.Context, limit int) ([]store.Reconciliation, error) {
+	return s.store.Reconciliations(ctx, limit)
+}

@@ -1,0 +1,66 @@
+package till
+
+import (
+	"context"
+
+	"github.com/luminyra/till/internal/domain"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+)
+
+// metrics counts payments, refunds, Stripe's events and reconciliations.
+type metrics struct {
+	created, succeeded, refunded, events, reconciled metric.Int64Counter
+	paid, returned                                   metric.Int64Counter
+}
+
+func newMetrics(p metric.MeterProvider) (*metrics, error) {
+	m := p.Meter("github.com/luminyra/till")
+	var (
+		out metrics
+		err error
+	)
+	counters := []struct {
+		dst         *metric.Int64Counter
+		name, unit  string
+		description string
+	}{
+		{&out.created, "till.payments.created", "{payment}", "Payments started, by app and purpose."},
+		{&out.succeeded, "till.payments.succeeded", "{payment}", "Payments that succeeded, by app and currency."},
+		{&out.paid, "till.payments.amount", "{minor_unit}", "Amounts paid, in minor units, by app and currency."},
+		{&out.refunded, "till.refunds.succeeded", "{refund}", "Refunds that succeeded, by app and currency."},
+		{&out.returned, "till.refunds.amount", "{minor_unit}", "Amounts refunded, in minor units, by app and currency."},
+		{&out.events, "till.stripe.events", "{event}", "Stripe events received, by type and outcome."},
+		{&out.reconciled, "till.reconciliations", "{day}", "Days reconciled, by status."},
+	}
+	for _, c := range counters {
+		if *c.dst, err = m.Int64Counter(c.name, metric.WithUnit(c.unit), metric.WithDescription(c.description)); err != nil {
+			return nil, err
+		}
+	}
+	return &out, nil
+}
+
+func (m *metrics) PaymentCreated(ctx context.Context, app string, purpose domain.Purpose) {
+	m.created.Add(ctx, 1, metric.WithAttributes(attribute.String("app", app), attribute.String("purpose", string(purpose))))
+}
+
+func (m *metrics) PaymentSucceeded(ctx context.Context, app, currency string, amount int64) {
+	attrs := metric.WithAttributes(attribute.String("app", app), attribute.String("currency", currency))
+	m.succeeded.Add(ctx, 1, attrs)
+	m.paid.Add(ctx, amount, attrs)
+}
+
+func (m *metrics) RefundSucceeded(ctx context.Context, app, currency string, amount int64) {
+	attrs := metric.WithAttributes(attribute.String("app", app), attribute.String("currency", currency))
+	m.refunded.Add(ctx, 1, attrs)
+	m.returned.Add(ctx, amount, attrs)
+}
+
+func (m *metrics) StripeEvent(ctx context.Context, eventType, outcome string) {
+	m.events.Add(ctx, 1, metric.WithAttributes(attribute.String("type", eventType), attribute.String("outcome", outcome)))
+}
+
+func (m *metrics) Reconciled(ctx context.Context, status string, problems int) {
+	m.reconciled.Add(ctx, 1, metric.WithAttributes(attribute.String("status", status), attribute.Bool("problems", problems > 0)))
+}

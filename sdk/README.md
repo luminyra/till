@@ -1,0 +1,44 @@
+# till/sdk
+
+The Go SDK of [till](https://github.com/luminyra/till) for an app's backend. The package is named `till`; import it by name:
+
+```go
+import till "github.com/luminyra/till/sdk"
+```
+
+```sh
+go get github.com/luminyra/till/sdk@latest
+```
+
+## Calling till
+
+```go
+client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: os.Getenv("TILL_KEY")})
+p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
+	CustomerId: "user-42", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+	Amount: 1999, Currency: "USD", IdempotencyKey: "order-1001",
+})
+// Give p.ClientSecret to Stripe.js, or send the customer to p.CheckoutUrl.
+```
+
+`client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit. `AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
+
+## Hearing from till
+
+`Events` has a function per kind of event. Serve it as a webhook, verified with the app's webhook secrets:
+
+```go
+handler, err := till.Webhook{
+	Events: till.Events{
+		PaymentSucceeded: func(ctx context.Context, m event.Message[event.PaymentData]) error {
+			return orders.MarkPaid(ctx, m.Data.Payment.Reference, m.ID)
+		},
+	},
+	Secrets: []string{os.Getenv("TILL_WEBHOOK_SECRET")},
+}.Handler()
+http.Handle("POST /hooks/till", handler)
+```
+
+or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled.
+
+The module depends on [till/api](../api), dove, hail and gRPC, not on till itself.

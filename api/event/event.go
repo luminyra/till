@@ -1,0 +1,149 @@
+// Package event is what till tells apps' backends: the body of the message
+// that till posts to an app's webhook, and publishes to NATS, when one of
+// the app's payments or refunds changes.
+//
+// It imports nothing but the standard library, so that any service can
+// decode till's events. The sdk module receives them.
+package event
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+// Type says what an event tells of. till may add types, which a receiver
+// acknowledges and ignores.
+type Type string
+
+// The types of event.
+const (
+	// PaymentSucceeded tells that a payment was paid. A top-up's credit is
+	// added in the same transaction.
+	PaymentSucceeded Type = "payment.succeeded"
+	// PaymentFailed tells that an attempt to pay failed. The payment waits
+	// for another attempt until it is canceled.
+	PaymentFailed Type = "payment.failed"
+	// PaymentCanceled tells that a payment was canceled, or that its
+	// checkout page expired, before it was paid.
+	PaymentCanceled Type = "payment.canceled"
+	// PaymentDisputed tells that the customer disputed a payment with their
+	// bank.
+	PaymentDisputed Type = "payment.disputed"
+	// RefundSucceeded tells that a refund returned money to the customer.
+	RefundSucceeded Type = "refund.succeeded"
+	// RefundFailed tells that a refund could not be made, or was canceled.
+	RefundFailed Type = "refund.failed"
+)
+
+// Types lists every type till sends.
+var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed}
+
+// Matches reports whether t is one that pattern names: the type itself, a
+// prefix ending in "*", such as "payment.*", or "*" for every type.
+func (t Type) Matches(pattern string) bool {
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return strings.HasPrefix(string(t), prefix)
+	}
+	return string(t) == pattern
+}
+
+// MatchesAny reports whether t matches one of patterns, or patterns is
+// empty, which takes every type.
+func (t Type) MatchesAny(patterns []string) bool {
+	return len(patterns) == 0 || slices.ContainsFunc(patterns, t.Matches)
+}
+
+// DefaultSubjectPrefix comes before the app and the type in the NATS
+// subject of an event, when till's events.subject_prefix is not set.
+const DefaultSubjectPrefix = "till.events"
+
+// Subject returns the NATS subject that till publishes an app's events of
+// type t on: prefix, the app and the type, such as
+// till.events.shop.payment.succeeded. An empty prefix means
+// DefaultSubjectPrefix.
+func Subject(prefix, app string, t Type) string {
+	if prefix == "" {
+		prefix = DefaultSubjectPrefix
+	}
+	return prefix + "." + app + "." + string(t)
+}
+
+// The headers of an event published to NATS, besides dove's envelope
+// (Dove-Id, the event's ID, and Dove-Key, the payment's ID). Webhooks carry
+// neither: their body says the same.
+const (
+	// HeaderType holds the event's Type.
+	HeaderType = "Till-Event-Type"
+	// HeaderApp holds the ID of the app whose payment it is about.
+	HeaderApp = "Till-App-Id"
+)
+
+// Message is the body of an event: PaymentData for the payment events and
+// RefundData for the refund events.
+type Message[D any] struct {
+	// ID identifies the event, the same in every delivery of it and by
+	// either way: drop one already handled. It is the webhook-id header of a
+	// webhook and the message ID on NATS.
+	ID string `json:"id"`
+	// Type says what happened.
+	Type Type `json:"type"`
+	// App is the ID of the app whose payment it is.
+	App string `json:"app"`
+	// Time is when it happened.
+	Time time.Time `json:"time"`
+	// Data is the payment or refund as it is after the change.
+	Data D `json:"data"`
+}
+
+// PaymentData is the data of the payment events.
+type PaymentData struct {
+	Payment Payment `json:"payment"`
+}
+
+// RefundData is the data of the refund events: the refund, and its payment
+// as the refund left it.
+type RefundData struct {
+	Refund  Refund  `json:"refund"`
+	Payment Payment `json:"payment"`
+}
+
+// Payment is a payment as an event tells of it. Amounts are in the
+// currency's smallest unit, such as cents.
+type Payment struct {
+	ID         string `json:"id"`
+	CustomerID string `json:"customer_id"`
+	// Purpose is order or top_up.
+	Purpose  string `json:"purpose"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// Status is pending, requires_payment, requires_action, processing,
+	// succeeded or canceled.
+	Status         string            `json:"status"`
+	Description    string            `json:"description,omitempty"`
+	Reference      string            `json:"reference,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	AmountRefunded int64             `json:"amount_refunded"`
+	Fee            int64             `json:"fee"`
+	FailureCode    string            `json:"failure_code,omitempty"`
+	FailureMessage string            `json:"failure_message,omitempty"`
+	Disputed       bool              `json:"disputed"`
+	// StripePaymentIntentID is the PaymentIntent that paid it.
+	StripePaymentIntentID string    `json:"stripe_payment_intent_id,omitempty"`
+	CreatedAt             time.Time `json:"created_at"`
+	SucceededAt           time.Time `json:"succeeded_at,omitzero"`
+}
+
+// Refund is a refund as an event tells of it.
+type Refund struct {
+	ID        string `json:"id"`
+	PaymentID string `json:"payment_id"`
+	Amount    int64  `json:"amount"`
+	Currency  string `json:"currency"`
+	// Status is pending, succeeded, failed or canceled.
+	Status         string    `json:"status"`
+	Reason         string    `json:"reason,omitempty"`
+	FailureReason  string    `json:"failure_reason,omitempty"`
+	StripeRefundID string    `json:"stripe_refund_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
