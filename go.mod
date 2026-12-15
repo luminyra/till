@@ -24,7 +24,7 @@ require (
 	github.com/luminyra/sl v0.6.0
 	github.com/luminyra/srv v0.6.0
 	github.com/luminyra/tick v0.3.0
-	github.com/luminyra/till/api v0.0.0-00010101000000-000000000000
+	github.com/luminyra/till/api v0.1.0
 	github.com/luminyra/trans v0.6.0
 	github.com/luminyra/trans/rest v0.4.0
 	github.com/luminyra/trans/rpc v0.5.1
@@ -88,5 +88,3 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 )
-
-replace github.com/luminyra/till/api => ./api

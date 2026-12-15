@@ -2,12 +2,10 @@ module github.com/luminyra/till/sdk
 
 go 1.27
 
-replace github.com/luminyra/till/api => ../api
-
 require (
 	github.com/luminyra/dove v0.5.0
 	github.com/luminyra/hail v0.7.0
-	github.com/luminyra/till/api v0.0.0-00010101000000-000000000000
+	github.com/luminyra/till/api v0.1.0
 	google.golang.org/grpc v1.86.0
 )
 
