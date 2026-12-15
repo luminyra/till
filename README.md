@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/till/logo-v5.webp" alt="A brass till drawer with a receipt." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/till/logo-v5.webp" alt="A brass cash register with a paper receipt." width="96" height="96">
 
 # till
 
@@ -19,7 +19,7 @@ till takes your apps' payments through Stripe and keeps the books. Your backends
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
 - **Replicas.** till keeps its state in PostgreSQL; run as many replicas as you like. Jobs run once per occurrence across them.
 
-<p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A till drawer opening onto a ledger whose two columns balance." width="640"></p>
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
 
 ## Contents
 
@@ -88,6 +88,8 @@ A payment is `pending` until Stripe has it, then `requires_payment`, `requires_a
 ## Refunds
 
 Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds Stripe settles later stay `pending` until its webhook or the poller says `succeeded` or `failed`. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too; one of spent credit is written off to `adjustments`.
+
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/till/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/till/demo.webp" alt="A successful 5,000-cent payment has 1,200 cents refunded and 800 pending. Another 3,000 cents can be refunded." width="760"></a></p>
 
 ## Credit
 
