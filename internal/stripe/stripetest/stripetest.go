@@ -61,6 +61,11 @@ type Server struct {
 	// Unsettled hides the balance transactions of charges, as Stripe does
 	// for a moment after a charge.
 	Unsettled bool
+	// Key is the secret key the fake takes; New sets SecretKey.
+	Key string
+	// CheckoutURL starts the URL of each Checkout Session, which ends with
+	// the session's ID; New sets Stripe's.
+	CheckoutURL string
 
 	mu           sync.Mutex
 	intents      map[string]*intent
@@ -189,20 +194,30 @@ type transaction struct {
 
 // New starts a fake. Close it when done.
 func New() *Server {
-	s := &Server{
-		Now: time.Now, FeePercent: 29, FeeFixed: 30,
+	s := Unstarted()
+	s.Server = httptest.NewServer(s.Handler())
+	return s
+}
+
+// Unstarted returns a fake that serves nothing yet: serve its Handler on a
+// listener of your own. Its embedded httptest.Server is nil, and so is
+// Client.
+func Unstarted() *Server {
+	return &Server{
+		Now: time.Now, FeePercent: 29, FeeFixed: 30, Key: SecretKey, CheckoutURL: "https://checkout.stripe.com/c/pay/",
 		intents: map[string]*intent{}, sessions: map[string]*session{}, refunds: map[string]*refund{},
 		charges: map[string]*charge{}, idempotent: map[string]stored{},
 		prices: map[string]*price{}, customers: map[string]*customer{}, subs: map[string]*subscription{},
 		invoices: map[string]*invoice{},
 	}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
-	return s
 }
+
+// Handler returns the fake's API.
+func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serve) }
 
 // Client returns a till Stripe client of the fake, which retries quickly.
 func (s *Server) Client() *stripe.Client {
-	c, err := stripe.New(stripe.Config{SecretKey: SecretKey, BaseURL: s.URL, Retry: fastRetry})
+	c, err := stripe.New(stripe.Config{SecretKey: s.Key, BaseURL: s.URL, Retry: fastRetry})
 	if err != nil {
 		panic(err)
 	}
@@ -228,7 +243,7 @@ func (s *Server) Requests() []Request {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+SecretKey {
+	if r.Header.Get("Authorization") != "Bearer "+s.Key {
 		writeError(w, http.StatusUnauthorized, "invalid_request_error", "", "Invalid API Key provided.")
 		return
 	}
@@ -565,7 +580,7 @@ func (s *Server) createSession(w http.ResponseWriter, form url.Values) {
 		SuccessURL: form.Get("success_url"), CancelURL: form.Get("cancel_url"),
 		Metadata: metadata(form, "metadata"), ExpiresAt: now.Add(24 * time.Hour).Unix(), Created: now.Unix(),
 		intentMetadata: metadata(form, "payment_intent_data[metadata]"), description: form.Get("payment_intent_data[description]")}
-	u := "https://checkout.stripe.com/c/pay/" + cs.ID
+	u := s.CheckoutURL + cs.ID
 	cs.URL = &u
 	s.sessions[cs.ID] = cs
 	writeJSON(w, http.StatusOK, cs)

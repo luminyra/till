@@ -7,6 +7,18 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Released as `v0.5.0`.
+
+### Added
+
+- `cmd/stripe-fake`: the fake Stripe of the tests as a command and an image (`--target stripe-fake`), for local platforms and never for production. It serves Stripe's API to till, a payment page per PaymentIntent and a Checkout page per session, a control API to pay, complete, expire and renew, and posts Stripe's signed events to till's webhook when its state changes.
+
+### Fixed
+
+- Keys printed by `till key` (the prefix and 26 characters) failed the configuration's check, which wanted 32; it now takes 26 or more.
+
 ## [0.4.0] - 2026-12-16
 
 Released as `v0.4.0`, with `sdk/v0.4.0`.

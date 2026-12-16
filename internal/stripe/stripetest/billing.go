@@ -358,7 +358,7 @@ func (s *Server) createSubscriptionSession(w http.ResponseWriter, form url.Value
 		SuccessURL: form.Get("success_url"), CancelURL: form.Get("cancel_url"), Metadata: metadata(form, "metadata"),
 		ExpiresAt: now.Add(24 * time.Hour).Unix(), Created: now.Unix(),
 		customer: form.Get("customer"), price: p.id, subMetadata: metadata(form, "subscription_data[metadata]"), trialDays: trial}
-	u := "https://checkout.stripe.com/c/pay/" + cs.ID
+	u := s.CheckoutURL + cs.ID
 	cs.URL = &u
 	s.sessions[cs.ID] = cs
 	writeJSON(w, http.StatusOK, cs)

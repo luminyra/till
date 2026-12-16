@@ -268,8 +268,9 @@ var (
 	atPattern  = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
 )
 
-// MinKeySize is the least length of a till key.
-const MinKeySize = len(rpc.KeyPrefix) + 32
+// MinKeySize is the least length of a till key: the prefix and the 26
+// characters of crypto/rand.Text, 128 bits, which till key prints.
+const MinKeySize = len(rpc.KeyPrefix) + 26
 
 type problems struct{ list []veto.Violation }
 
@@ -316,7 +317,7 @@ func (c *Config) Validate() error {
 		for j, k := range a.Keys {
 			switch {
 			case !strings.HasPrefix(k, rpc.KeyPrefix) || len(k) < MinKeySize:
-				p.add(at(field+".keys", j), "must be a till key, %s and at least 32 more characters; till key makes one", rpc.KeyPrefix)
+				p.add(at(field+".keys", j), "must be a till key, %s and at least 26 more characters; till key makes one", rpc.KeyPrefix)
 			case keys[k]:
 				p.add(at(field+".keys", j), "is used twice")
 			}

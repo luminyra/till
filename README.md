@@ -257,6 +257,31 @@ make generate      # the API's Go bindings, with buf
 
 The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events.
 
+### A fake Stripe for local platforms
+
+`cmd/stripe-fake` serves that fake over HTTP, so that till runs on one machine without a Stripe account, as in [quay's local platform](https://github.com/luminyra/quay/tree/main/examples/platform). **It is not Stripe and never for production:** it moves no money, keeps everything in memory, takes only made-up `sk_test_` keys (`sk_test_fake` by default) and refuses live ones.
+
+```sh
+go run ./cmd/stripe-fake -addr :12111 -public-url http://127.0.0.1:12111 \
+  -webhook-url http://127.0.0.1:8080/stripe/webhook -webhook-secret whsec_local \
+  -price price_pro=1500:usd:month
+# till.toml: stripe = { base_url = "http://127.0.0.1:12111", secret_key = "sk_test_fake", webhook_secrets = ["whsec_local"] }
+docker build -f Dockerfile --target stripe-fake ..   # its image, from the workspace root
+```
+
+Each flag may come from a `STRIPE_FAKE_` variable instead (`STRIPE_FAKE_PRICES` separated by commas). It serves:
+
+| Path | What |
+| --- | --- |
+| `/v1/...` | Stripe's API, as till calls it. |
+| `/pay/<client secret>` | A payment page for a PaymentIntent, what Stripe.js would show: pay with a test Visa, decline, or ask for 3-D Secure and then complete or fail it. |
+| `/checkout/<session>` | The page of the `checkout_url` till returns, under `-public-url`: pay or decline, then on to `success_url`. |
+| `POST /fake/payment_intents/<id or client secret>/confirm` | Pays an intent, with `payment_method` `pm_card_visa` (default), `pm_card_chargeDeclined`, `pm_card_threeDSecure2Required` or `pm_card_settle_eur`. |
+| `POST /fake/checkout/sessions/<id>/complete`, `/expire` | Completes a session with a test method, or expires it. |
+| `POST /fake/subscriptions/<id>/renew` | Starts the next period: bills it and charges the card that paid, or `payment_method`; ends a subscription canceled at the period's end. |
+
+Whenever its state changes, through these or through till's own calls (cancellations, Checkout expiry, refunds, subscriptions created, changed or canceled), it posts the events Stripe would to `-webhook-url`, signed with `-webhook-secret`, half a second later, retrying for about a minute: `payment_intent.*`, `checkout.session.*`, `refund.created` and `charge.refunded`, `invoice.*` and `customer.subscription.*`. Disputes, payouts and refunds that settle later are not simulated; till's poller covers anything a lost event missed.
+
 ## License
 
 MIT
