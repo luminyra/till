@@ -54,3 +54,10 @@ service = 16
 routes_bucket = "moor_routes"
 prefix = "im.push"
 nats = { url = "nats://localhost:4222" }
+
+# Registers till's gRPC address in Consul while it is ready, so that its
+# callers dial disc:///till:
+#   [discovery]
+#   enabled = true
+#   address = "till:9090"
+#   consul = { addr = "http://consul:8500" }

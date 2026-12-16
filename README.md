@@ -228,6 +228,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `push.nats.url`, `queue`, `timeout` | `nats://127.0.0.1:4222`, `1024`, `5s` | pier's NATS, connected in the background; pushes waiting, and the time for one. |
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
+| `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
 
 ## Operating till
 

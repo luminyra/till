@@ -7,6 +7,15 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+Released as `v0.4.0`, with `sdk/v0.4.0`.
+
+### Added
+
+- `[discovery]` registers till's gRPC address in Consul while it is ready and withdraws it before draining; requires disc consul/v0.5.0.
+- sdk: `Connect` dials till through trans/rpc, for `disc:///till`, tracing, deadlines, retries and a breaker.
+
 ## [0.3.0] - 2026-12-16
 
 Released as `v0.3.0`.

@@ -3,6 +3,7 @@
 package till
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // registers pgx
 	"github.com/luminyra/book"
 	"github.com/luminyra/cask"
+	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
@@ -182,6 +184,15 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 
 	life := cfg.Lifecycle
 	life.Logger = logger
+	_, announcer, err := discovery.Join(cfg.Discovery, "till", nil, logger)
+	if err != nil {
+		return srv.UsageError(fmt.Errorf("discovery: %w", err))
+	}
+	if announcer != nil && life.WithdrawTimeout == 0 {
+		// The announcer withdraws the registration before till drains,
+		// within its own timeout.
+		life.WithdrawTimeout = cmp.Or(cfg.Discovery.Announce.Timeout, 5*time.Second)
+	}
 	lifecycle := srv.New(life)
 	lifecycle.Check("postgres", db.Ping)
 	addrs := map[string]func() net.Addr{}
@@ -290,6 +301,9 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 			return nil
 		}, nil),
 	)
+	if announcer != nil {
+		lifecycle.Add(srv.Serve("announce", announcer))
+	}
 	return lifecycle.Run(ctx)
 }
 

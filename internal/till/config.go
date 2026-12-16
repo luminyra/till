@@ -19,6 +19,7 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/conf"
+	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/obs/telemetry"
@@ -61,6 +62,9 @@ type Config struct {
 	Log       sl.Config        `toml:"log" env:"LOG"`
 	Telemetry telemetry.Config `toml:"telemetry" env:"TELEMETRY"`
 	Lifecycle srv.Config       `toml:"lifecycle" env:"LIFECYCLE"`
+	// Discovery registers till's gRPC address in Consul while it is ready,
+	// so that its callers reach it as disc:///till.
+	Discovery discovery.ServiceConfig `toml:"discovery" env:"DISCOVERY"`
 }
 
 // App is an app that till takes payments for.

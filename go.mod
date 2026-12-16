@@ -8,6 +8,7 @@ require (
 	github.com/luminyra/cask v0.5.0
 	github.com/luminyra/codec v0.4.0
 	github.com/luminyra/conf v0.5.0
+	github.com/luminyra/disc/consul v0.5.0
 	github.com/luminyra/dove v0.5.0
 	github.com/luminyra/dove/nats v0.7.0
 	github.com/luminyra/dove/outbox v0.4.0
@@ -57,7 +58,7 @@ require (
 	github.com/klauspost/compress v1.20.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.4.0 // indirect
-	github.com/luminyra/disc v0.3.1 // indirect
+	github.com/luminyra/disc v0.4.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.6.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
