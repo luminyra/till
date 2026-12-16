@@ -14,6 +14,7 @@ Released as `v0.6.0`, with `api/v0.3.0` and `sdk/v0.5.0`.
 ### Added
 
 - `subscription.trial_ending`: Stripe's `customer.subscription.trial_will_end` tells the app, once per warning, that a trial ends within three days while the subscription is still trialing. Add the event to Stripe's webhook endpoint.
+- `cmd/stripe-fake`: `POST /fake/subscriptions/<id>/trial_will_end` posts Stripe's warning for a subscription in its trial.
 
 ### Changed
 
