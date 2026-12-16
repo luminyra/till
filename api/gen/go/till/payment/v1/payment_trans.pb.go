@@ -49,3 +49,25 @@ func RegisterCreditServiceTrans(gw *rest.Gateway, impl CreditServiceServer) erro
 		},
 	})
 }
+
+// RegisterSubscriptionServiceTrans registers till.payment.v1.SubscriptionService and its declared HTTP bindings.
+func RegisterSubscriptionServiceTrans(gw *rest.Gateway, impl SubscriptionServiceServer) error {
+	if impl == nil {
+		return errors.New("rest: nil implementation for till.payment.v1.SubscriptionService")
+	}
+	client := NewSubscriptionServiceClient(gw.Conn())
+	return gw.Register(rest.Service{
+		Name:    "till.payment.v1.SubscriptionService",
+		Install: func(s grpc.ServiceRegistrar) { RegisterSubscriptionServiceServer(s, impl) },
+		Bindings: []rest.Binding{
+			rest.Unary("GET /v1/plans", client.ListPlans),
+			rest.Unary("POST /v1/subscriptions", client.CreateSubscription, rest.Body("*")),
+			rest.Unary("GET /v1/subscriptions/{id}", client.GetSubscription),
+			rest.Unary("GET /v1/subscriptions", client.ListSubscriptions),
+			rest.Unary("POST /v1/subscriptions/{id}:change", client.ChangeSubscription, rest.Body("*")),
+			rest.Unary("POST /v1/subscriptions/{id}:cancel", client.CancelSubscription, rest.Body("*")),
+			rest.Unary("POST /v1/subscriptions/{id}:resume", client.ResumeSubscription, rest.Body("*")),
+			rest.Unary("GET /v1/subscriptions/{subscription_id}/invoices", client.ListInvoices),
+		},
+	})
+}

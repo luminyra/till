@@ -34,6 +34,9 @@ const (
 	Purpose_PURPOSE_ORDER Purpose = 1
 	// Prepaid credit: its amount becomes the customer's credit.
 	Purpose_PURPOSE_TOP_UP Purpose = 2
+	// An invoice of a subscription: its amount is income. till creates
+	// these as Stripe bills; nobody creates them with CreatePayment.
+	Purpose_PURPOSE_SUBSCRIPTION Purpose = 3
 )
 
 // Enum value maps for Purpose.
@@ -42,11 +45,13 @@ var (
 		0: "PURPOSE_UNSPECIFIED",
 		1: "PURPOSE_ORDER",
 		2: "PURPOSE_TOP_UP",
+		3: "PURPOSE_SUBSCRIPTION",
 	}
 	Purpose_value = map[string]int32{
-		"PURPOSE_UNSPECIFIED": 0,
-		"PURPOSE_ORDER":       1,
-		"PURPOSE_TOP_UP":      2,
+		"PURPOSE_UNSPECIFIED":  0,
+		"PURPOSE_ORDER":        1,
+		"PURPOSE_TOP_UP":       2,
+		"PURPOSE_SUBSCRIPTION": 3,
 	}
 )
 
@@ -315,6 +320,196 @@ func (x SpendStatus) Number() protoreflect.EnumNumber {
 // Deprecated: Use SpendStatus.Descriptor instead.
 func (SpendStatus) EnumDescriptor() ([]byte, []int) {
 	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{4}
+}
+
+// Interval is how often a plan bills.
+type Interval int32
+
+const (
+	Interval_INTERVAL_UNSPECIFIED Interval = 0
+	Interval_INTERVAL_DAY         Interval = 1
+	Interval_INTERVAL_WEEK        Interval = 2
+	Interval_INTERVAL_MONTH       Interval = 3
+	Interval_INTERVAL_YEAR        Interval = 4
+)
+
+// Enum value maps for Interval.
+var (
+	Interval_name = map[int32]string{
+		0: "INTERVAL_UNSPECIFIED",
+		1: "INTERVAL_DAY",
+		2: "INTERVAL_WEEK",
+		3: "INTERVAL_MONTH",
+		4: "INTERVAL_YEAR",
+	}
+	Interval_value = map[string]int32{
+		"INTERVAL_UNSPECIFIED": 0,
+		"INTERVAL_DAY":         1,
+		"INTERVAL_WEEK":        2,
+		"INTERVAL_MONTH":       3,
+		"INTERVAL_YEAR":        4,
+	}
+)
+
+func (x Interval) Enum() *Interval {
+	p := new(Interval)
+	*p = x
+	return p
+}
+
+func (x Interval) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Interval) Descriptor() protoreflect.EnumDescriptor {
+	return file_till_payment_v1_payment_proto_enumTypes[5].Descriptor()
+}
+
+func (Interval) Type() protoreflect.EnumType {
+	return &file_till_payment_v1_payment_proto_enumTypes[5]
+}
+
+func (x Interval) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Interval.Descriptor instead.
+func (Interval) EnumDescriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{5}
+}
+
+// SubscriptionStatus is where a subscription stands, as Stripe says.
+type SubscriptionStatus int32
+
+const (
+	SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED SubscriptionStatus = 0
+	// Recorded, but Stripe has not been reached yet; till keeps trying.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_PENDING SubscriptionStatus = 1
+	// Waiting for the first invoice to be paid.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_INCOMPLETE SubscriptionStatus = 2
+	// In its free trial.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_TRIALING SubscriptionStatus = 3
+	// Paid up.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_ACTIVE SubscriptionStatus = 4
+	// An invoice failed and Stripe is retrying it.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_PAST_DUE SubscriptionStatus = 5
+	// Stripe gave up retrying; the subscription stays but is not paid.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_UNPAID SubscriptionStatus = 6
+	// Ended. A canceled subscription never comes back.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_CANCELED SubscriptionStatus = 7
+	// The first invoice was not paid in time.
+	SubscriptionStatus_SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED SubscriptionStatus = 8
+)
+
+// Enum value maps for SubscriptionStatus.
+var (
+	SubscriptionStatus_name = map[int32]string{
+		0: "SUBSCRIPTION_STATUS_UNSPECIFIED",
+		1: "SUBSCRIPTION_STATUS_PENDING",
+		2: "SUBSCRIPTION_STATUS_INCOMPLETE",
+		3: "SUBSCRIPTION_STATUS_TRIALING",
+		4: "SUBSCRIPTION_STATUS_ACTIVE",
+		5: "SUBSCRIPTION_STATUS_PAST_DUE",
+		6: "SUBSCRIPTION_STATUS_UNPAID",
+		7: "SUBSCRIPTION_STATUS_CANCELED",
+		8: "SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED",
+	}
+	SubscriptionStatus_value = map[string]int32{
+		"SUBSCRIPTION_STATUS_UNSPECIFIED":        0,
+		"SUBSCRIPTION_STATUS_PENDING":            1,
+		"SUBSCRIPTION_STATUS_INCOMPLETE":         2,
+		"SUBSCRIPTION_STATUS_TRIALING":           3,
+		"SUBSCRIPTION_STATUS_ACTIVE":             4,
+		"SUBSCRIPTION_STATUS_PAST_DUE":           5,
+		"SUBSCRIPTION_STATUS_UNPAID":             6,
+		"SUBSCRIPTION_STATUS_CANCELED":           7,
+		"SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED": 8,
+	}
+)
+
+func (x SubscriptionStatus) Enum() *SubscriptionStatus {
+	p := new(SubscriptionStatus)
+	*p = x
+	return p
+}
+
+func (x SubscriptionStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SubscriptionStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_till_payment_v1_payment_proto_enumTypes[6].Descriptor()
+}
+
+func (SubscriptionStatus) Type() protoreflect.EnumType {
+	return &file_till_payment_v1_payment_proto_enumTypes[6]
+}
+
+func (x SubscriptionStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SubscriptionStatus.Descriptor instead.
+func (SubscriptionStatus) EnumDescriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{6}
+}
+
+// InvoiceStatus is where an invoice stands.
+type InvoiceStatus int32
+
+const (
+	InvoiceStatus_INVOICE_STATUS_UNSPECIFIED InvoiceStatus = 0
+	// Waiting to be paid, or for Stripe's next attempt.
+	InvoiceStatus_INVOICE_STATUS_OPEN InvoiceStatus = 1
+	InvoiceStatus_INVOICE_STATUS_PAID InvoiceStatus = 2
+	InvoiceStatus_INVOICE_STATUS_VOID InvoiceStatus = 3
+	// Stripe gave up collecting it.
+	InvoiceStatus_INVOICE_STATUS_UNCOLLECTIBLE InvoiceStatus = 4
+)
+
+// Enum value maps for InvoiceStatus.
+var (
+	InvoiceStatus_name = map[int32]string{
+		0: "INVOICE_STATUS_UNSPECIFIED",
+		1: "INVOICE_STATUS_OPEN",
+		2: "INVOICE_STATUS_PAID",
+		3: "INVOICE_STATUS_VOID",
+		4: "INVOICE_STATUS_UNCOLLECTIBLE",
+	}
+	InvoiceStatus_value = map[string]int32{
+		"INVOICE_STATUS_UNSPECIFIED":   0,
+		"INVOICE_STATUS_OPEN":          1,
+		"INVOICE_STATUS_PAID":          2,
+		"INVOICE_STATUS_VOID":          3,
+		"INVOICE_STATUS_UNCOLLECTIBLE": 4,
+	}
+)
+
+func (x InvoiceStatus) Enum() *InvoiceStatus {
+	p := new(InvoiceStatus)
+	*p = x
+	return p
+}
+
+func (x InvoiceStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (InvoiceStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_till_payment_v1_payment_proto_enumTypes[7].Descriptor()
+}
+
+func (InvoiceStatus) Type() protoreflect.EnumType {
+	return &file_till_payment_v1_payment_proto_enumTypes[7]
+}
+
+func (x InvoiceStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use InvoiceStatus.Descriptor instead.
+func (InvoiceStatus) EnumDescriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{7}
 }
 
 type Payment struct {
@@ -1935,6 +2130,1245 @@ func (x *ReleaseSpendRequest) GetId() string {
 	return ""
 }
 
+// Plan is a price an app offers, configured in till and read from Stripe.
+type Plan struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id is the app's name for the plan, as configured, such as pro-monthly.
+	Id   string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// amount is billed every interval_count intervals, in the currency's
+	// smallest unit.
+	Amount        int64    `protobuf:"varint,3,opt,name=amount,proto3" json:"amount,omitempty"`
+	Currency      string   `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
+	Interval      Interval `protobuf:"varint,5,opt,name=interval,proto3,enum=till.payment.v1.Interval" json:"interval,omitempty"`
+	IntervalCount int32    `protobuf:"varint,6,opt,name=interval_count,json=intervalCount,proto3" json:"interval_count,omitempty"`
+	// trial_days is the free trial a new subscription starts with.
+	TrialDays int32 `protobuf:"varint,7,opt,name=trial_days,json=trialDays,proto3" json:"trial_days,omitempty"`
+	// user_selectable is true when users may subscribe themselves to it.
+	UserSelectable bool   `protobuf:"varint,8,opt,name=user_selectable,json=userSelectable,proto3" json:"user_selectable,omitempty"`
+	StripePriceId  string `protobuf:"bytes,9,opt,name=stripe_price_id,json=stripePriceId,proto3" json:"stripe_price_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *Plan) Reset() {
+	*x = Plan{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Plan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Plan) ProtoMessage() {}
+
+func (x *Plan) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Plan.ProtoReflect.Descriptor instead.
+func (*Plan) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *Plan) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Plan) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Plan) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *Plan) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *Plan) GetInterval() Interval {
+	if x != nil {
+		return x.Interval
+	}
+	return Interval_INTERVAL_UNSPECIFIED
+}
+
+func (x *Plan) GetIntervalCount() int32 {
+	if x != nil {
+		return x.IntervalCount
+	}
+	return 0
+}
+
+func (x *Plan) GetTrialDays() int32 {
+	if x != nil {
+		return x.TrialDays
+	}
+	return 0
+}
+
+func (x *Plan) GetUserSelectable() bool {
+	if x != nil {
+		return x.UserSelectable
+	}
+	return false
+}
+
+func (x *Plan) GetStripePriceId() string {
+	if x != nil {
+		return x.StripePriceId
+	}
+	return ""
+}
+
+type ListPlansRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlansRequest) Reset() {
+	*x = ListPlansRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlansRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlansRequest) ProtoMessage() {}
+
+func (x *ListPlansRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlansRequest.ProtoReflect.Descriptor instead.
+func (*ListPlansRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{22}
+}
+
+type ListPlansResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plans         []*Plan                `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlansResponse) Reset() {
+	*x = ListPlansResponse{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlansResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlansResponse) ProtoMessage() {}
+
+func (x *ListPlansResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlansResponse.ProtoReflect.Descriptor instead.
+func (*ListPlansResponse) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListPlansResponse) GetPlans() []*Plan {
+	if x != nil {
+		return x.Plans
+	}
+	return nil
+}
+
+type Subscription struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id is till's ID of the subscription, sub_ followed by 26 characters.
+	Id         string             `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	CustomerId string             `protobuf:"bytes,2,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	PlanId     string             `protobuf:"bytes,3,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
+	Status     SubscriptionStatus `protobuf:"varint,4,opt,name=status,proto3,enum=till.payment.v1.SubscriptionStatus" json:"status,omitempty"`
+	// reference is the app's own reference.
+	Reference          string                 `protobuf:"bytes,5,opt,name=reference,proto3" json:"reference,omitempty"`
+	Metadata           map[string]string      `protobuf:"bytes,6,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CurrentPeriodStart *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=current_period_start,json=currentPeriodStart,proto3" json:"current_period_start,omitempty"`
+	CurrentPeriodEnd   *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=current_period_end,json=currentPeriodEnd,proto3" json:"current_period_end,omitempty"`
+	TrialEnd           *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=trial_end,json=trialEnd,proto3" json:"trial_end,omitempty"`
+	// cancel_at_period_end is true when the subscription ends with its
+	// period, until ResumeSubscription.
+	CancelAtPeriodEnd bool                   `protobuf:"varint,10,opt,name=cancel_at_period_end,json=cancelAtPeriodEnd,proto3" json:"cancel_at_period_end,omitempty"`
+	CancelTime        *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=cancel_time,json=cancelTime,proto3" json:"cancel_time,omitempty"`
+	// client_secret confirms the payment of the latest open invoice, such as
+	// the first, from the client. It is given to the customer, and to
+	// nobody else, while the subscription is incomplete or past due.
+	ClientSecret string `protobuf:"bytes,12,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`
+	// checkout_url is the Stripe Checkout page of the checkout flow, while
+	// the subscription waits for its first payment.
+	CheckoutUrl          string                 `protobuf:"bytes,13,opt,name=checkout_url,json=checkoutUrl,proto3" json:"checkout_url,omitempty"`
+	LatestInvoiceId      string                 `protobuf:"bytes,14,opt,name=latest_invoice_id,json=latestInvoiceId,proto3" json:"latest_invoice_id,omitempty"`
+	StripeSubscriptionId string                 `protobuf:"bytes,15,opt,name=stripe_subscription_id,json=stripeSubscriptionId,proto3" json:"stripe_subscription_id,omitempty"`
+	CreateTime           *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime           *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *Subscription) Reset() {
+	*x = Subscription{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Subscription) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Subscription) ProtoMessage() {}
+
+func (x *Subscription) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Subscription.ProtoReflect.Descriptor instead.
+func (*Subscription) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Subscription) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Subscription) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *Subscription) GetPlanId() string {
+	if x != nil {
+		return x.PlanId
+	}
+	return ""
+}
+
+func (x *Subscription) GetStatus() SubscriptionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED
+}
+
+func (x *Subscription) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *Subscription) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *Subscription) GetCurrentPeriodStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CurrentPeriodStart
+	}
+	return nil
+}
+
+func (x *Subscription) GetCurrentPeriodEnd() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CurrentPeriodEnd
+	}
+	return nil
+}
+
+func (x *Subscription) GetTrialEnd() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TrialEnd
+	}
+	return nil
+}
+
+func (x *Subscription) GetCancelAtPeriodEnd() bool {
+	if x != nil {
+		return x.CancelAtPeriodEnd
+	}
+	return false
+}
+
+func (x *Subscription) GetCancelTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CancelTime
+	}
+	return nil
+}
+
+func (x *Subscription) GetClientSecret() string {
+	if x != nil {
+		return x.ClientSecret
+	}
+	return ""
+}
+
+func (x *Subscription) GetCheckoutUrl() string {
+	if x != nil {
+		return x.CheckoutUrl
+	}
+	return ""
+}
+
+func (x *Subscription) GetLatestInvoiceId() string {
+	if x != nil {
+		return x.LatestInvoiceId
+	}
+	return ""
+}
+
+func (x *Subscription) GetStripeSubscriptionId() string {
+	if x != nil {
+		return x.StripeSubscriptionId
+	}
+	return ""
+}
+
+func (x *Subscription) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Subscription) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+type CreateSubscriptionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// customer_id is the subscriber, the user's ID in the app. A user
+	// subscribes themselves and leaves it empty.
+	CustomerId string            `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	PlanId     string            `protobuf:"bytes,2,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
+	Flow       Flow              `protobuf:"varint,3,opt,name=flow,proto3,enum=till.payment.v1.Flow" json:"flow,omitempty"`
+	Reference  string            `protobuf:"bytes,4,opt,name=reference,proto3" json:"reference,omitempty"`
+	Metadata   map[string]string `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// idempotency_key names the request, so that a retry returns the first
+	// subscription. It is required.
+	IdempotencyKey string `protobuf:"bytes,6,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	// success_url and cancel_url are where Stripe Checkout sends the
+	// customer back, for the checkout flow.
+	SuccessUrl string `protobuf:"bytes,7,opt,name=success_url,json=successUrl,proto3" json:"success_url,omitempty"`
+	CancelUrl  string `protobuf:"bytes,8,opt,name=cancel_url,json=cancelUrl,proto3" json:"cancel_url,omitempty"`
+	// trial_days overrides the plan's trial; only an app's backend sets it.
+	// Negative means no trial.
+	TrialDays     int32 `protobuf:"varint,9,opt,name=trial_days,json=trialDays,proto3" json:"trial_days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateSubscriptionRequest) Reset() {
+	*x = CreateSubscriptionRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateSubscriptionRequest) ProtoMessage() {}
+
+func (x *CreateSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*CreateSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CreateSubscriptionRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetPlanId() string {
+	if x != nil {
+		return x.PlanId
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetFlow() Flow {
+	if x != nil {
+		return x.Flow
+	}
+	return Flow_FLOW_UNSPECIFIED
+}
+
+func (x *CreateSubscriptionRequest) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *CreateSubscriptionRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetSuccessUrl() string {
+	if x != nil {
+		return x.SuccessUrl
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetCancelUrl() string {
+	if x != nil {
+		return x.CancelUrl
+	}
+	return ""
+}
+
+func (x *CreateSubscriptionRequest) GetTrialDays() int32 {
+	if x != nil {
+		return x.TrialDays
+	}
+	return 0
+}
+
+type GetSubscriptionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSubscriptionRequest) Reset() {
+	*x = GetSubscriptionRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSubscriptionRequest) ProtoMessage() {}
+
+func (x *GetSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*GetSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *GetSubscriptionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ListSubscriptionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// customer_id filters the subscriptions of one customer. A user sees
+	// their own alone.
+	CustomerId string `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// status filters by status; unspecified lists all.
+	Status SubscriptionStatus `protobuf:"varint,2,opt,name=status,proto3,enum=till.payment.v1.SubscriptionStatus" json:"status,omitempty"`
+	// page_size is 1 to 100; zero means 20.
+	PageSize      int32  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSubscriptionsRequest) Reset() {
+	*x = ListSubscriptionsRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSubscriptionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSubscriptionsRequest) ProtoMessage() {}
+
+func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSubscriptionsRequest.ProtoReflect.Descriptor instead.
+func (*ListSubscriptionsRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListSubscriptionsRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListSubscriptionsRequest) GetStatus() SubscriptionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED
+}
+
+func (x *ListSubscriptionsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListSubscriptionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListSubscriptionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Subscriptions []*Subscription        `protobuf:"bytes,1,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSubscriptionsResponse) Reset() {
+	*x = ListSubscriptionsResponse{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSubscriptionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSubscriptionsResponse) ProtoMessage() {}
+
+func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSubscriptionsResponse.ProtoReflect.Descriptor instead.
+func (*ListSubscriptionsResponse) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListSubscriptionsResponse) GetSubscriptions() []*Subscription {
+	if x != nil {
+		return x.Subscriptions
+	}
+	return nil
+}
+
+func (x *ListSubscriptionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type ChangeSubscriptionRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	PlanId string                 `protobuf:"bytes,2,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
+	// idempotency_key names the change, so that a retry changes once. It is
+	// required.
+	IdempotencyKey string `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ChangeSubscriptionRequest) Reset() {
+	*x = ChangeSubscriptionRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeSubscriptionRequest) ProtoMessage() {}
+
+func (x *ChangeSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*ChangeSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ChangeSubscriptionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ChangeSubscriptionRequest) GetPlanId() string {
+	if x != nil {
+		return x.PlanId
+	}
+	return ""
+}
+
+func (x *ChangeSubscriptionRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type CancelSubscriptionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// at_period_end keeps the subscription until its period ends; otherwise
+	// it ends now, without a refund.
+	AtPeriodEnd   bool `protobuf:"varint,2,opt,name=at_period_end,json=atPeriodEnd,proto3" json:"at_period_end,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelSubscriptionRequest) Reset() {
+	*x = CancelSubscriptionRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelSubscriptionRequest) ProtoMessage() {}
+
+func (x *CancelSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*CancelSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *CancelSubscriptionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CancelSubscriptionRequest) GetAtPeriodEnd() bool {
+	if x != nil {
+		return x.AtPeriodEnd
+	}
+	return false
+}
+
+type ResumeSubscriptionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeSubscriptionRequest) Reset() {
+	*x = ResumeSubscriptionRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeSubscriptionRequest) ProtoMessage() {}
+
+func (x *ResumeSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*ResumeSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ResumeSubscriptionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type Invoice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id is till's ID of the invoice, inv_ followed by 26 characters.
+	Id             string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SubscriptionId string `protobuf:"bytes,2,opt,name=subscription_id,json=subscriptionId,proto3" json:"subscription_id,omitempty"`
+	// payment_id is the payment of purpose SUBSCRIPTION that paid it.
+	PaymentId   string                 `protobuf:"bytes,3,opt,name=payment_id,json=paymentId,proto3" json:"payment_id,omitempty"`
+	AmountDue   int64                  `protobuf:"varint,4,opt,name=amount_due,json=amountDue,proto3" json:"amount_due,omitempty"`
+	AmountPaid  int64                  `protobuf:"varint,5,opt,name=amount_paid,json=amountPaid,proto3" json:"amount_paid,omitempty"`
+	Currency    string                 `protobuf:"bytes,6,opt,name=currency,proto3" json:"currency,omitempty"`
+	Status      InvoiceStatus          `protobuf:"varint,7,opt,name=status,proto3,enum=till.payment.v1.InvoiceStatus" json:"status,omitempty"`
+	PeriodStart *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=period_start,json=periodStart,proto3" json:"period_start,omitempty"`
+	PeriodEnd   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=period_end,json=periodEnd,proto3" json:"period_end,omitempty"`
+	// hosted_invoice_url is Stripe's page where the customer sees and pays
+	// the invoice.
+	HostedInvoiceUrl string                 `protobuf:"bytes,10,opt,name=hosted_invoice_url,json=hostedInvoiceUrl,proto3" json:"hosted_invoice_url,omitempty"`
+	AttemptCount     int32                  `protobuf:"varint,11,opt,name=attempt_count,json=attemptCount,proto3" json:"attempt_count,omitempty"`
+	NextAttemptTime  *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=next_attempt_time,json=nextAttemptTime,proto3" json:"next_attempt_time,omitempty"`
+	StripeInvoiceId  string                 `protobuf:"bytes,13,opt,name=stripe_invoice_id,json=stripeInvoiceId,proto3" json:"stripe_invoice_id,omitempty"`
+	CreateTime       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	PaidTime         *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=paid_time,json=paidTime,proto3" json:"paid_time,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Invoice) Reset() {
+	*x = Invoice{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Invoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Invoice) ProtoMessage() {}
+
+func (x *Invoice) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Invoice.ProtoReflect.Descriptor instead.
+func (*Invoice) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *Invoice) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Invoice) GetSubscriptionId() string {
+	if x != nil {
+		return x.SubscriptionId
+	}
+	return ""
+}
+
+func (x *Invoice) GetPaymentId() string {
+	if x != nil {
+		return x.PaymentId
+	}
+	return ""
+}
+
+func (x *Invoice) GetAmountDue() int64 {
+	if x != nil {
+		return x.AmountDue
+	}
+	return 0
+}
+
+func (x *Invoice) GetAmountPaid() int64 {
+	if x != nil {
+		return x.AmountPaid
+	}
+	return 0
+}
+
+func (x *Invoice) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *Invoice) GetStatus() InvoiceStatus {
+	if x != nil {
+		return x.Status
+	}
+	return InvoiceStatus_INVOICE_STATUS_UNSPECIFIED
+}
+
+func (x *Invoice) GetPeriodStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodStart
+	}
+	return nil
+}
+
+func (x *Invoice) GetPeriodEnd() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodEnd
+	}
+	return nil
+}
+
+func (x *Invoice) GetHostedInvoiceUrl() string {
+	if x != nil {
+		return x.HostedInvoiceUrl
+	}
+	return ""
+}
+
+func (x *Invoice) GetAttemptCount() int32 {
+	if x != nil {
+		return x.AttemptCount
+	}
+	return 0
+}
+
+func (x *Invoice) GetNextAttemptTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextAttemptTime
+	}
+	return nil
+}
+
+func (x *Invoice) GetStripeInvoiceId() string {
+	if x != nil {
+		return x.StripeInvoiceId
+	}
+	return ""
+}
+
+func (x *Invoice) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Invoice) GetPaidTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PaidTime
+	}
+	return nil
+}
+
+type ListInvoicesRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	SubscriptionId string                 `protobuf:"bytes,1,opt,name=subscription_id,json=subscriptionId,proto3" json:"subscription_id,omitempty"`
+	// page_size is 1 to 100; zero means 20.
+	PageSize      int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvoicesRequest) Reset() {
+	*x = ListInvoicesRequest{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvoicesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvoicesRequest) ProtoMessage() {}
+
+func (x *ListInvoicesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvoicesRequest.ProtoReflect.Descriptor instead.
+func (*ListInvoicesRequest) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListInvoicesRequest) GetSubscriptionId() string {
+	if x != nil {
+		return x.SubscriptionId
+	}
+	return ""
+}
+
+func (x *ListInvoicesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListInvoicesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListInvoicesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Invoices      []*Invoice             `protobuf:"bytes,1,rep,name=invoices,proto3" json:"invoices,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvoicesResponse) Reset() {
+	*x = ListInvoicesResponse{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvoicesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvoicesResponse) ProtoMessage() {}
+
+func (x *ListInvoicesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvoicesResponse.ProtoReflect.Descriptor instead.
+func (*ListInvoicesResponse) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
+	if x != nil {
+		return x.Invoices
+	}
+	return nil
+}
+
+func (x *ListInvoicesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// BalancePush tells that a customer's credit changed.
+type BalancePush struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Balance *Balance               `protobuf:"bytes,1,opt,name=balance,proto3" json:"balance,omitempty"`
+	// entry is the change, when one was posted; a hold or release changes
+	// available without an entry.
+	Entry         *Entry `protobuf:"bytes,2,opt,name=entry,proto3" json:"entry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BalancePush) Reset() {
+	*x = BalancePush{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BalancePush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BalancePush) ProtoMessage() {}
+
+func (x *BalancePush) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BalancePush.ProtoReflect.Descriptor instead.
+func (*BalancePush) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *BalancePush) GetBalance() *Balance {
+	if x != nil {
+		return x.Balance
+	}
+	return nil
+}
+
+func (x *BalancePush) GetEntry() *Entry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+// PaymentPush tells that one of the customer's payments changed. Its
+// client_secret is empty.
+type PaymentPush struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Payment       *Payment               `protobuf:"bytes,1,opt,name=payment,proto3" json:"payment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PaymentPush) Reset() {
+	*x = PaymentPush{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PaymentPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PaymentPush) ProtoMessage() {}
+
+func (x *PaymentPush) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PaymentPush.ProtoReflect.Descriptor instead.
+func (*PaymentPush) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *PaymentPush) GetPayment() *Payment {
+	if x != nil {
+		return x.Payment
+	}
+	return nil
+}
+
+// SubscriptionPush tells that one of the customer's subscriptions changed.
+// Its client_secret is empty.
+type SubscriptionPush struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Subscription  *Subscription          `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubscriptionPush) Reset() {
+	*x = SubscriptionPush{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscriptionPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscriptionPush) ProtoMessage() {}
+
+func (x *SubscriptionPush) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscriptionPush.ProtoReflect.Descriptor instead.
+func (*SubscriptionPush) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *SubscriptionPush) GetSubscription() *Subscription {
+	if x != nil {
+		return x.Subscription
+	}
+	return nil
+}
+
 var File_till_payment_v1_payment_proto protoreflect.FileDescriptor
 
 const file_till_payment_v1_payment_proto_rawDesc = "" +
@@ -2094,11 +3528,127 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06amount\x18\x02 \x01(\x03R\x06amount\"%\n" +
 	"\x13ReleaseSpendRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id*I\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xac\x02\n" +
+	"\x04Plan\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06amount\x18\x03 \x01(\x03R\x06amount\x12\x1a\n" +
+	"\bcurrency\x18\x04 \x01(\tR\bcurrency\x125\n" +
+	"\binterval\x18\x05 \x01(\x0e2\x19.till.payment.v1.IntervalR\binterval\x12%\n" +
+	"\x0einterval_count\x18\x06 \x01(\x05R\rintervalCount\x12\x1d\n" +
+	"\n" +
+	"trial_days\x18\a \x01(\x05R\ttrialDays\x12'\n" +
+	"\x0fuser_selectable\x18\b \x01(\bR\x0euserSelectable\x12&\n" +
+	"\x0fstripe_price_id\x18\t \x01(\tR\rstripePriceId\"\x12\n" +
+	"\x10ListPlansRequest\"@\n" +
+	"\x11ListPlansResponse\x12+\n" +
+	"\x05plans\x18\x01 \x03(\v2\x15.till.payment.v1.PlanR\x05plans\"\x9c\a\n" +
+	"\fSubscription\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
+	"\vcustomer_id\x18\x02 \x01(\tR\n" +
+	"customerId\x12\x17\n" +
+	"\aplan_id\x18\x03 \x01(\tR\x06planId\x12;\n" +
+	"\x06status\x18\x04 \x01(\x0e2#.till.payment.v1.SubscriptionStatusR\x06status\x12\x1c\n" +
+	"\treference\x18\x05 \x01(\tR\treference\x12G\n" +
+	"\bmetadata\x18\x06 \x03(\v2+.till.payment.v1.Subscription.MetadataEntryR\bmetadata\x12L\n" +
+	"\x14current_period_start\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x12currentPeriodStart\x12H\n" +
+	"\x12current_period_end\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x10currentPeriodEnd\x127\n" +
+	"\ttrial_end\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\btrialEnd\x12/\n" +
+	"\x14cancel_at_period_end\x18\n" +
+	" \x01(\bR\x11cancelAtPeriodEnd\x12;\n" +
+	"\vcancel_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"cancelTime\x12#\n" +
+	"\rclient_secret\x18\f \x01(\tR\fclientSecret\x12!\n" +
+	"\fcheckout_url\x18\r \x01(\tR\vcheckoutUrl\x12*\n" +
+	"\x11latest_invoice_id\x18\x0e \x01(\tR\x0flatestInvoiceId\x124\n" +
+	"\x16stripe_subscription_id\x18\x0f \x01(\tR\x14stripeSubscriptionId\x12;\n" +
+	"\vcreate_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb9\x03\n" +
+	"\x19CreateSubscriptionRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x17\n" +
+	"\aplan_id\x18\x02 \x01(\tR\x06planId\x12)\n" +
+	"\x04flow\x18\x03 \x01(\x0e2\x15.till.payment.v1.FlowR\x04flow\x12\x1c\n" +
+	"\treference\x18\x04 \x01(\tR\treference\x12T\n" +
+	"\bmetadata\x18\x05 \x03(\v28.till.payment.v1.CreateSubscriptionRequest.MetadataEntryR\bmetadata\x12'\n" +
+	"\x0fidempotency_key\x18\x06 \x01(\tR\x0eidempotencyKey\x12\x1f\n" +
+	"\vsuccess_url\x18\a \x01(\tR\n" +
+	"successUrl\x12\x1d\n" +
+	"\n" +
+	"cancel_url\x18\b \x01(\tR\tcancelUrl\x12\x1d\n" +
+	"\n" +
+	"trial_days\x18\t \x01(\x05R\ttrialDays\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"(\n" +
+	"\x16GetSubscriptionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xb4\x01\n" +
+	"\x18ListSubscriptionsRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12;\n" +
+	"\x06status\x18\x02 \x01(\x0e2#.till.payment.v1.SubscriptionStatusR\x06status\x12\x1b\n" +
+	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"\x88\x01\n" +
+	"\x19ListSubscriptionsResponse\x12C\n" +
+	"\rsubscriptions\x18\x01 \x03(\v2\x1d.till.payment.v1.SubscriptionR\rsubscriptions\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"m\n" +
+	"\x19ChangeSubscriptionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
+	"\aplan_id\x18\x02 \x01(\tR\x06planId\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"O\n" +
+	"\x19CancelSubscriptionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\"\n" +
+	"\rat_period_end\x18\x02 \x01(\bR\vatPeriodEnd\"+\n" +
+	"\x19ResumeSubscriptionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xac\x05\n" +
+	"\aInvoice\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
+	"\x0fsubscription_id\x18\x02 \x01(\tR\x0esubscriptionId\x12\x1d\n" +
+	"\n" +
+	"payment_id\x18\x03 \x01(\tR\tpaymentId\x12\x1d\n" +
+	"\n" +
+	"amount_due\x18\x04 \x01(\x03R\tamountDue\x12\x1f\n" +
+	"\vamount_paid\x18\x05 \x01(\x03R\n" +
+	"amountPaid\x12\x1a\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\x126\n" +
+	"\x06status\x18\a \x01(\x0e2\x1e.till.payment.v1.InvoiceStatusR\x06status\x12=\n" +
+	"\fperiod_start\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vperiodStart\x129\n" +
+	"\n" +
+	"period_end\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tperiodEnd\x12,\n" +
+	"\x12hosted_invoice_url\x18\n" +
+	" \x01(\tR\x10hostedInvoiceUrl\x12#\n" +
+	"\rattempt_count\x18\v \x01(\x05R\fattemptCount\x12F\n" +
+	"\x11next_attempt_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0fnextAttemptTime\x12*\n" +
+	"\x11stripe_invoice_id\x18\r \x01(\tR\x0fstripeInvoiceId\x12;\n" +
+	"\vcreate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x127\n" +
+	"\tpaid_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\bpaidTime\"z\n" +
+	"\x13ListInvoicesRequest\x12'\n" +
+	"\x0fsubscription_id\x18\x01 \x01(\tR\x0esubscriptionId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"t\n" +
+	"\x14ListInvoicesResponse\x124\n" +
+	"\binvoices\x18\x01 \x03(\v2\x18.till.payment.v1.InvoiceR\binvoices\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"o\n" +
+	"\vBalancePush\x122\n" +
+	"\abalance\x18\x01 \x01(\v2\x18.till.payment.v1.BalanceR\abalance\x12,\n" +
+	"\x05entry\x18\x02 \x01(\v2\x16.till.payment.v1.EntryR\x05entry\"A\n" +
+	"\vPaymentPush\x122\n" +
+	"\apayment\x18\x01 \x01(\v2\x18.till.payment.v1.PaymentR\apayment\"U\n" +
+	"\x10SubscriptionPush\x12A\n" +
+	"\fsubscription\x18\x01 \x01(\v2\x1d.till.payment.v1.SubscriptionR\fsubscription*c\n" +
 	"\aPurpose\x12\x17\n" +
 	"\x13PURPOSE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPURPOSE_ORDER\x10\x01\x12\x12\n" +
-	"\x0ePURPOSE_TOP_UP\x10\x02*H\n" +
+	"\x0ePURPOSE_TOP_UP\x10\x02\x12\x18\n" +
+	"\x14PURPOSE_SUBSCRIPTION\x10\x03*H\n" +
 	"\x04Flow\x12\x14\n" +
 	"\x10FLOW_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FLOW_PAYMENT_INTENT\x10\x01\x12\x11\n" +
@@ -2123,7 +3673,29 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\x11SPEND_STATUS_HELD\x10\x02\x12\x19\n" +
 	"\x15SPEND_STATUS_CAPTURED\x10\x03\x12\x19\n" +
 	"\x15SPEND_STATUS_RELEASED\x10\x04\x12\x18\n" +
-	"\x14SPEND_STATUS_EXPIRED\x10\x052\xea\x05\n" +
+	"\x14SPEND_STATUS_EXPIRED\x10\x05*p\n" +
+	"\bInterval\x12\x18\n" +
+	"\x14INTERVAL_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fINTERVAL_DAY\x10\x01\x12\x11\n" +
+	"\rINTERVAL_WEEK\x10\x02\x12\x12\n" +
+	"\x0eINTERVAL_MONTH\x10\x03\x12\x11\n" +
+	"\rINTERVAL_YEAR\x10\x04*\xd0\x02\n" +
+	"\x12SubscriptionStatus\x12#\n" +
+	"\x1fSUBSCRIPTION_STATUS_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bSUBSCRIPTION_STATUS_PENDING\x10\x01\x12\"\n" +
+	"\x1eSUBSCRIPTION_STATUS_INCOMPLETE\x10\x02\x12 \n" +
+	"\x1cSUBSCRIPTION_STATUS_TRIALING\x10\x03\x12\x1e\n" +
+	"\x1aSUBSCRIPTION_STATUS_ACTIVE\x10\x04\x12 \n" +
+	"\x1cSUBSCRIPTION_STATUS_PAST_DUE\x10\x05\x12\x1e\n" +
+	"\x1aSUBSCRIPTION_STATUS_UNPAID\x10\x06\x12 \n" +
+	"\x1cSUBSCRIPTION_STATUS_CANCELED\x10\a\x12*\n" +
+	"&SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED\x10\b*\x9c\x01\n" +
+	"\rInvoiceStatus\x12\x1e\n" +
+	"\x1aINVOICE_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13INVOICE_STATUS_OPEN\x10\x01\x12\x17\n" +
+	"\x13INVOICE_STATUS_PAID\x10\x02\x12\x17\n" +
+	"\x13INVOICE_STATUS_VOID\x10\x03\x12 \n" +
+	"\x1cINVOICE_STATUS_UNCOLLECTIBLE\x10\x042\xea\x05\n" +
 	"\x0ePaymentService\x12m\n" +
 	"\rCreatePayment\x12%.till.payment.v1.CreatePaymentRequest\x1a\x18.till.payment.v1.Payment\"\x1b\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x11:\x01*\"\f/v1/payments\x12i\n" +
 	"\n" +
@@ -2140,7 +3712,16 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\vSpendCredit\x12#.till.payment.v1.SpendCreditRequest\x1a\x16.till.payment.v1.Spend\"D\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02::\x01*\"5/v1/customers/{customer_id}/balances/{currency}:spend\x12a\n" +
 	"\bGetSpend\x12 .till.payment.v1.GetSpendRequest\x1a\x16.till.payment.v1.Spend\"\x1b\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x11\x12\x0f/v1/spends/{id}\x12t\n" +
 	"\fCaptureSpend\x12$.till.payment.v1.CaptureSpendRequest\x1a\x16.till.payment.v1.Spend\"&\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/spends/{id}:capture\x12t\n" +
-	"\fReleaseSpend\x12$.till.payment.v1.ReleaseSpendRequest\x1a\x16.till.payment.v1.Spend\"&\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/spends/{id}:releaseB?Z=github.com/luminyra/till/api/gen/go/till/payment/v1;paymentv1b\x06proto3"
+	"\fReleaseSpend\x12$.till.payment.v1.ReleaseSpendRequest\x1a\x16.till.payment.v1.Spend\"&\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/spends/{id}:release2\xd7\b\n" +
+	"\x13SubscriptionService\x12i\n" +
+	"\tListPlans\x12!.till.payment.v1.ListPlansRequest\x1a\".till.payment.v1.ListPlansResponse\"\x15\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\v\x12\t/v1/plans\x12\x81\x01\n" +
+	"\x12CreateSubscription\x12*.till.payment.v1.CreateSubscriptionRequest\x1a\x1d.till.payment.v1.Subscription\" \x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/subscriptions\x12}\n" +
+	"\x0fGetSubscription\x12'.till.payment.v1.GetSubscriptionRequest\x1a\x1d.till.payment.v1.Subscription\"\"\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/subscriptions/{id}\x12\x89\x01\n" +
+	"\x11ListSubscriptions\x12).till.payment.v1.ListSubscriptionsRequest\x1a*.till.payment.v1.ListSubscriptionsResponse\"\x1d\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/subscriptions\x12\x8d\x01\n" +
+	"\x12ChangeSubscription\x12*.till.payment.v1.ChangeSubscriptionRequest\x1a\x1d.till.payment.v1.Subscription\",\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/subscriptions/{id}:change\x12\x8d\x01\n" +
+	"\x12CancelSubscription\x12*.till.payment.v1.CancelSubscriptionRequest\x1a\x1d.till.payment.v1.Subscription\",\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/subscriptions/{id}:cancel\x12\x8d\x01\n" +
+	"\x12ResumeSubscription\x12*.till.payment.v1.ResumeSubscriptionRequest\x1a\x1d.till.payment.v1.Subscription\",\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/subscriptions/{id}:resume\x12\x95\x01\n" +
+	"\fListInvoices\x12$.till.payment.v1.ListInvoicesRequest\x1a%.till.payment.v1.ListInvoicesResponse\"8\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02.\x12,/v1/subscriptions/{subscription_id}/invoicesB?Z=github.com/luminyra/till/api/gen/go/till/payment/v1;paymentv1b\x06proto3"
 
 var (
 	file_till_payment_v1_payment_proto_rawDescOnce sync.Once
@@ -2154,94 +3735,157 @@ func file_till_payment_v1_payment_proto_rawDescGZIP() []byte {
 	return file_till_payment_v1_payment_proto_rawDescData
 }
 
-var file_till_payment_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_till_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_till_payment_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_till_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_till_payment_v1_payment_proto_goTypes = []any{
-	(Purpose)(0),                  // 0: till.payment.v1.Purpose
-	(Flow)(0),                     // 1: till.payment.v1.Flow
-	(PaymentStatus)(0),            // 2: till.payment.v1.PaymentStatus
-	(RefundStatus)(0),             // 3: till.payment.v1.RefundStatus
-	(SpendStatus)(0),              // 4: till.payment.v1.SpendStatus
-	(*Payment)(nil),               // 5: till.payment.v1.Payment
-	(*CreatePaymentRequest)(nil),  // 6: till.payment.v1.CreatePaymentRequest
-	(*GetPaymentRequest)(nil),     // 7: till.payment.v1.GetPaymentRequest
-	(*ListPaymentsRequest)(nil),   // 8: till.payment.v1.ListPaymentsRequest
-	(*ListPaymentsResponse)(nil),  // 9: till.payment.v1.ListPaymentsResponse
-	(*CancelPaymentRequest)(nil),  // 10: till.payment.v1.CancelPaymentRequest
-	(*Refund)(nil),                // 11: till.payment.v1.Refund
-	(*RefundPaymentRequest)(nil),  // 12: till.payment.v1.RefundPaymentRequest
-	(*ListRefundsRequest)(nil),    // 13: till.payment.v1.ListRefundsRequest
-	(*ListRefundsResponse)(nil),   // 14: till.payment.v1.ListRefundsResponse
-	(*Balance)(nil),               // 15: till.payment.v1.Balance
-	(*GetBalanceRequest)(nil),     // 16: till.payment.v1.GetBalanceRequest
-	(*Entry)(nil),                 // 17: till.payment.v1.Entry
-	(*ListEntriesRequest)(nil),    // 18: till.payment.v1.ListEntriesRequest
-	(*ListEntriesResponse)(nil),   // 19: till.payment.v1.ListEntriesResponse
-	(*GrantCreditRequest)(nil),    // 20: till.payment.v1.GrantCreditRequest
-	(*Spend)(nil),                 // 21: till.payment.v1.Spend
-	(*SpendCreditRequest)(nil),    // 22: till.payment.v1.SpendCreditRequest
-	(*GetSpendRequest)(nil),       // 23: till.payment.v1.GetSpendRequest
-	(*CaptureSpendRequest)(nil),   // 24: till.payment.v1.CaptureSpendRequest
-	(*ReleaseSpendRequest)(nil),   // 25: till.payment.v1.ReleaseSpendRequest
-	nil,                           // 26: till.payment.v1.Payment.MetadataEntry
-	nil,                           // 27: till.payment.v1.CreatePaymentRequest.MetadataEntry
-	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 29: google.protobuf.Duration
+	(Purpose)(0),                      // 0: till.payment.v1.Purpose
+	(Flow)(0),                         // 1: till.payment.v1.Flow
+	(PaymentStatus)(0),                // 2: till.payment.v1.PaymentStatus
+	(RefundStatus)(0),                 // 3: till.payment.v1.RefundStatus
+	(SpendStatus)(0),                  // 4: till.payment.v1.SpendStatus
+	(Interval)(0),                     // 5: till.payment.v1.Interval
+	(SubscriptionStatus)(0),           // 6: till.payment.v1.SubscriptionStatus
+	(InvoiceStatus)(0),                // 7: till.payment.v1.InvoiceStatus
+	(*Payment)(nil),                   // 8: till.payment.v1.Payment
+	(*CreatePaymentRequest)(nil),      // 9: till.payment.v1.CreatePaymentRequest
+	(*GetPaymentRequest)(nil),         // 10: till.payment.v1.GetPaymentRequest
+	(*ListPaymentsRequest)(nil),       // 11: till.payment.v1.ListPaymentsRequest
+	(*ListPaymentsResponse)(nil),      // 12: till.payment.v1.ListPaymentsResponse
+	(*CancelPaymentRequest)(nil),      // 13: till.payment.v1.CancelPaymentRequest
+	(*Refund)(nil),                    // 14: till.payment.v1.Refund
+	(*RefundPaymentRequest)(nil),      // 15: till.payment.v1.RefundPaymentRequest
+	(*ListRefundsRequest)(nil),        // 16: till.payment.v1.ListRefundsRequest
+	(*ListRefundsResponse)(nil),       // 17: till.payment.v1.ListRefundsResponse
+	(*Balance)(nil),                   // 18: till.payment.v1.Balance
+	(*GetBalanceRequest)(nil),         // 19: till.payment.v1.GetBalanceRequest
+	(*Entry)(nil),                     // 20: till.payment.v1.Entry
+	(*ListEntriesRequest)(nil),        // 21: till.payment.v1.ListEntriesRequest
+	(*ListEntriesResponse)(nil),       // 22: till.payment.v1.ListEntriesResponse
+	(*GrantCreditRequest)(nil),        // 23: till.payment.v1.GrantCreditRequest
+	(*Spend)(nil),                     // 24: till.payment.v1.Spend
+	(*SpendCreditRequest)(nil),        // 25: till.payment.v1.SpendCreditRequest
+	(*GetSpendRequest)(nil),           // 26: till.payment.v1.GetSpendRequest
+	(*CaptureSpendRequest)(nil),       // 27: till.payment.v1.CaptureSpendRequest
+	(*ReleaseSpendRequest)(nil),       // 28: till.payment.v1.ReleaseSpendRequest
+	(*Plan)(nil),                      // 29: till.payment.v1.Plan
+	(*ListPlansRequest)(nil),          // 30: till.payment.v1.ListPlansRequest
+	(*ListPlansResponse)(nil),         // 31: till.payment.v1.ListPlansResponse
+	(*Subscription)(nil),              // 32: till.payment.v1.Subscription
+	(*CreateSubscriptionRequest)(nil), // 33: till.payment.v1.CreateSubscriptionRequest
+	(*GetSubscriptionRequest)(nil),    // 34: till.payment.v1.GetSubscriptionRequest
+	(*ListSubscriptionsRequest)(nil),  // 35: till.payment.v1.ListSubscriptionsRequest
+	(*ListSubscriptionsResponse)(nil), // 36: till.payment.v1.ListSubscriptionsResponse
+	(*ChangeSubscriptionRequest)(nil), // 37: till.payment.v1.ChangeSubscriptionRequest
+	(*CancelSubscriptionRequest)(nil), // 38: till.payment.v1.CancelSubscriptionRequest
+	(*ResumeSubscriptionRequest)(nil), // 39: till.payment.v1.ResumeSubscriptionRequest
+	(*Invoice)(nil),                   // 40: till.payment.v1.Invoice
+	(*ListInvoicesRequest)(nil),       // 41: till.payment.v1.ListInvoicesRequest
+	(*ListInvoicesResponse)(nil),      // 42: till.payment.v1.ListInvoicesResponse
+	(*BalancePush)(nil),               // 43: till.payment.v1.BalancePush
+	(*PaymentPush)(nil),               // 44: till.payment.v1.PaymentPush
+	(*SubscriptionPush)(nil),          // 45: till.payment.v1.SubscriptionPush
+	nil,                               // 46: till.payment.v1.Payment.MetadataEntry
+	nil,                               // 47: till.payment.v1.CreatePaymentRequest.MetadataEntry
+	nil,                               // 48: till.payment.v1.Subscription.MetadataEntry
+	nil,                               // 49: till.payment.v1.CreateSubscriptionRequest.MetadataEntry
+	(*timestamppb.Timestamp)(nil),     // 50: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),       // 51: google.protobuf.Duration
 }
 var file_till_payment_v1_payment_proto_depIdxs = []int32{
 	0,  // 0: till.payment.v1.Payment.purpose:type_name -> till.payment.v1.Purpose
 	1,  // 1: till.payment.v1.Payment.flow:type_name -> till.payment.v1.Flow
 	2,  // 2: till.payment.v1.Payment.status:type_name -> till.payment.v1.PaymentStatus
-	26, // 3: till.payment.v1.Payment.metadata:type_name -> till.payment.v1.Payment.MetadataEntry
-	28, // 4: till.payment.v1.Payment.create_time:type_name -> google.protobuf.Timestamp
-	28, // 5: till.payment.v1.Payment.update_time:type_name -> google.protobuf.Timestamp
-	28, // 6: till.payment.v1.Payment.succeed_time:type_name -> google.protobuf.Timestamp
+	46, // 3: till.payment.v1.Payment.metadata:type_name -> till.payment.v1.Payment.MetadataEntry
+	50, // 4: till.payment.v1.Payment.create_time:type_name -> google.protobuf.Timestamp
+	50, // 5: till.payment.v1.Payment.update_time:type_name -> google.protobuf.Timestamp
+	50, // 6: till.payment.v1.Payment.succeed_time:type_name -> google.protobuf.Timestamp
 	0,  // 7: till.payment.v1.CreatePaymentRequest.purpose:type_name -> till.payment.v1.Purpose
 	1,  // 8: till.payment.v1.CreatePaymentRequest.flow:type_name -> till.payment.v1.Flow
-	27, // 9: till.payment.v1.CreatePaymentRequest.metadata:type_name -> till.payment.v1.CreatePaymentRequest.MetadataEntry
+	47, // 9: till.payment.v1.CreatePaymentRequest.metadata:type_name -> till.payment.v1.CreatePaymentRequest.MetadataEntry
 	2,  // 10: till.payment.v1.ListPaymentsRequest.status:type_name -> till.payment.v1.PaymentStatus
-	5,  // 11: till.payment.v1.ListPaymentsResponse.payments:type_name -> till.payment.v1.Payment
+	8,  // 11: till.payment.v1.ListPaymentsResponse.payments:type_name -> till.payment.v1.Payment
 	3,  // 12: till.payment.v1.Refund.status:type_name -> till.payment.v1.RefundStatus
-	28, // 13: till.payment.v1.Refund.create_time:type_name -> google.protobuf.Timestamp
-	28, // 14: till.payment.v1.Refund.update_time:type_name -> google.protobuf.Timestamp
-	11, // 15: till.payment.v1.ListRefundsResponse.refunds:type_name -> till.payment.v1.Refund
-	28, // 16: till.payment.v1.Entry.create_time:type_name -> google.protobuf.Timestamp
-	17, // 17: till.payment.v1.ListEntriesResponse.entries:type_name -> till.payment.v1.Entry
+	50, // 13: till.payment.v1.Refund.create_time:type_name -> google.protobuf.Timestamp
+	50, // 14: till.payment.v1.Refund.update_time:type_name -> google.protobuf.Timestamp
+	14, // 15: till.payment.v1.ListRefundsResponse.refunds:type_name -> till.payment.v1.Refund
+	50, // 16: till.payment.v1.Entry.create_time:type_name -> google.protobuf.Timestamp
+	20, // 17: till.payment.v1.ListEntriesResponse.entries:type_name -> till.payment.v1.Entry
 	4,  // 18: till.payment.v1.Spend.status:type_name -> till.payment.v1.SpendStatus
-	28, // 19: till.payment.v1.Spend.expire_time:type_name -> google.protobuf.Timestamp
-	28, // 20: till.payment.v1.Spend.create_time:type_name -> google.protobuf.Timestamp
-	29, // 21: till.payment.v1.SpendCreditRequest.hold_timeout:type_name -> google.protobuf.Duration
-	6,  // 22: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
-	7,  // 23: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
-	8,  // 24: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
-	10, // 25: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
-	12, // 26: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
-	13, // 27: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
-	16, // 28: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
-	18, // 29: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
-	20, // 30: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
-	22, // 31: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
-	23, // 32: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
-	24, // 33: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
-	25, // 34: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
-	5,  // 35: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
-	5,  // 36: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
-	9,  // 37: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
-	5,  // 38: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
-	11, // 39: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
-	14, // 40: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
-	15, // 41: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
-	19, // 42: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
-	15, // 43: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
-	21, // 44: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
-	21, // 45: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
-	21, // 46: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
-	21, // 47: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
-	35, // [35:48] is the sub-list for method output_type
-	22, // [22:35] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	50, // 19: till.payment.v1.Spend.expire_time:type_name -> google.protobuf.Timestamp
+	50, // 20: till.payment.v1.Spend.create_time:type_name -> google.protobuf.Timestamp
+	51, // 21: till.payment.v1.SpendCreditRequest.hold_timeout:type_name -> google.protobuf.Duration
+	5,  // 22: till.payment.v1.Plan.interval:type_name -> till.payment.v1.Interval
+	29, // 23: till.payment.v1.ListPlansResponse.plans:type_name -> till.payment.v1.Plan
+	6,  // 24: till.payment.v1.Subscription.status:type_name -> till.payment.v1.SubscriptionStatus
+	48, // 25: till.payment.v1.Subscription.metadata:type_name -> till.payment.v1.Subscription.MetadataEntry
+	50, // 26: till.payment.v1.Subscription.current_period_start:type_name -> google.protobuf.Timestamp
+	50, // 27: till.payment.v1.Subscription.current_period_end:type_name -> google.protobuf.Timestamp
+	50, // 28: till.payment.v1.Subscription.trial_end:type_name -> google.protobuf.Timestamp
+	50, // 29: till.payment.v1.Subscription.cancel_time:type_name -> google.protobuf.Timestamp
+	50, // 30: till.payment.v1.Subscription.create_time:type_name -> google.protobuf.Timestamp
+	50, // 31: till.payment.v1.Subscription.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 32: till.payment.v1.CreateSubscriptionRequest.flow:type_name -> till.payment.v1.Flow
+	49, // 33: till.payment.v1.CreateSubscriptionRequest.metadata:type_name -> till.payment.v1.CreateSubscriptionRequest.MetadataEntry
+	6,  // 34: till.payment.v1.ListSubscriptionsRequest.status:type_name -> till.payment.v1.SubscriptionStatus
+	32, // 35: till.payment.v1.ListSubscriptionsResponse.subscriptions:type_name -> till.payment.v1.Subscription
+	7,  // 36: till.payment.v1.Invoice.status:type_name -> till.payment.v1.InvoiceStatus
+	50, // 37: till.payment.v1.Invoice.period_start:type_name -> google.protobuf.Timestamp
+	50, // 38: till.payment.v1.Invoice.period_end:type_name -> google.protobuf.Timestamp
+	50, // 39: till.payment.v1.Invoice.next_attempt_time:type_name -> google.protobuf.Timestamp
+	50, // 40: till.payment.v1.Invoice.create_time:type_name -> google.protobuf.Timestamp
+	50, // 41: till.payment.v1.Invoice.paid_time:type_name -> google.protobuf.Timestamp
+	40, // 42: till.payment.v1.ListInvoicesResponse.invoices:type_name -> till.payment.v1.Invoice
+	18, // 43: till.payment.v1.BalancePush.balance:type_name -> till.payment.v1.Balance
+	20, // 44: till.payment.v1.BalancePush.entry:type_name -> till.payment.v1.Entry
+	8,  // 45: till.payment.v1.PaymentPush.payment:type_name -> till.payment.v1.Payment
+	32, // 46: till.payment.v1.SubscriptionPush.subscription:type_name -> till.payment.v1.Subscription
+	9,  // 47: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
+	10, // 48: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
+	11, // 49: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
+	13, // 50: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
+	15, // 51: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
+	16, // 52: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
+	19, // 53: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
+	21, // 54: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
+	23, // 55: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
+	25, // 56: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
+	26, // 57: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
+	27, // 58: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
+	28, // 59: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
+	30, // 60: till.payment.v1.SubscriptionService.ListPlans:input_type -> till.payment.v1.ListPlansRequest
+	33, // 61: till.payment.v1.SubscriptionService.CreateSubscription:input_type -> till.payment.v1.CreateSubscriptionRequest
+	34, // 62: till.payment.v1.SubscriptionService.GetSubscription:input_type -> till.payment.v1.GetSubscriptionRequest
+	35, // 63: till.payment.v1.SubscriptionService.ListSubscriptions:input_type -> till.payment.v1.ListSubscriptionsRequest
+	37, // 64: till.payment.v1.SubscriptionService.ChangeSubscription:input_type -> till.payment.v1.ChangeSubscriptionRequest
+	38, // 65: till.payment.v1.SubscriptionService.CancelSubscription:input_type -> till.payment.v1.CancelSubscriptionRequest
+	39, // 66: till.payment.v1.SubscriptionService.ResumeSubscription:input_type -> till.payment.v1.ResumeSubscriptionRequest
+	41, // 67: till.payment.v1.SubscriptionService.ListInvoices:input_type -> till.payment.v1.ListInvoicesRequest
+	8,  // 68: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
+	8,  // 69: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
+	12, // 70: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
+	8,  // 71: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
+	14, // 72: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
+	17, // 73: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
+	18, // 74: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
+	22, // 75: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
+	18, // 76: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
+	24, // 77: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
+	24, // 78: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
+	24, // 79: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
+	24, // 80: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
+	31, // 81: till.payment.v1.SubscriptionService.ListPlans:output_type -> till.payment.v1.ListPlansResponse
+	32, // 82: till.payment.v1.SubscriptionService.CreateSubscription:output_type -> till.payment.v1.Subscription
+	32, // 83: till.payment.v1.SubscriptionService.GetSubscription:output_type -> till.payment.v1.Subscription
+	36, // 84: till.payment.v1.SubscriptionService.ListSubscriptions:output_type -> till.payment.v1.ListSubscriptionsResponse
+	32, // 85: till.payment.v1.SubscriptionService.ChangeSubscription:output_type -> till.payment.v1.Subscription
+	32, // 86: till.payment.v1.SubscriptionService.CancelSubscription:output_type -> till.payment.v1.Subscription
+	32, // 87: till.payment.v1.SubscriptionService.ResumeSubscription:output_type -> till.payment.v1.Subscription
+	42, // 88: till.payment.v1.SubscriptionService.ListInvoices:output_type -> till.payment.v1.ListInvoicesResponse
+	68, // [68:89] is the sub-list for method output_type
+	47, // [47:68] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_till_payment_v1_payment_proto_init() }
@@ -2254,10 +3898,10 @@ func file_till_payment_v1_payment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_till_payment_v1_payment_proto_rawDesc), len(file_till_payment_v1_payment_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   23,
+			NumEnums:      8,
+			NumMessages:   42,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_till_payment_v1_payment_proto_goTypes,
 		DependencyIndexes: file_till_payment_v1_payment_proto_depIdxs,

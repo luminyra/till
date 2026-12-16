@@ -1,6 +1,6 @@
 // Package event is what till tells apps' backends: the body of the message
 // that till posts to an app's webhook, and publishes to NATS, when one of
-// the app's payments or refunds changes.
+// the app's payments, refunds, subscriptions or invoices changes.
 //
 // It imports nothing but the standard library, so that any service can
 // decode till's events. The sdk module receives them.
@@ -34,10 +34,26 @@ const (
 	RefundSucceeded Type = "refund.succeeded"
 	// RefundFailed tells that a refund could not be made, or was canceled.
 	RefundFailed Type = "refund.failed"
+	// SubscriptionCreated tells that a subscription reached Stripe: it
+	// waits for its first payment, or is in its trial, or is paid for.
+	SubscriptionCreated Type = "subscription.created"
+	// SubscriptionUpdated tells that a subscription changed: its status,
+	// plan, period, or whether it ends with its period.
+	SubscriptionUpdated Type = "subscription.updated"
+	// SubscriptionCanceled tells that a subscription ended, canceled or
+	// never paid for; it does not come back.
+	SubscriptionCanceled Type = "subscription.canceled"
+	// InvoicePaid tells that an invoice of a subscription was paid. Its
+	// payment, of purpose subscription, is posted in the same transaction.
+	InvoicePaid Type = "invoice.paid"
+	// InvoicePaymentFailed tells that an attempt to pay an invoice failed;
+	// Stripe tries again as the account's settings say.
+	InvoicePaymentFailed Type = "invoice.payment_failed"
 )
 
 // Types lists every type till sends.
-var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed}
+var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed,
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, InvoicePaid, InvoicePaymentFailed}
 
 // Matches reports whether t is one that pattern names: the type itself, a
 // prefix ending in "*", such as "payment.*", or "*" for every type.
@@ -70,17 +86,20 @@ func Subject(prefix, app string, t Type) string {
 }
 
 // The headers of an event published to NATS, besides dove's envelope
-// (Dove-Id, the event's ID, and Dove-Key, the payment's ID). Webhooks carry
+// (Dove-Id, the event's ID, and Dove-Key, the payment's ID, or the
+// subscription's for the subscription and invoice events). Webhooks carry
 // neither: their body says the same.
 const (
 	// HeaderType holds the event's Type.
 	HeaderType = "Till-Event-Type"
-	// HeaderApp holds the ID of the app whose payment it is about.
+	// HeaderApp holds the ID of the app whose payment or subscription it is
+	// about.
 	HeaderApp = "Till-App-Id"
 )
 
-// Message is the body of an event: PaymentData for the payment events and
-// RefundData for the refund events.
+// Message is the body of an event: PaymentData for the payment events,
+// RefundData for the refund events, SubscriptionData for the subscription
+// events and InvoiceData for the invoice events.
 type Message[D any] struct {
 	// ID identifies the event, the same in every delivery of it and by
 	// either way: drop one already handled. It is the webhook-id header of a
@@ -88,11 +107,11 @@ type Message[D any] struct {
 	ID string `json:"id"`
 	// Type says what happened.
 	Type Type `json:"type"`
-	// App is the ID of the app whose payment it is.
+	// App is the ID of the app whose payment or subscription it is.
 	App string `json:"app"`
 	// Time is when it happened.
 	Time time.Time `json:"time"`
-	// Data is the payment or refund as it is after the change.
+	// Data is what changed, as it is after the change.
 	Data D `json:"data"`
 }
 
@@ -108,12 +127,26 @@ type RefundData struct {
 	Payment Payment `json:"payment"`
 }
 
+// SubscriptionData is the data of the subscription events.
+type SubscriptionData struct {
+	Subscription Subscription `json:"subscription"`
+}
+
+// InvoiceData is the data of the invoice events: the invoice, its
+// subscription and, once it is paid, the payment that paid it.
+type InvoiceData struct {
+	Invoice      Invoice      `json:"invoice"`
+	Subscription Subscription `json:"subscription"`
+	Payment      *Payment     `json:"payment,omitempty"`
+}
+
 // Payment is a payment as an event tells of it. Amounts are in the
 // currency's smallest unit, such as cents.
 type Payment struct {
 	ID         string `json:"id"`
 	CustomerID string `json:"customer_id"`
-	// Purpose is order or top_up.
+	// Purpose is order, top_up or subscription. The reference of a
+	// subscription's payment is the subscription's ID.
 	Purpose  string `json:"purpose"`
 	Amount   int64  `json:"amount"`
 	Currency string `json:"currency"`
@@ -146,4 +179,46 @@ type Refund struct {
 	FailureReason  string    `json:"failure_reason,omitempty"`
 	StripeRefundID string    `json:"stripe_refund_id,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
+}
+
+// Subscription is a subscription as an event tells of it.
+type Subscription struct {
+	ID         string `json:"id"`
+	CustomerID string `json:"customer_id"`
+	PlanID     string `json:"plan_id"`
+	// Status is pending, incomplete, trialing, active, past_due, unpaid,
+	// canceled or incomplete_expired.
+	Status             string            `json:"status"`
+	Reference          string            `json:"reference,omitempty"`
+	Metadata           map[string]string `json:"metadata,omitempty"`
+	CurrentPeriodStart time.Time         `json:"current_period_start,omitzero"`
+	CurrentPeriodEnd   time.Time         `json:"current_period_end,omitzero"`
+	TrialEnd           time.Time         `json:"trial_end,omitzero"`
+	// CancelAtPeriodEnd is true when it ends with its period.
+	CancelAtPeriodEnd    bool      `json:"cancel_at_period_end"`
+	CanceledAt           time.Time `json:"canceled_at,omitzero"`
+	StripeSubscriptionID string    `json:"stripe_subscription_id,omitempty"`
+	CreatedAt            time.Time `json:"created_at"`
+}
+
+// Invoice is an invoice of a subscription as an event tells of it.
+type Invoice struct {
+	ID             string `json:"id"`
+	SubscriptionID string `json:"subscription_id"`
+	// PaymentID is the payment that paid it.
+	PaymentID  string `json:"payment_id,omitempty"`
+	AmountDue  int64  `json:"amount_due"`
+	AmountPaid int64  `json:"amount_paid"`
+	Currency   string `json:"currency"`
+	// Status is open, paid, void or uncollectible.
+	Status           string    `json:"status"`
+	PeriodStart      time.Time `json:"period_start,omitzero"`
+	PeriodEnd        time.Time `json:"period_end,omitzero"`
+	HostedInvoiceURL string    `json:"hosted_invoice_url,omitempty"`
+	AttemptCount     int       `json:"attempt_count"`
+	// NextAttemptAt is when Stripe tries to collect it again.
+	NextAttemptAt   time.Time `json:"next_attempt_at,omitzero"`
+	StripeInvoiceID string    `json:"stripe_invoice_id,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	PaidAt          time.Time `json:"paid_at,omitzero"`
 }

@@ -16,7 +16,7 @@ func TestEvent(t *testing.T) {
 	if !event.RefundSucceeded.MatchesAny([]string{"x", "refund.*"}) || !event.RefundSucceeded.MatchesAny(nil) || event.RefundSucceeded.MatchesAny([]string{"payment.*"}) {
 		t.Fatal("MatchesAny")
 	}
-	if len(event.Types) != 6 {
+	if len(event.Types) != 11 || !event.InvoicePaid.Matches("invoice.*") || event.SubscriptionCanceled.Matches("invoice.*") {
 		t.Fatal("Types")
 	}
 }

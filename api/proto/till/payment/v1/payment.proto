@@ -134,6 +134,82 @@ service CreditService {
   }
 }
 
+// SubscriptionService bills customers again and again, through Stripe
+// Billing, for the plans each app offers. An app's backend subscribes any
+// customer of the app to any of its plans; a signed-in user subscribes
+// themselves to the plans the app lets users choose, and reads, changes,
+// cancels and resumes their own subscriptions. Every paid invoice is a
+// payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
+service SubscriptionService {
+  // ListPlans lists the plans of the caller's app.
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse) {
+    option (google.api.http) = {get: "/v1/plans"};
+    option (trans.v1.access) = {};
+  }
+
+  // CreateSubscription subscribes a customer to a plan and returns what
+  // the client needs to pay the first invoice: a client_secret for Stripe
+  // Elements, or the URL of a Stripe Checkout page. A plan with a trial
+  // needs no payment until the trial ends. Subscribing again with the same
+  // idempotency_key returns the first subscription.
+  rpc CreateSubscription(CreateSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {
+      post: "/v1/subscriptions"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // GetSubscription returns a subscription.
+  rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {get: "/v1/subscriptions/{id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // ListSubscriptions lists subscriptions, newest first.
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (google.api.http) = {get: "/v1/subscriptions"};
+    option (trans.v1.access) = {};
+  }
+
+  // ChangeSubscription moves a subscription to another plan of the same
+  // currency, prorated as Stripe prorates. Changing again with the same
+  // idempotency_key returns the subscription without changing it twice.
+  rpc ChangeSubscription(ChangeSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {
+      post: "/v1/subscriptions/{id}:change"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // CancelSubscription cancels a subscription, at the end of its period or
+  // at once. Canceling a canceled subscription returns it.
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {
+      post: "/v1/subscriptions/{id}:cancel"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ResumeSubscription undoes a cancellation at the end of the period,
+  // before the period ends.
+  rpc ResumeSubscription(ResumeSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {
+      post: "/v1/subscriptions/{id}:resume"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListInvoices lists the invoices of a subscription, newest first.
+  rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse) {
+    option (google.api.http) = {get: "/v1/subscriptions/{subscription_id}/invoices"};
+    option (trans.v1.access) = {};
+  }
+}
+
 // Purpose says what a payment pays for.
 enum Purpose {
   PURPOSE_UNSPECIFIED = 0;
@@ -141,6 +217,9 @@ enum Purpose {
   PURPOSE_ORDER = 1;
   // Prepaid credit: its amount becomes the customer's credit.
   PURPOSE_TOP_UP = 2;
+  // An invoice of a subscription: its amount is income. till creates
+  // these as Stripe bills; nobody creates them with CreatePayment.
+  PURPOSE_SUBSCRIPTION = 3;
 }
 
 // Flow says how the customer pays.
@@ -402,4 +481,217 @@ message CaptureSpendRequest {
 
 message ReleaseSpendRequest {
   string id = 1;
+}
+
+// Interval is how often a plan bills.
+enum Interval {
+  INTERVAL_UNSPECIFIED = 0;
+  INTERVAL_DAY = 1;
+  INTERVAL_WEEK = 2;
+  INTERVAL_MONTH = 3;
+  INTERVAL_YEAR = 4;
+}
+
+// Plan is a price an app offers, configured in till and read from Stripe.
+message Plan {
+  // id is the app's name for the plan, as configured, such as pro-monthly.
+  string id = 1;
+  string name = 2;
+  // amount is billed every interval_count intervals, in the currency's
+  // smallest unit.
+  int64 amount = 3;
+  string currency = 4;
+  Interval interval = 5;
+  int32 interval_count = 6;
+  // trial_days is the free trial a new subscription starts with.
+  int32 trial_days = 7;
+  // user_selectable is true when users may subscribe themselves to it.
+  bool user_selectable = 8;
+  string stripe_price_id = 9;
+}
+
+message ListPlansRequest {}
+
+message ListPlansResponse {
+  repeated Plan plans = 1;
+}
+
+// SubscriptionStatus is where a subscription stands, as Stripe says.
+enum SubscriptionStatus {
+  SUBSCRIPTION_STATUS_UNSPECIFIED = 0;
+  // Recorded, but Stripe has not been reached yet; till keeps trying.
+  SUBSCRIPTION_STATUS_PENDING = 1;
+  // Waiting for the first invoice to be paid.
+  SUBSCRIPTION_STATUS_INCOMPLETE = 2;
+  // In its free trial.
+  SUBSCRIPTION_STATUS_TRIALING = 3;
+  // Paid up.
+  SUBSCRIPTION_STATUS_ACTIVE = 4;
+  // An invoice failed and Stripe is retrying it.
+  SUBSCRIPTION_STATUS_PAST_DUE = 5;
+  // Stripe gave up retrying; the subscription stays but is not paid.
+  SUBSCRIPTION_STATUS_UNPAID = 6;
+  // Ended. A canceled subscription never comes back.
+  SUBSCRIPTION_STATUS_CANCELED = 7;
+  // The first invoice was not paid in time.
+  SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED = 8;
+}
+
+message Subscription {
+  // id is till's ID of the subscription, sub_ followed by 26 characters.
+  string id = 1;
+  string customer_id = 2;
+  string plan_id = 3;
+  SubscriptionStatus status = 4;
+  // reference is the app's own reference.
+  string reference = 5;
+  map<string, string> metadata = 6;
+  google.protobuf.Timestamp current_period_start = 7;
+  google.protobuf.Timestamp current_period_end = 8;
+  google.protobuf.Timestamp trial_end = 9;
+  // cancel_at_period_end is true when the subscription ends with its
+  // period, until ResumeSubscription.
+  bool cancel_at_period_end = 10;
+  google.protobuf.Timestamp cancel_time = 11;
+  // client_secret confirms the payment of the latest open invoice, such as
+  // the first, from the client. It is given to the customer, and to
+  // nobody else, while the subscription is incomplete or past due.
+  string client_secret = 12;
+  // checkout_url is the Stripe Checkout page of the checkout flow, while
+  // the subscription waits for its first payment.
+  string checkout_url = 13;
+  string latest_invoice_id = 14;
+  string stripe_subscription_id = 15;
+  google.protobuf.Timestamp create_time = 16;
+  google.protobuf.Timestamp update_time = 17;
+}
+
+message CreateSubscriptionRequest {
+  // customer_id is the subscriber, the user's ID in the app. A user
+  // subscribes themselves and leaves it empty.
+  string customer_id = 1;
+  string plan_id = 2;
+  Flow flow = 3;
+  string reference = 4;
+  map<string, string> metadata = 5;
+  // idempotency_key names the request, so that a retry returns the first
+  // subscription. It is required.
+  string idempotency_key = 6;
+  // success_url and cancel_url are where Stripe Checkout sends the
+  // customer back, for the checkout flow.
+  string success_url = 7;
+  string cancel_url = 8;
+  // trial_days overrides the plan's trial; only an app's backend sets it.
+  // Negative means no trial.
+  int32 trial_days = 9;
+}
+
+message GetSubscriptionRequest {
+  string id = 1;
+}
+
+message ListSubscriptionsRequest {
+  // customer_id filters the subscriptions of one customer. A user sees
+  // their own alone.
+  string customer_id = 1;
+  // status filters by status; unspecified lists all.
+  SubscriptionStatus status = 2;
+  // page_size is 1 to 100; zero means 20.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListSubscriptionsResponse {
+  repeated Subscription subscriptions = 1;
+  string next_page_token = 2;
+}
+
+message ChangeSubscriptionRequest {
+  string id = 1;
+  string plan_id = 2;
+  // idempotency_key names the change, so that a retry changes once. It is
+  // required.
+  string idempotency_key = 3;
+}
+
+message CancelSubscriptionRequest {
+  string id = 1;
+  // at_period_end keeps the subscription until its period ends; otherwise
+  // it ends now, without a refund.
+  bool at_period_end = 2;
+}
+
+message ResumeSubscriptionRequest {
+  string id = 1;
+}
+
+// InvoiceStatus is where an invoice stands.
+enum InvoiceStatus {
+  INVOICE_STATUS_UNSPECIFIED = 0;
+  // Waiting to be paid, or for Stripe's next attempt.
+  INVOICE_STATUS_OPEN = 1;
+  INVOICE_STATUS_PAID = 2;
+  INVOICE_STATUS_VOID = 3;
+  // Stripe gave up collecting it.
+  INVOICE_STATUS_UNCOLLECTIBLE = 4;
+}
+
+message Invoice {
+  // id is till's ID of the invoice, inv_ followed by 26 characters.
+  string id = 1;
+  string subscription_id = 2;
+  // payment_id is the payment of purpose SUBSCRIPTION that paid it.
+  string payment_id = 3;
+  int64 amount_due = 4;
+  int64 amount_paid = 5;
+  string currency = 6;
+  InvoiceStatus status = 7;
+  google.protobuf.Timestamp period_start = 8;
+  google.protobuf.Timestamp period_end = 9;
+  // hosted_invoice_url is Stripe's page where the customer sees and pays
+  // the invoice.
+  string hosted_invoice_url = 10;
+  int32 attempt_count = 11;
+  google.protobuf.Timestamp next_attempt_time = 12;
+  string stripe_invoice_id = 13;
+  google.protobuf.Timestamp create_time = 14;
+  google.protobuf.Timestamp paid_time = 15;
+}
+
+message ListInvoicesRequest {
+  string subscription_id = 1;
+  // page_size is 1 to 100; zero means 20.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListInvoicesResponse {
+  repeated Invoice invoices = 1;
+  string next_page_token = 2;
+}
+
+// The payloads of the Push frames till sends to a customer's connected
+// devices through pier, when push is enabled. Their commands are
+// push.service in the high 16 bits and these numbers in the low:
+// 1 BalancePush, 2 PaymentPush, 3 SubscriptionPush. Pushes come at most
+// once: a client that reconnects reads the state again.
+
+// BalancePush tells that a customer's credit changed.
+message BalancePush {
+  Balance balance = 1;
+  // entry is the change, when one was posted; a hold or release changes
+  // available without an entry.
+  Entry entry = 2;
+}
+
+// PaymentPush tells that one of the customer's payments changed. Its
+// client_secret is empty.
+message PaymentPush {
+  Payment payment = 1;
+}
+
+// SubscriptionPush tells that one of the customer's subscriptions changed.
+// Its client_secret is empty.
+message SubscriptionPush {
+  Subscription subscription = 1;
 }
