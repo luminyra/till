@@ -7,6 +7,14 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+Released as `v0.7.0`.
+
+### Added
+
+- `[identity]`: both listeners serve mutual TLS with till's seal/workload identity and learn the calling service, and till reads ward's keys with it. Requires seal v0.8.0, trans/rest v0.5.0 and trans/rpc v0.6.0.
+
 ## [0.6.0] - 2026-12-16
 
 Released as `v0.6.0`, with `api/v0.3.0` and `sdk/v0.5.0`.

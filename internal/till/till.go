@@ -33,6 +33,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	pier "github.com/luminyra/pier/sdk"
 	"github.com/luminyra/resil"
+	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/tick"
@@ -48,6 +49,7 @@ import (
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rest"
+	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -204,13 +206,27 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		addrs["internal"] = internal.Addr
 		lifecycle.Add(srv.Serve("internal", internal))
 	}
-	auth, err := newAuth(cfg)
+	id, err := workload.New(cfg.Identity, "till", logger)
+	if err != nil {
+		return srv.UsageError(fmt.Errorf("identity: %w", err))
+	}
+	auth, err := newAuth(cfg, id)
 	if err != nil {
 		return srv.UsageError(err)
 	}
+	middleware := rpc.Middleware(auth, logger)
+	var httpMiddleware []func(http.Handler) http.Handler
+	if id != nil {
+		// The calling service, such as the gateway, by its certificate or
+		// service token, apart from the app or user in authorization.
+		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
+		httpMiddleware = append(httpMiddleware, id.HTTP)
+		lifecycle.Add(srv.Worker("identity", id.Run))
+	}
 	server := rest.NewServer(rest.ServerOptions{
 		GRPCAddr: cfg.GRPC.Addr, HTTPAddr: cfg.HTTP.Addr, Logger: logger,
-		Middleware:      rpc.Middleware(auth, logger),
+		GRPCTLS: id.ServerTLS(), TLSConfig: id.ServerTLS(), HTTPMiddleware: httpMiddleware,
+		Middleware:      middleware,
 		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders},
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
@@ -324,8 +340,9 @@ func serviceConfig(cfg Config) service.Config {
 }
 
 // newAuth checks backends by their keys and, with an issuer, users by
-// ward's tokens or a gateway's signature.
-func newAuth(cfg Config) (rpc.Auth, error) {
+// ward's tokens or a gateway's signature. With an identity, ward's keys are
+// read with it.
+func newAuth(cfg Config, id *workload.Identity) (rpc.Auth, error) {
 	auth := rpc.Auth{Keys: map[string][][32]byte{}, Apps: cfg.AppIDs(), Gateway: len(cfg.Auth.GatewaySecrets) > 0}
 	for _, a := range cfg.Apps {
 		for _, k := range a.Keys {
@@ -335,8 +352,12 @@ func newAuth(cfg Config) (rpc.Auth, error) {
 	if cfg.Auth.Issuer == "" {
 		return auth, nil
 	}
+	jwks := cfg.Auth.JWKS
+	if id != nil {
+		jwks.Client = id.HTTPClient("ward")
+	}
 	v, err := ward.NewVerifier(ward.VerifierConfig{
-		Issuer: cfg.Auth.Issuer, Apps: cfg.AppIDs(), JWKSURL: cfg.Auth.JWKSURL, JWKS: cfg.Auth.JWKS,
+		Issuer: cfg.Auth.Issuer, Apps: cfg.AppIDs(), JWKSURL: cfg.Auth.JWKSURL, JWKS: jwks,
 		Leeway: cfg.Auth.Leeway, GatewaySecrets: cfg.Auth.GatewaySecrets,
 	})
 	if err != nil {

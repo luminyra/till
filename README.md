@@ -230,6 +230,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 | `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
+| `identity` | off | till's identity among the platform's services ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)): both listeners serve mutual TLS as `spiffe://<trust_domain>/till` and learn the calling service from its certificate or a service token, and till reads ward's keys with its certificate. A listener that Stripe posts to directly needs `client_certs = "optional"`; behind a gateway, `require`. |
 
 ## Operating till
 

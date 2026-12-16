@@ -25,6 +25,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
+	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/till/api/event"
@@ -65,6 +66,11 @@ type Config struct {
 	// Discovery registers till's gRPC address in Consul while it is ready,
 	// so that its callers reach it as disc:///till.
 	Discovery discovery.ServiceConfig `toml:"discovery" env:"DISCOVERY"`
+	// Identity is till's identity among the platform's services: both
+	// listeners serve mutual TLS with it, and till reads ward's keys with
+	// it. A listener that Stripe reaches directly needs client_certs =
+	// "optional".
+	Identity workload.Config `toml:"identity" env:"IDENTITY"`
 }
 
 // App is an app that till takes payments for.

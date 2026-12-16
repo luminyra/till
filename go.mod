@@ -25,14 +25,14 @@ require (
 	github.com/luminyra/pier/api v0.1.1
 	github.com/luminyra/pier/sdk v0.1.0
 	github.com/luminyra/resil v0.6.1
-	github.com/luminyra/seal v0.7.0
+	github.com/luminyra/seal v0.8.0
 	github.com/luminyra/sl v0.7.0
 	github.com/luminyra/srv v0.7.0
 	github.com/luminyra/tick v0.3.0
 	github.com/luminyra/till/api v0.3.0
 	github.com/luminyra/trans v0.6.0
-	github.com/luminyra/trans/rest v0.4.0
-	github.com/luminyra/trans/rpc v0.5.1
+	github.com/luminyra/trans/rest v0.5.0
+	github.com/luminyra/trans/rpc v0.6.0
 	github.com/luminyra/veto v0.3.1
 	github.com/luminyra/ward/sdk v0.7.0
 	github.com/nats-io/nats-server/v2 v2.12.8
@@ -62,6 +62,7 @@ require (
 	github.com/luminyra/disc v0.4.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.6.0 // indirect
+	github.com/luminyra/mint v0.2.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/rx v0.3.0 // indirect
 	github.com/luminyra/trans/proto v0.3.3 // indirect
