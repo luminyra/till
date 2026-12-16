@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+Released as `sdk/v0.4.0`.
+
+### Added
+
+- `Connect` dials till through `github.com/luminyra/trans/rpc` with its `ClientOptions`: a `disc:///till` address with a discoverer, balanced round robin, and the interceptors and stats handlers of `obs/oteltrans.Client` for tracing, deadlines, retries and a breaker.
+
+### Changed
+
+- `Dial` goes through `Connect`, so it balances round robin over the addresses a target resolves to instead of picking the first.
+
 ## [0.3.0] - 2026-12-16
 
 Released as `sdk/v0.3.0`.

@@ -7,9 +7,8 @@ import (
 	"strings"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
+	"github.com/luminyra/trans/rpc"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -21,8 +20,8 @@ const authorizationKey = "authorization"
 // ClientConfig says how a backend reaches till. Its tags let
 // github.com/luminyra/conf and TOML decoders fill it.
 type ClientConfig struct {
-	// Address is till's gRPC address, host:port.
-	Address string `toml:"address" json:"address" env:"ADDRESS" required:"true" usage:"till's gRPC address, host:port"`
+	// Address is till's gRPC address: host:port, or disc:///till with a discoverer.
+	Address string `toml:"address" json:"address" env:"ADDRESS" required:"true" usage:"till's gRPC address, host:port or disc:///till"`
 	// Key is the app's till key, till_sk_.
 	Key string `toml:"key" json:"key" env:"KEY" secret:"true" required:"true" usage:"the app's till key, till_sk_"`
 	// Insecure connects without TLS, inside a private network only: the key
@@ -43,19 +42,31 @@ type Client struct {
 }
 
 // Dial returns a client of the till that cfg names. It connects when first
-// used. opts add to the connection, such as interceptors.
+// used. opts add to the connection, such as interceptors. Statuses come back
+// as till returned them.
 func Dial(cfg ClientConfig, opts ...grpc.DialOption) (*Client, error) {
+	return Connect(cfg, rpc.ClientOptions{DialOptions: opts, TrustStatus: true})
+}
+
+// Connect returns a client of the till that cfg names over a connection that
+// github.com/luminyra/trans/rpc dials with opts. It connects when first
+// used. cfg.Address may be disc:///till when opts.Discoverer can resolve it,
+// and opts carry the interceptors and stats handlers of the calls, such as
+// those that github.com/luminyra/obs/oteltrans.Client returns. The calls
+// use TLS, from opts.TLS when it is set, unless cfg.Insecure.
+func Connect(cfg ClientConfig, opts rpc.ClientOptions) (*Client, error) {
 	if cfg.Address == "" {
 		return nil, errors.New("till: Address is required")
 	}
 	if !strings.HasPrefix(cfg.Key, KeyPrefix) {
 		return nil, errors.New("till: Key must be a till key, starting with " + KeyPrefix)
 	}
-	transport := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	if cfg.Insecure {
-		transport = insecure.NewCredentials()
+		opts.TLS = nil
+	} else if opts.TLS == nil {
+		opts.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
-	conn, err := grpc.NewClient(cfg.Address, append([]grpc.DialOption{grpc.WithTransportCredentials(transport)}, opts...)...)
+	conn, err := rpc.Dial(cfg.Address, opts)
 	if err != nil {
 		return nil, err
 	}

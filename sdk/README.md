@@ -21,6 +21,8 @@ p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
 // Give p.ClientSecret to Stripe.js, or send the customer to p.CheckoutUrl.
 ```
 
+`Connect` takes the options of [trans/rpc](https://github.com/luminyra/trans) instead of gRPC dial options: with a discoverer, `Address` may be `disc:///till`, and [obs/oteltrans](https://github.com/luminyra/obs) `Client` adds tracing, a default deadline, retries of idempotent methods and a breaker.
+
 `client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit. `client.Subscriptions` lists the plans and subscribes customers to them:
 
 ```go

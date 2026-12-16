@@ -13,11 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/disc"
 	"github.com/luminyra/dove"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	till "github.com/luminyra/till/sdk"
+	"github.com/luminyra/trans/rpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -277,5 +279,30 @@ func TestWebhook(t *testing.T) {
 	}
 	if code := post(http.MethodPost, bytes.Repeat([]byte("x"), 2<<20), secret); code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("large: %d", code)
+	}
+}
+
+// Connect reaches till through a disc:/// target.
+func TestConnect(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := grpc.NewServer()
+	paymentv1.RegisterPaymentServiceServer(s, server{})
+	go func() { _ = s.Serve(lis) }()
+	defer s.Stop()
+	c, err := till.Connect(till.ClientConfig{Address: "disc:///till", Key: key, Insecure: true}, rpc.ClientOptions{
+		Discoverer: disc.NewStatic(disc.Instance{Service: "till", Addr: lis.Addr().String()}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if p, err := c.Payments.GetPayment(t.Context(), &paymentv1.GetPaymentRequest{Id: "pay_1"}); err != nil || p.Description != "Bearer "+key {
+		t.Fatalf("backend call %v, %v", p, err)
+	}
+	if _, err := till.Connect(till.ClientConfig{Address: "disc:///till", Key: key}, rpc.ClientOptions{}); err == nil {
+		t.Error("a disc:/// target without a discoverer")
 	}
 }
