@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Released as `api/v0.3.0`.
+
+### Added
+
+- `event`: `subscription.trial_ending`, sent once per trial when Stripe warns that it ends within three days and the subscription is still trialing.
+
 ## [0.2.0] - 2026-12-16
 
 Released as `api/v0.2.0`.

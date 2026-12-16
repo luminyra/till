@@ -43,6 +43,11 @@ const (
 	// SubscriptionCanceled tells that a subscription ended, canceled or
 	// never paid for; it does not come back.
 	SubscriptionCanceled Type = "subscription.canceled"
+	// SubscriptionTrialEnding tells that a subscription's trial ends in
+	// three days or less, as Stripe warns: remind the customer before the
+	// first charge. It comes once per trial, and only while the
+	// subscription is still trialing.
+	SubscriptionTrialEnding Type = "subscription.trial_ending"
 	// InvoicePaid tells that an invoice of a subscription was paid. Its
 	// payment, of purpose subscription, is posted in the same transaction.
 	InvoicePaid Type = "invoice.paid"
@@ -53,7 +58,7 @@ const (
 
 // Types lists every type till sends.
 var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed,
-	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, InvoicePaid, InvoicePaymentFailed}
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, SubscriptionTrialEnding, InvoicePaid, InvoicePaymentFailed}
 
 // Matches reports whether t is one that pattern names: the type itself, a
 // prefix ending in "*", such as "payment.*", or "*" for every type.
