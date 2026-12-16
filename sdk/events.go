@@ -26,6 +26,19 @@ type Events struct {
 	PaymentDisputed func(ctx context.Context, m event.Message[event.PaymentData]) error
 	// Refund is told of a refund that succeeded or failed.
 	Refund func(ctx context.Context, m event.Message[event.RefundData]) error
+	// SubscriptionCreated is told of a subscription that reached Stripe.
+	SubscriptionCreated func(ctx context.Context, m event.Message[event.SubscriptionData]) error
+	// SubscriptionUpdated is told of a subscription whose status, plan,
+	// period or cancellation changed: grant or withdraw what it pays for.
+	SubscriptionUpdated func(ctx context.Context, m event.Message[event.SubscriptionData]) error
+	// SubscriptionCanceled is told of a subscription that ended.
+	SubscriptionCanceled func(ctx context.Context, m event.Message[event.SubscriptionData]) error
+	// InvoicePaid is told of an invoice paid, with the payment that paid
+	// it when it was not free.
+	InvoicePaid func(ctx context.Context, m event.Message[event.InvoiceData]) error
+	// InvoicePaymentFailed is told of an attempt to pay an invoice that
+	// failed.
+	InvoicePaymentFailed func(ctx context.Context, m event.Message[event.InvoiceData]) error
 }
 
 // Handle handles the body of an event whose delivery ID is id. Events of
@@ -48,6 +61,16 @@ func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 		return deliver(ctx, id, body, e.PaymentDisputed)
 	case event.RefundSucceeded, event.RefundFailed:
 		return deliver(ctx, id, body, e.Refund)
+	case event.SubscriptionCreated:
+		return deliver(ctx, id, body, e.SubscriptionCreated)
+	case event.SubscriptionUpdated:
+		return deliver(ctx, id, body, e.SubscriptionUpdated)
+	case event.SubscriptionCanceled:
+		return deliver(ctx, id, body, e.SubscriptionCanceled)
+	case event.InvoicePaid:
+		return deliver(ctx, id, body, e.InvoicePaid)
+	case event.InvoicePaymentFailed:
+		return deliver(ctx, id, body, e.InvoicePaymentFailed)
 	}
 	return nil
 }

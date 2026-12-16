@@ -46,7 +46,7 @@ func ensureStream(ctx context.Context, js jetstream.JetStream, cfg Events) error
 	}
 	_, err = js.CreateStream(ctx, jetstream.StreamConfig{
 		Name:        cfg.Stream,
-		Description: "till's events: payments and refunds",
+		Description: "till's events: payments, refunds, subscriptions and invoices",
 		Subjects:    []string{cfg.SubjectPrefix + ".>"},
 		MaxAge:      cfg.MaxAge,
 		Storage:     jetstream.FileStorage,

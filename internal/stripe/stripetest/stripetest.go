@@ -1,7 +1,9 @@
 // Package stripetest is a fake of the parts of Stripe's API that till
 // calls, for tests: PaymentIntents, Checkout Sessions, refunds and balance
-// transactions, with Stripe's idempotency, error bodies, test payment
-// methods and signed webhook events. Its objects are shaped as Stripe's
+// transactions, and Stripe Billing's prices, customers, subscriptions and
+// invoices, shaped as API versions from 2025-03-31.basil on shape them,
+// with Stripe's idempotency, error bodies, test payment methods and signed
+// webhook events. Its objects are shaped as Stripe's
 // own JSON, so the client decodes the fake's answers as it does Stripe's.
 package stripetest
 
@@ -69,6 +71,11 @@ type Server struct {
 	idempotent   map[string]stored
 	failures     []failure
 	requests     []Request
+
+	prices    map[string]*price
+	customers map[string]*customer
+	subs      map[string]*subscription
+	invoices  map[string]*invoice
 }
 
 // Request is a request the fake received.
@@ -106,7 +113,8 @@ type intent struct {
 	LastPaymentError map[string]any    `json:"last_payment_error"`
 	LatestCharge     any               `json:"latest_charge"`
 
-	charge string
+	charge  string
+	invoice string
 }
 
 type charge struct {
@@ -138,11 +146,16 @@ type session struct {
 	CancelURL         string            `json:"cancel_url"`
 	Metadata          map[string]string `json:"metadata"`
 	PaymentIntent     *string           `json:"payment_intent"`
+	Subscription      *string           `json:"subscription"`
 	ExpiresAt         int64             `json:"expires_at"`
 	Created           int64             `json:"created"`
 
 	intentMetadata map[string]string
 	description    string
+	// Of a session in subscription mode.
+	customer, price string
+	subMetadata     map[string]string
+	trialDays       int64
 }
 
 type refund struct {
@@ -180,6 +193,8 @@ func New() *Server {
 		Now: time.Now, FeePercent: 29, FeeFixed: 30,
 		intents: map[string]*intent{}, sessions: map[string]*session{}, refunds: map[string]*refund{},
 		charges: map[string]*charge{}, idempotent: map[string]stored{},
+		prices: map[string]*price{}, customers: map[string]*customer{}, subs: map[string]*subscription{},
+		invoices: map[string]*invoice{},
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
@@ -289,6 +304,22 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 		s.getRefund(w, parts[2])
 	case method == http.MethodGet && path == "/v1/balance_transactions":
 		s.listTransactions(w, form)
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "prices":
+		s.getPrice(w, parts[2])
+	case method == http.MethodPost && path == "/v1/customers":
+		s.createCustomer(w, form)
+	case method == http.MethodPost && path == "/v1/subscriptions":
+		s.createSubscription(w, form)
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "subscriptions":
+		s.getSubscription(w, parts[2], form["expand[]"])
+	case method == http.MethodPost && len(parts) == 3 && parts[1] == "subscriptions":
+		s.updateSubscription(w, parts[2], form)
+	case method == http.MethodDelete && len(parts) == 3 && parts[1] == "subscriptions":
+		s.cancelSubscription(w, parts[2], form["expand[]"])
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "invoices":
+		s.getInvoice(w, parts[2], form["expand[]"])
+	case method == http.MethodGet && path == "/v1/invoice_payments":
+		s.listInvoicePayments(w, form)
 	default:
 		writeError(w, http.StatusNotFound, "invalid_request_error", "", "Unrecognized request URL ("+method+": "+path+").")
 	}
@@ -440,6 +471,9 @@ func (s *Server) pay(pi *intent, method string) {
 		ch := s.newCharge(pi, true, currency)
 		pi.charge, pi.Status, pi.AmountReceived, pi.LastPaymentError = ch.ID, stripe.Succeeded, pi.Amount, nil
 	}
+	if pi.invoice != "" {
+		s.invoiceAttempted(pi, method)
+	}
 }
 
 func (s *Server) newCharge(pi *intent, paid bool, settle string) *charge {
@@ -507,8 +541,12 @@ func (s *Server) Payout(amount int64, currency string) string {
 }
 
 func (s *Server) createSession(w http.ResponseWriter, form url.Values) {
+	if form.Get("mode") == "subscription" {
+		s.createSubscriptionSession(w, form)
+		return
+	}
 	if form.Get("mode") != "payment" {
-		writeError(w, http.StatusBadRequest, "invalid_request_error", "parameter_invalid_empty", "mode must be payment.")
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "parameter_invalid_empty", "mode must be payment or subscription.")
 		return
 	}
 	amount, err := strconv.ParseInt(form.Get("line_items[0][price_data][unit_amount]"), 10, 64)
@@ -564,6 +602,9 @@ func (s *Server) Complete(csID, method string) string {
 	cs, ok := s.sessions[csID]
 	if !ok {
 		panic("stripetest: no session " + csID)
+	}
+	if cs.Mode == "subscription" {
+		return s.completeSubscription(cs, method)
 	}
 	pi := s.newIntent(cs.AmountTotal, cs.Currency, cs.intentMetadata)
 	pi.Description = cs.description
@@ -719,6 +760,10 @@ func (s *Server) Event(eventType, objectID string) []byte {
 		obj = s.refunds[objectID]
 	case strings.HasPrefix(objectID, "ch_"):
 		obj = s.charges[objectID]
+	case strings.HasPrefix(objectID, "sub_"):
+		obj = s.subscriptionView(s.subs[objectID], nil)
+	case strings.HasPrefix(objectID, "in_"):
+		obj = s.invoiceView(s.invoices[objectID], nil)
 	case strings.HasPrefix(objectID, "du_"):
 		ch, ok := s.charges["ch_"+objectID[3:]]
 		if !ok {

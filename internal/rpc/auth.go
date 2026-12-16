@@ -1,6 +1,7 @@
-// Package rpc serves till.payment.v1's PaymentService and CreditService over
-// gRPC and, through trans's gateway, HTTP/JSON, for apps' backends with a
-// till key and for users with ward's access tokens.
+// Package rpc serves till.payment.v1's PaymentService, CreditService and
+// SubscriptionService over gRPC and, through trans's gateway, HTTP/JSON,
+// for apps' backends with a till key and for users with ward's access
+// tokens. It also makes the payloads of the pushes to customers' devices.
 package rpc
 
 import (
@@ -45,6 +46,7 @@ var reasonCodes = map[string]trans.Code{
 	"TILL_NOT_CANCELABLE":       trans.FailedPrecondition,
 	"TILL_INSUFFICIENT_CREDIT":  trans.FailedPrecondition,
 	"TILL_SPEND_CLOSED":         trans.FailedPrecondition,
+	"TILL_SUBSCRIPTION_ENDED":   trans.FailedPrecondition,
 	"TILL_STRIPE_UNAVAILABLE":   trans.Unavailable,
 	"TILL_STRIPE_REJECTED":      trans.FailedPrecondition,
 }

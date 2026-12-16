@@ -28,6 +28,11 @@ const key = "till_sk_0123456789abcdefghijklmnopqrstuv"
 type server struct {
 	paymentv1.UnimplementedPaymentServiceServer
 	paymentv1.UnimplementedCreditServiceServer
+	paymentv1.UnimplementedSubscriptionServiceServer
+}
+
+func (server) GetSubscription(ctx context.Context, r *paymentv1.GetSubscriptionRequest) (*paymentv1.Subscription, error) {
+	return &paymentv1.Subscription{Id: r.GetId(), Reference: authorization(ctx)}, nil
 }
 
 func authorization(ctx context.Context) string {
@@ -51,6 +56,7 @@ func TestClient(t *testing.T) {
 	s := grpc.NewServer()
 	paymentv1.RegisterPaymentServiceServer(s, server{})
 	paymentv1.RegisterCreditServiceServer(s, server{})
+	paymentv1.RegisterSubscriptionServiceServer(s, server{})
 	go func() { _ = s.Serve(lis) }()
 	defer s.Stop()
 	for _, bad := range []till.ClientConfig{{Key: key}, {Address: "x:1", Key: "sk_live"}} {
@@ -75,6 +81,10 @@ func TestClient(t *testing.T) {
 	b, err := c.Credits.GetBalance(till.AsUser(t.Context(), "token"), &paymentv1.GetBalanceRequest{})
 	if err != nil || b.CustomerId != "Bearer token" {
 		t.Fatalf("user call %v, %v", b, err)
+	}
+	sub, err := c.Subscriptions.GetSubscription(t.Context(), &paymentv1.GetSubscriptionRequest{Id: "sub_1"})
+	if err != nil || sub.Id != "sub_1" || sub.Reference != "Bearer "+key {
+		t.Fatalf("subscription call %v, %v", sub, err)
 	}
 	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -115,6 +125,26 @@ func (r *recorder) events() till.Events {
 			r.got = append(r.got, "refund:"+m.Data.Refund.ID)
 			return nil
 		},
+		SubscriptionCreated: func(_ context.Context, m event.Message[event.SubscriptionData]) error {
+			r.got = append(r.got, "created:"+m.Data.Subscription.ID)
+			return nil
+		},
+		SubscriptionUpdated: func(_ context.Context, m event.Message[event.SubscriptionData]) error {
+			r.got = append(r.got, "updated:"+m.Data.Subscription.Status)
+			return nil
+		},
+		SubscriptionCanceled: func(_ context.Context, m event.Message[event.SubscriptionData]) error {
+			r.got = append(r.got, "canceled")
+			return nil
+		},
+		InvoicePaid: func(_ context.Context, m event.Message[event.InvoiceData]) error {
+			r.got = append(r.got, "paid:"+m.Data.Invoice.ID+":"+m.Data.Payment.ID)
+			return nil
+		},
+		InvoicePaymentFailed: func(_ context.Context, m event.Message[event.InvoiceData]) error {
+			r.got = append(r.got, "unpaid:"+m.Data.Subscription.ID)
+			return nil
+		},
 	}
 }
 
@@ -143,7 +173,22 @@ func TestEvents(t *testing.T) {
 	if err := (till.Events{}).Handle(ctx, "d", message(event.PaymentSucceeded, pay)); err != nil {
 		t.Fatal(err)
 	}
-	want := "succeeded:d1:pay_1 failed disputed refund:re_1"
+	sub := event.Subscription{ID: "sub_1", Status: "active"}
+	for _, m := range []struct {
+		t    event.Type
+		data any
+	}{
+		{event.SubscriptionCreated, event.SubscriptionData{Subscription: sub}},
+		{event.SubscriptionUpdated, event.SubscriptionData{Subscription: sub}},
+		{event.SubscriptionCanceled, event.SubscriptionData{Subscription: sub}},
+		{event.InvoicePaid, event.InvoiceData{Invoice: event.Invoice{ID: "inv_1"}, Subscription: sub, Payment: &event.Payment{ID: "pay_2"}}},
+		{event.InvoicePaymentFailed, event.InvoiceData{Invoice: event.Invoice{ID: "inv_2"}, Subscription: sub}},
+	} {
+		if err := e.Handle(ctx, "d3", message(m.t, m.data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "succeeded:d1:pay_1 failed disputed refund:re_1 created:sub_1 updated:active canceled paid:inv_1:pay_2 unpaid:sub_1"
 	if got := strings.Join(r.got, " "); got != want {
 		t.Fatalf("got %s; want %s", got, want)
 	}

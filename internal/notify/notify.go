@@ -1,4 +1,5 @@
-// Package notify tells apps' backends what happened to their payments: it
+// Package notify tells apps' backends what happened to their payments and
+// subscriptions: it
 // stages each event in the transaction of the change it tells of, in the
 // outbox that the relay publishes to NATS and in the queue of the app's
 // webhook, so that an event is sent once the change commits and never for
@@ -46,6 +47,22 @@ func (s *Stager) Refund(ctx context.Context, t event.Type, r domain.Refund, p do
 	return s.stage(ctx, t, p.App, p.ID, event.RefundData{Refund: Refund(r), Payment: Payment(p)})
 }
 
+// Subscription stages an event about a subscription.
+func (s *Stager) Subscription(ctx context.Context, t event.Type, sub domain.Subscription) error {
+	return s.stage(ctx, t, sub.App, sub.ID, event.SubscriptionData{Subscription: Subscription(sub)})
+}
+
+// Invoice stages an event about an invoice of a subscription, with the
+// payment that paid it when p is not nil.
+func (s *Stager) Invoice(ctx context.Context, t event.Type, inv domain.Invoice, sub domain.Subscription, p *domain.Payment) error {
+	data := event.InvoiceData{Invoice: Invoice(inv), Subscription: Subscription(sub)}
+	if p != nil {
+		payment := Payment(*p)
+		data.Payment = &payment
+	}
+	return s.stage(ctx, t, sub.App, sub.ID, data)
+}
+
 func (s *Stager) stage(ctx context.Context, t event.Type, app, key string, data any) error {
 	if s == nil {
 		return nil
@@ -88,5 +105,25 @@ func Refund(r domain.Refund) event.Refund {
 	return event.Refund{
 		ID: r.ID, PaymentID: r.PaymentID, Amount: r.Amount, Currency: r.Currency, Status: string(r.Status),
 		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundID: r.StripeRefund, CreatedAt: r.CreatedAt,
+	}
+}
+
+// Subscription returns a subscription as events tell of it.
+func Subscription(s domain.Subscription) event.Subscription {
+	return event.Subscription{
+		ID: s.ID, CustomerID: s.Customer, PlanID: s.Plan, Status: string(s.Status), Reference: s.Reference,
+		Metadata: s.Metadata, CurrentPeriodStart: s.CurrentPeriodStart, CurrentPeriodEnd: s.CurrentPeriodEnd,
+		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CanceledAt: s.CanceledAt,
+		StripeSubscriptionID: s.StripeSubscription, CreatedAt: s.CreatedAt,
+	}
+}
+
+// Invoice returns an invoice as events tell of it.
+func Invoice(i domain.Invoice) event.Invoice {
+	return event.Invoice{
+		ID: i.ID, SubscriptionID: i.SubscriptionID, PaymentID: i.PaymentID, AmountDue: i.AmountDue,
+		AmountPaid: i.AmountPaid, Currency: i.Currency, Status: string(i.Status), PeriodStart: i.PeriodStart,
+		PeriodEnd: i.PeriodEnd, HostedInvoiceURL: i.HostedURL, AttemptCount: i.AttemptCount,
+		NextAttemptAt: i.NextAttemptAt, StripeInvoiceID: i.StripeInvoice, CreatedAt: i.CreatedAt, PaidAt: i.PaidAt,
 	}
 }

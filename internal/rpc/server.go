@@ -175,10 +175,7 @@ func (s *Credits) ListEntries(ctx context.Context, r *paymentv1.ListEntriesReque
 	}
 	out := &paymentv1.ListEntriesResponse{Entries: make([]*paymentv1.Entry, len(entries))}
 	for i, e := range entries {
-		out.Entries[i] = &paymentv1.Entry{
-			Seq: e.Seq, Kind: e.Kind, Amount: e.Amount, Balance: e.Balance, Reference: e.Reference,
-			CreateTime: timestamp(e.CreatedAt),
-		}
+		out.Entries[i] = entryProto(e)
 	}
 	if len(entries) == limit {
 		out.NextPageToken = strconv.FormatInt(entries[len(entries)-1].Seq, 10)
@@ -304,6 +301,13 @@ func RefundProto(r domain.Refund) *paymentv1.Refund {
 	}
 }
 
+func entryProto(e service.Entry) *paymentv1.Entry {
+	return &paymentv1.Entry{
+		Seq: e.Seq, Kind: e.Kind, Amount: e.Amount, Balance: e.Balance, Reference: e.Reference,
+		CreateTime: timestamp(e.CreatedAt),
+	}
+}
+
 func balanceProto(b service.Balance) *paymentv1.Balance {
 	return &paymentv1.Balance{CustomerId: b.Customer, Currency: b.Currency, Balance: b.Balance, Available: b.Available, Held: b.Held}
 }
@@ -322,6 +326,8 @@ func purposeOf(p paymentv1.Purpose) domain.Purpose {
 		return domain.Order
 	case paymentv1.Purpose_PURPOSE_TOP_UP:
 		return domain.TopUp
+	case paymentv1.Purpose_PURPOSE_SUBSCRIPTION:
+		return domain.SubscriptionPurpose
 	}
 	return ""
 }
@@ -332,6 +338,8 @@ func purposeProto(p domain.Purpose) paymentv1.Purpose {
 		return paymentv1.Purpose_PURPOSE_ORDER
 	case domain.TopUp:
 		return paymentv1.Purpose_PURPOSE_TOP_UP
+	case domain.SubscriptionPurpose:
+		return paymentv1.Purpose_PURPOSE_SUBSCRIPTION
 	}
 	return paymentv1.Purpose_PURPOSE_UNSPECIFIED
 }

@@ -7,6 +7,26 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Released as `v0.3.0`.
+
+### Added
+
+- Subscriptions: plans per app in `[[apps.plans]]` (`id`, `name`, `stripe_price`, `trial_days`, `user_selectable`), priced from Stripe's Prices and refreshed hourly; `SubscriptionService` with `ListPlans`, `CreateSubscription` (PaymentIntent with `default_incomplete`, or Checkout in subscription mode), `GetSubscription`, `ListSubscriptions`, `ChangeSubscription` (same currency, Stripe's proration), `CancelSubscription` (now or at the period's end), `ResumeSubscription` and `ListInvoices`.
+- One Stripe customer per app and customer, created idempotently.
+- Webhooks `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated`, `invoice_payment.paid` and `checkout.session.*` in subscription mode, read back from Stripe; subscriptions that ended stay ended and invoices only move forward. The poller settles subscriptions and open invoices that no webhook settled.
+- Each paid invoice becomes a payment of purpose `subscription`, referencing the subscription, posted to `sales` with its fee as an order is; it can be refunded and the reconciliation matches its charge.
+- Events `subscription.created`, `subscription.updated`, `subscription.canceled`, `invoice.paid` (with the payment) and `invoice.payment_failed`.
+- Pushes through pier with `[push]`: `BalancePush`, `PaymentPush` and `SubscriptionPush`, as commands `service<<16 | 1..3` to user `<app>:<customer>`, after commit, at most once; the `till.pushes` metric.
+- `till check` reads the plans' prices from Stripe, and skips them when Stripe cannot be reached.
+- Error `TILL_SUBSCRIPTION_ENDED`.
+
+### Changed
+
+- Requires till/api v0.2.0, moor v0.4.0, moor/nats v0.2.1 and pier/api v0.1.1.
+
+
 ## [0.2.0] - 2026-12-16
 
 Released as `v0.2.0`.

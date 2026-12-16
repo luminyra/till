@@ -21,7 +21,15 @@ p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
 // Give p.ClientSecret to Stripe.js, or send the customer to p.CheckoutUrl.
 ```
 
-`client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit. `AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
+`client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit. `client.Subscriptions` lists the plans and subscribes customers to them:
+
+```go
+sub, err := client.Subscriptions.CreateSubscription(ctx, &paymentv1.CreateSubscriptionRequest{
+	CustomerId: "user-42", PlanId: "pro-monthly", IdempotencyKey: "subscribe-user-42",
+})
+// Give sub.ClientSecret to Stripe.js to pay the first invoice.
+```
+ `AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
 
 ## Hearing from till
 
@@ -32,6 +40,9 @@ handler, err := till.Webhook{
 	Events: till.Events{
 		PaymentSucceeded: func(ctx context.Context, m event.Message[event.PaymentData]) error {
 			return orders.MarkPaid(ctx, m.Data.Payment.Reference, m.ID)
+		},
+		SubscriptionUpdated: func(ctx context.Context, m event.Message[event.SubscriptionData]) error {
+			return accounts.SetPlan(ctx, m.Data.Subscription.CustomerID, m.Data.Subscription.PlanID, m.Data.Subscription.Status)
 		},
 	},
 	Secrets: []string{os.Getenv("TILL_WEBHOOK_SECRET")},

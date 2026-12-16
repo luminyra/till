@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/luminyra/dove v0.5.0
 	github.com/luminyra/hail v0.7.0
-	github.com/luminyra/till/api v0.1.0
+	github.com/luminyra/till/api v0.2.0
 	google.golang.org/grpc v1.86.0
 )
 

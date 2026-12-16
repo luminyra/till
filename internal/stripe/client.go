@@ -1,6 +1,7 @@
 // Package stripe is till's client of the Stripe API: the PaymentIntents,
-// Checkout Sessions, Refunds and Balance Transactions that till uses, and
-// the verification of Stripe's webhook signatures. It is written on the
+// Checkout Sessions, Refunds and Balance Transactions that till uses, the
+// Prices, Customers, Subscriptions and Invoices of Stripe Billing, and the
+// verification of Stripe's webhook signatures. It is written on the
 // standard library; amounts are integers in the currency's smallest unit.
 package stripe
 
@@ -170,7 +171,7 @@ func (c *Client) once(ctx context.Context, method, path string, params Params, i
 	if params.Values != nil {
 		encoded = params.Encode()
 	}
-	if method == http.MethodGet {
+	if method == http.MethodGet || method == http.MethodDelete {
 		if encoded != "" {
 			target += "?" + encoded
 		}
@@ -183,8 +184,10 @@ func (c *Client) once(ctx context.Context, method, path string, params Params, i
 	}
 	req.Header.Set("Authorization", "Bearer "+c.cfg.SecretKey)
 	req.Header.Set("Accept", "application/json")
-	if method != http.MethodGet {
+	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if method != http.MethodGet {
 		if idempotencyKey != "" {
 			req.Header.Set("Idempotency-Key", idempotencyKey)
 		}
@@ -352,26 +355,34 @@ type CheckoutSession struct {
 	// Status is open, complete or expired.
 	Status string `json:"status"`
 	// PaymentStatus is paid, unpaid or no_payment_required.
-	PaymentStatus     string            `json:"payment_status"`
-	URL               string            `json:"url"`
-	PaymentIntent     string            `json:"-"`
+	PaymentStatus string `json:"payment_status"`
+	URL           string `json:"url"`
+	PaymentIntent string `json:"-"`
+	// Mode is payment or subscription.
+	Mode string `json:"mode"`
+	// Subscription is the subscription a session in subscription mode
+	// made, once it is complete.
+	Subscription      string            `json:"-"`
 	ClientReferenceID string            `json:"client_reference_id"`
 	Metadata          map[string]string `json:"metadata"`
 	ExpiresAt         int64             `json:"expires_at"`
 }
 
-// UnmarshalJSON reads a session whose payment_intent is expanded or not.
+// UnmarshalJSON reads a session whose payment_intent and subscription are
+// expanded or not.
 func (s *CheckoutSession) UnmarshalJSON(data []byte) error {
 	type plain CheckoutSession
 	var raw struct {
 		plain
 		PaymentIntent json.RawMessage `json:"payment_intent"`
+		Subscription  json.RawMessage `json:"subscription"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	*s = CheckoutSession(raw.plain)
 	s.PaymentIntent = objectID(raw.PaymentIntent)
+	s.Subscription = objectID(raw.Subscription)
 	return nil
 }
 

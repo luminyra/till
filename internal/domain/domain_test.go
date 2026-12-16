@@ -136,7 +136,7 @@ func TestFail(t *testing.T) {
 	if code, _ := errs.Code.Outer(err); code != "TILL_NOT_FOUND" {
 		t.Fatalf("code %q", code)
 	}
-	if public, _ := errs.Public.Outer(err); public != "No such payment, refund or spend." {
+	if public, _ := errs.Public.Outer(err); public != "No such payment, refund, spend, plan, subscription or invoice." {
 		t.Fatalf("public %q", public)
 	}
 	err = domain.Fail(domain.ErrForbidden, "Only backends.", "x")
@@ -168,5 +168,60 @@ func TestLedgerAccounts(t *testing.T) {
 		if s.Status != want || s.Customer != "u" || s.Description != "d" || s.CapturedAmount != 30 || s.ID != "s1" {
 			t.Errorf("SpendOf(%s) = %+v", state, s)
 		}
+	}
+}
+
+func TestSubscriptionRequest(t *testing.T) {
+	ok := domain.SubscriptionRequest{Customer: "alice", Plan: "pro.monthly", Flow: domain.IntentFlow, IdempotencyKey: "s1"}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]func(*domain.SubscriptionRequest){
+		"customer": func(r *domain.SubscriptionRequest) { r.Customer = "" },
+		"plan":     func(r *domain.SubscriptionRequest) { r.Plan = "a b" },
+		"flow":     func(r *domain.SubscriptionRequest) { r.Flow = "card" },
+		"key":      func(r *domain.SubscriptionRequest) { r.IdempotencyKey = "" },
+		"trial":    func(r *domain.SubscriptionRequest) { r.TrialDays = 731 },
+		"ref":      func(r *domain.SubscriptionRequest) { r.Reference = strings.Repeat("r", 201) },
+		"checkout": func(r *domain.SubscriptionRequest) { r.Flow = domain.CheckoutFlow },
+		"metadata": func(r *domain.SubscriptionRequest) { r.Metadata = map[string]string{"till_x": "1"} },
+	}
+	for name, change := range bad {
+		r := ok
+		change(&r)
+		if err := r.Validate(); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	other := ok
+	other.Metadata = map[string]string{"a": "1"}
+	if ok.Hash() == other.Hash() || ok.Hash() != ok.Hash() {
+		t.Fatal("hash")
+	}
+	sub := domain.NewSubscription("shop", ok, time.Unix(100, 0))
+	if !strings.HasPrefix(sub.ID, "sub_") || sub.Status != domain.SubPending || sub.RequestHash != ok.Hash() {
+		t.Fatalf("new %+v", sub)
+	}
+	if !domain.SubCanceled.Final() || !domain.SubIncompleteExpired.Final() || domain.SubPastDue.Final() {
+		t.Fatal("final")
+	}
+}
+
+func TestInvoiceStatus(t *testing.T) {
+	cases := []struct{ from, to, want domain.InvoiceStatus }{
+		{domain.InvoiceOpen, domain.InvoicePaid, domain.InvoicePaid},
+		{domain.InvoicePaid, domain.InvoiceOpen, domain.InvoicePaid},
+		{domain.InvoiceUncollectible, domain.InvoicePaid, domain.InvoicePaid},
+		{domain.InvoiceUncollectible, domain.InvoiceOpen, domain.InvoiceUncollectible},
+		{domain.InvoiceVoid, domain.InvoicePaid, domain.InvoiceVoid},
+		{"", domain.InvoiceOpen, domain.InvoiceOpen},
+	}
+	for _, c := range cases {
+		if got := c.from.Next(c.to); got != c.want {
+			t.Errorf("%s then %s = %s; want %s", c.from, c.to, got, c.want)
+		}
+	}
+	if !domain.InvoicePaid.Final() || domain.InvoiceUncollectible.Final() {
+		t.Fatal("final")
 	}
 }

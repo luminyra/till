@@ -50,6 +50,37 @@ func ExampleClient_credit() {
 	}
 }
 
+func ExampleClient_subscriptions() {
+	client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: "till_sk_..."})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	ctx := context.Background()
+	plans, err := client.Subscriptions.ListPlans(ctx, &paymentv1.ListPlansRequest{})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	for _, p := range plans.GetPlans() {
+		log.Printf("%s: %d %s every %d %s", p.GetName(), p.GetAmount(), p.GetCurrency(), p.GetIntervalCount(), p.GetInterval())
+	}
+	// Subscribe a customer: hand ClientSecret to Stripe.js to pay the first
+	// invoice, unless the plan starts with a trial.
+	sub, err := client.Subscriptions.CreateSubscription(ctx, &paymentv1.CreateSubscriptionRequest{
+		CustomerId: "user-42", PlanId: "pro-monthly", IdempotencyKey: "signup-42",
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	log.Print(sub.GetId(), sub.GetStatus(), sub.GetClientSecret())
+	// Later: end it with the period it was paid for.
+	if _, err := client.Subscriptions.CancelSubscription(ctx, &paymentv1.CancelSubscriptionRequest{Id: sub.GetId(), AtPeriodEnd: true}); err != nil {
+		log.Print(err)
+	}
+}
+
 func ExampleWebhook() {
 	handler, err := till.Webhook{
 		PaymentSucceeded: func(_ context.Context, m event.Message[event.PaymentData]) error {
@@ -58,6 +89,15 @@ func ExampleWebhook() {
 		},
 		Refund: func(_ context.Context, m event.Message[event.RefundData]) error {
 			log.Printf("%s: %d %s", m.Type, m.Data.Refund.Amount, m.Data.Refund.Currency)
+			return nil
+		},
+		SubscriptionUpdated: func(_ context.Context, m event.Message[event.SubscriptionData]) error {
+			s := m.Data.Subscription
+			log.Printf("subscription %s of %s is %s until %s", s.ID, s.CustomerID, s.Status, s.CurrentPeriodEnd)
+			return nil
+		},
+		InvoicePaid: func(_ context.Context, m event.Message[event.InvoiceData]) error {
+			log.Printf("invoice %s paid %d %s", m.Data.Invoice.ID, m.Data.Invoice.AmountPaid, m.Data.Invoice.Currency)
 			return nil
 		},
 		Secrets: []string{"whsec_c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0"},

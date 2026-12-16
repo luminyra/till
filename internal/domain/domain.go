@@ -1,5 +1,5 @@
-// Package domain holds till's records and their rules: payments, refunds
-// and spends of prepaid credit, the errors till reports, and the accounts
+// Package domain holds till's records and their rules: payments, refunds,
+// spends of prepaid credit, plans, subscriptions and their invoices, the errors till reports, and the accounts
 // of the ledger that they post to. It knows nothing of Stripe, SQL or gRPC.
 package domain
 
@@ -22,13 +22,14 @@ import (
 // for the caller.
 var (
 	ErrInvalid            = sentinel("TILL_INVALID_ARGUMENT", "The request is not valid.")
-	ErrNotFound           = sentinel("TILL_NOT_FOUND", "No such payment, refund or spend.")
+	ErrNotFound           = sentinel("TILL_NOT_FOUND", "No such payment, refund, spend, plan, subscription or invoice.")
 	ErrForbidden          = sentinel("TILL_FORBIDDEN", "The caller may not do this.")
 	ErrConflict           = sentinel("TILL_IDEMPOTENCY_CONFLICT", "The idempotency key was used for a different request.")
 	ErrNotRefundable      = sentinel("TILL_NOT_REFUNDABLE", "The payment cannot be refunded for that amount.")
 	ErrNotCancelable      = sentinel("TILL_NOT_CANCELABLE", "The payment has succeeded and cannot be canceled.")
 	ErrInsufficientCredit = sentinel("TILL_INSUFFICIENT_CREDIT", "Not enough credit is available.")
 	ErrSpendClosed        = sentinel("TILL_SPEND_CLOSED", "The spend is no longer held.")
+	ErrSubscriptionEnded  = sentinel("TILL_SUBSCRIPTION_ENDED", "The subscription has ended.")
 	ErrStripeUnavailable  = sentinel("TILL_STRIPE_UNAVAILABLE", "Stripe could not be reached. Try again with the same idempotency key.")
 	ErrStripeRejected     = sentinel("TILL_STRIPE_REJECTED", "Stripe refused the request.")
 )

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Released as `sdk/v0.3.0`.
+
+### Added
+
+- `Client.Subscriptions`, a `SubscriptionServiceClient`.
+- `Events` handlers `SubscriptionCreated`, `SubscriptionUpdated`, `SubscriptionCanceled`, `InvoicePaid` and `InvoicePaymentFailed`.
+
+### Changed
+
+- Requires till/api v0.2.0.
+
+
 ## [0.2.0] - 2026-12-16
 
 Released as `sdk/v0.2.0`.

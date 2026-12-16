@@ -9,7 +9,20 @@ top_up = { currencies = ["usd"], min = 500, max = 50000 }
 [apps.webhook]
 url = "https://shop.example.com/hooks/till"
 secrets = ["whsec_replace_with_a_base64_secret"]
-types = ["payment.*", "refund.*"]
+types = ["payment.*", "refund.*", "subscription.*", "invoice.*"]
+
+# Plans: a recurring Stripe Price each, priced from Stripe.
+[[apps.plans]]
+id = "pro-monthly"
+name = "Pro"
+stripe_price = "price_replace_with_the_pro_price"
+trial_days = 14
+user_selectable = true  # users may subscribe themselves
+
+[[apps.plans]]
+id = "team-monthly"
+name = "Team"
+stripe_price = "price_replace_with_the_team_price"  # only the backend subscribes customers to it
 
 [auth]
 issuer = "https://auth.example.com"  # ward; leave out to serve backends only
@@ -31,4 +44,13 @@ url = "postgres://till@localhost:5432/till?sslmode=disable"
 
 [events]
 enabled = true
+nats = { url = "nats://localhost:4222" }
+
+# Pushes to customers' devices through pier: its NATS, routes bucket and
+# nats.push_prefix.
+[push]
+enabled = true
+service = 16
+routes_bucket = "moor_routes"
+prefix = "im.push"
 nats = { url = "nats://localhost:4222" }

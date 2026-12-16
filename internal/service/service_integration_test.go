@@ -51,6 +51,36 @@ type env struct {
 	ledger *book.Ledger
 	store  *store.Store
 	clock  *clock
+	push   *pushes
+}
+
+// pushes records what the service pushes.
+type pushes struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (p *pushes) add(s string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.got = append(p.got, s)
+}
+
+func (p *pushes) Balance(app, customer, currency, transfer string) {
+	p.add("balance " + app + ":" + customer + " " + currency)
+}
+func (p *pushes) Payment(pay domain.Payment) { p.add("payment " + pay.ID + " " + string(pay.Status)) }
+func (p *pushes) Subscription(s domain.Subscription) {
+	p.add("subscription " + s.ID + " " + string(s.Status))
+}
+
+// take returns the pushes since the last take.
+func (p *pushes) take() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.got
+	p.got = nil
+	return out
 }
 
 func newEnv(t *testing.T) *env {
@@ -75,11 +105,21 @@ func newEnv(t *testing.T) *env {
 	st := store.New(db)
 	stager := &notify.Stager{DB: db, Outbox: box.TxPublisher(db.TxOf), Wake: box.Wake, Prefix: event.DefaultSubjectPrefix,
 		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }, Now: clk.Now}
+	fake.AddPrice("price_pro", 1500, "usd", "month", 1)
+	fake.AddPrice("price_team", 4000, "usd", "month", 1)
+	fake.AddPrice("price_euro", 1400, "eur", "month", 1)
+	fake.AddPrice("price_trial", 900, "usd", "month", 1)
+	push := &pushes{}
 	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), Notify: stager, Now: clk.Now,
-		Logger: slog.New(slog.DiscardHandler)}, service.Config{
-		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000}},
+		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
+		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000, Plans: []domain.Plan{
+			{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true},
+			{ID: "team", Name: "Team", StripePrice: "price_team"},
+			{ID: "euro", Name: "Euro", StripePrice: "price_euro", UserSelectable: true},
+			{ID: "trial", Name: "Trial", StripePrice: "price_trial", TrialDays: 14, UserSelectable: true},
+		}}},
 	})
-	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk}
+	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 }
 
 func (e *env) order(c service.Caller, key string, amount int64) domain.Payment {

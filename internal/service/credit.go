@@ -71,15 +71,20 @@ func (s *Service) Entries(ctx context.Context, c Caller, customer, currency stri
 	}
 	out := make([]Entry, len(entries))
 	for i, e := range entries {
-		// payment:<id>, refund:<id>, grant:<app>:<key>, spend:<app>:<id>
-		// and spend-capture:<app>:<id>.
-		_, ref, _ := strings.Cut(e.Transfer, ":")
-		if e.Code == domain.CodeGrant || e.Code == domain.CodeSpend {
-			ref = strings.TrimPrefix(ref, c.App+":")
-		}
-		out[i] = Entry{Seq: e.Seq, Kind: e.Code, Amount: e.Change(book.Credit), Balance: e.Balance, Reference: ref, CreatedAt: e.CreatedAt}
+		out[i] = entryOf(c.App, e)
 	}
 	return out, nil
+}
+
+// entryOf returns an entry of an app's customer's credit account.
+func entryOf(app string, e book.Entry) Entry {
+	// payment:<id>, refund:<id>, grant:<app>:<key>, spend:<app>:<id> and
+	// spend-capture:<app>:<id>.
+	_, ref, _ := strings.Cut(e.Transfer, ":")
+	if e.Code == domain.CodeGrant || e.Code == domain.CodeSpend {
+		ref = strings.TrimPrefix(ref, app+":")
+	}
+	return Entry{Seq: e.Seq, Kind: e.Code, Amount: e.Change(book.Credit), Balance: e.Balance, Reference: ref, CreatedAt: e.CreatedAt}
 }
 
 // Grant adds credit nobody paid for, once per idempotency key.
@@ -110,7 +115,8 @@ func (s *Service) Grant(ctx context.Context, c Caller, customer, currency string
 	if reason != "" {
 		meta["reason"] = reason
 	}
-	_, err = s.ledger.Post(ctx, book.Transfer{ID: "grant:" + c.App + ":" + key, Debit: domain.Account("promotions", currency),
+	transfer := "grant:" + c.App + ":" + key
+	_, err = s.ledger.Post(ctx, book.Transfer{ID: transfer, Debit: domain.Account("promotions", currency),
 		Credit: account.ID, Amount: amount, Code: domain.CodeGrant, Metadata: meta})
 	if errors.Is(err, book.ErrConflict) {
 		return Balance{}, domain.Fail(domain.ErrConflict, "", "grant %s", key)
@@ -118,6 +124,7 @@ func (s *Service) Grant(ctx context.Context, c Caller, customer, currency string
 	if err != nil {
 		return Balance{}, err
 	}
+	s.pushBalance(ctx, c.App, customer, currency, transfer)
 	return s.Balance(ctx, c, customer, currency)
 }
 
@@ -176,6 +183,7 @@ func (s *Service) Spend(ctx context.Context, c Caller, r SpendRequest) (domain.S
 	case err != nil:
 		return domain.Spend{}, err
 	}
+	s.pushBalance(ctx, c.App, customer, currency, t.ID)
 	return domain.SpendOf(c.App, r.ID, out[0]), nil
 }
 
@@ -196,24 +204,29 @@ func (s *Service) GetSpend(ctx context.Context, c Caller, id string) (domain.Spe
 
 // CaptureSpend takes all or part of a held spend.
 func (s *Service) CaptureSpend(ctx context.Context, c Caller, id string, amount int64) (domain.Spend, error) {
-	if _, err := s.GetSpend(ctx, c, id); err != nil {
+	sp, err := s.GetSpend(ctx, c, id)
+	if err != nil {
 		return domain.Spend{}, err
 	}
-	_, err := s.ledger.Capture(ctx, book.Capture{ID: "spend-capture:" + c.App + ":" + id, HoldID: domain.SpendTransfer(c.App, id), Amount: amount})
+	capture := "spend-capture:" + c.App + ":" + id
+	_, err = s.ledger.Capture(ctx, book.Capture{ID: capture, HoldID: domain.SpendTransfer(c.App, id), Amount: amount})
 	if err := spendError(id, err); err != nil {
 		return domain.Spend{}, err
 	}
+	s.pushBalance(ctx, c.App, sp.Customer, sp.Currency, capture)
 	return s.GetSpend(ctx, c, id)
 }
 
 // ReleaseSpend returns a held spend.
 func (s *Service) ReleaseSpend(ctx context.Context, c Caller, id string) (domain.Spend, error) {
-	if _, err := s.GetSpend(ctx, c, id); err != nil {
+	sp, err := s.GetSpend(ctx, c, id)
+	if err != nil {
 		return domain.Spend{}, err
 	}
 	if _, err := s.ledger.Release(ctx, domain.SpendTransfer(c.App, id)); spendError(id, err) != nil {
 		return domain.Spend{}, spendError(id, err)
 	}
+	s.pushBalance(ctx, c.App, sp.Customer, sp.Currency, "")
 	return s.GetSpend(ctx, c, id)
 }
 
@@ -231,5 +244,25 @@ func spendError(id string, err error) error {
 	return err
 }
 
-// ExpireHolds releases held spends whose timeout passed.
-func (s *Service) ExpireHolds(ctx context.Context) (int, error) { return s.ledger.Expire(ctx, 0) }
+// TransfersTable is the ledger's table of transfers, as 0001_init.sql
+// creates it.
+const TransfersTable = "book_transfers"
+
+// ExpireHolds releases held spends whose timeout passed, and tells their
+// customers' devices.
+func (s *Service) ExpireHolds(ctx context.Context) (int, error) {
+	var accounts []string
+	if s.push != nil {
+		var err error
+		if accounts, err = s.store.ExpiringCredit(ctx, TransfersTable, s.now(), 1000); err != nil {
+			s.log.WarnContext(ctx, "holds about to expire not read", "error", err)
+		}
+	}
+	n, err := s.ledger.Expire(ctx, 0)
+	for _, a := range accounts {
+		if app, customer, currency, ok := creditOwner(a); ok {
+			s.pushBalance(ctx, app, customer, currency, "")
+		}
+	}
+	return n, err
+}

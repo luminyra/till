@@ -1,0 +1,58 @@
+package stripe_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/luminyra/till/internal/stripe"
+)
+
+// Stripe's API versions before basil (2025-03-31) put the period on the
+// subscription, and the subscription and intent on the invoice.
+func TestLegacyShapes(t *testing.T) {
+	var sub stripe.Subscription
+	err := json.Unmarshal([]byte(`{"id":"sub_1","status":"active","customer":{"id":"cus_1","object":"customer"},
+		"current_period_start":100,"current_period_end":200,
+		"items":{"data":[{"id":"si_1","price":"price_1"}]},
+		"latest_invoice":{"id":"in_1","status":"paid","subscription":"sub_1","payment_intent":{"id":"pi_1"},
+			"period_start":100,"period_end":200,"amount_paid":1500}}`), &sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.Customer != "cus_1" || sub.CurrentPeriodStart != 100 || sub.CurrentPeriodEnd != 200 || sub.Item != "si_1" || sub.Price != "price_1" {
+		t.Fatalf("subscription %+v", sub)
+	}
+	inv := sub.LatestInvoice
+	if inv == nil || inv.Subscription != "sub_1" || inv.PaymentIntent != "pi_1" || inv.PeriodEnd != 200 {
+		t.Fatalf("invoice %+v", inv)
+	}
+	// An unexpanded latest invoice is its ID alone.
+	var bare stripe.Subscription
+	if err := json.Unmarshal([]byte(`{"id":"sub_2","latest_invoice":"in_2"}`), &bare); err != nil ||
+		bare.LatestInvoice == nil || bare.LatestInvoice.ID != "in_2" || bare.LatestInvoice.Status != "" {
+		t.Fatalf("unexpanded invoice %+v, %v", bare.LatestInvoice, err)
+	}
+	if err := json.Unmarshal([]byte(`{"id":"sub_2","latest_invoice":null}`), &bare); err != nil || bare.LatestInvoice != nil {
+		t.Fatalf("null invoice %+v, %v", bare.LatestInvoice, err)
+	}
+}
+
+func TestInvoicePayments(t *testing.T) {
+	var inv stripe.Invoice
+	err := json.Unmarshal([]byte(`{"id":"in_1","status":"paid",
+		"parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_1"}},
+		"status_transitions":{"paid_at":300},"confirmation_secret":{"client_secret":"pi_2_secret"},
+		"payments":{"data":[
+			{"status":"canceled","payment":{"type":"payment_intent","payment_intent":"pi_1"}},
+			{"status":"paid","payment":{"type":"payment_intent","payment_intent":"pi_2"}}]}}`), &inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Subscription != "sub_1" || inv.PaidAt != 300 || inv.ClientSecret != "pi_2_secret" || inv.PaymentIntent != "pi_2" {
+		t.Fatalf("invoice %+v", inv)
+	}
+	var open stripe.Invoice
+	if err := json.Unmarshal([]byte(`{"id":"in_2","payments":{"data":[{"status":"open","payment":{"type":"payment_intent","payment_intent":"pi_3"}}]}}`), &open); err != nil || open.PaymentIntent != "pi_3" {
+		t.Fatalf("open invoice %+v, %v", open, err)
+	}
+}

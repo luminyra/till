@@ -95,6 +95,7 @@ func (s *Service) RefundPayment(ctx context.Context, c Caller, r RefundRequest) 
 			if err != nil {
 				return err
 			}
+			s.pushBalance(ctx, p.App, p.Customer, p.Currency, "")
 		}
 		return s.store.InsertRefund(ctx, rf)
 	})
@@ -235,6 +236,7 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p domain.P
 			if _, err := s.ledger.Release(ctx, "refund-hold:"+rf.ID); err != nil {
 				return err
 			}
+			s.pushBalance(ctx, p.App, p.Customer, p.Currency, "")
 		}
 		if err := s.store.UpdateRefund(ctx, *rf); err != nil {
 			return err
@@ -249,6 +251,10 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p domain.P
 	if err := s.store.UpdatePayment(ctx, p); err != nil {
 		return err
 	}
+	s.pushPayment(ctx, p)
+	if p.Purpose == domain.TopUp {
+		s.pushBalance(ctx, p.App, p.Customer, p.Currency, "refund:"+rf.ID)
+	}
 	if err := s.store.UpdateRefund(ctx, *rf); err != nil {
 		return err
 	}
@@ -256,12 +262,12 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p domain.P
 	return s.notify.Refund(ctx, event.RefundSucceeded, *rf, p)
 }
 
-// postRefund posts a refund that succeeded: an order's reduces income, a
-// top-up's takes back the credit it bought.
+// postRefund posts a refund that succeeded: an order's or a subscription's
+// reduces income, a top-up's takes back the credit it bought.
 func (s *Service) postRefund(ctx context.Context, rf domain.Refund, p domain.Payment) error {
 	stripeAccount := domain.Account("stripe", rf.Currency)
 	meta := map[string]string{"payment": p.ID, "refund": rf.ID}
-	if p.Purpose == domain.Order {
+	if p.Purpose != domain.TopUp {
 		_, err := s.ledger.Post(ctx, book.Transfer{ID: "refund:" + rf.ID, Debit: domain.Account("refunds", rf.Currency),
 			Credit: stripeAccount, Amount: rf.Amount, Code: domain.CodeRefund, Metadata: meta})
 		return err

@@ -62,7 +62,7 @@ func (s *Service) applyIntentLocked(ctx context.Context, p *domain.Payment, pi s
 	old := *p
 	now := s.now()
 	p.StripePaymentIntent = pi.ID
-	if p.Flow == domain.IntentFlow && pi.ClientSecret != "" {
+	if p.Flow == domain.IntentFlow && p.Purpose != domain.SubscriptionPurpose && pi.ClientSecret != "" {
 		p.ClientSecret = pi.ClientSecret
 	}
 	var bt *stripe.BalanceTransaction
@@ -112,6 +112,7 @@ func (s *Service) applyIntentLocked(ctx context.Context, p *domain.Payment, pi s
 	p.CheckedAt = now
 	if changed(old, *p) {
 		p.UpdatedAt = now
+		s.pushPayment(ctx, *p)
 	}
 	if err := s.store.UpdatePayment(ctx, *p); err != nil {
 		return err
@@ -145,6 +146,7 @@ func (s *Service) postPayment(ctx context.Context, p domain.Payment) error {
 			return err
 		}
 		t.Credit, t.Code = account.ID, domain.CodeTopUp
+		s.pushBalance(ctx, p.App, p.Customer, p.Currency, t.ID)
 	default:
 		t.Credit, t.Code = domain.Account("sales", p.Currency), domain.CodeSale
 	}
@@ -189,6 +191,7 @@ func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (
 		p.CheckedAt = now
 		if changed(old, p) {
 			p.UpdatedAt = now
+			s.pushPayment(ctx, p)
 		}
 		if err := s.store.UpdatePayment(ctx, p); err != nil {
 			return err
@@ -282,8 +285,23 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.applySession(ctx, cs)
+		if cs.Mode == "subscription" {
+			_, err = s.applySubscriptionSession(ctx, cs)
+		} else {
+			_, err = s.applySession(ctx, cs)
+		}
 		return err
+	case obj.Object == "subscription":
+		ss, err := s.stripe.Subscription(ctx, obj.ID)
+		if err != nil {
+			return err
+		}
+		_, err = s.applySubscription(ctx, ss)
+		return err
+	case obj.Object == "invoice":
+		return s.handleInvoice(ctx, obj.ID)
+	case obj.Object == "invoice_payment" && obj.Invoice != "":
+		return s.handleInvoice(ctx, obj.Invoice)
 	case obj.Object == "refund":
 		r, err := s.stripe.Refund(ctx, obj.ID)
 		if err != nil {
@@ -313,10 +331,11 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 	return nil
 }
 
-// Check asks Stripe about the payments and refunds that no webhook has
-// settled within PollAfter, submits those Stripe never got, and cancels
-// payments older than AbandonAfter. limit bounds each kind; it returns how
-// many it looked at.
+// Check asks Stripe about the payments, refunds, subscriptions and invoices
+// that no webhook has settled within PollAfter, submits those Stripe never
+// got, and cancels payments and subscriptions that never reached Stripe
+// within AbandonAfter. limit bounds each kind; it returns how many it
+// looked at.
 func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	now := s.now()
 	var errs []error
@@ -351,7 +370,8 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 			errs = append(errs, err)
 		}
 	}
-	return n, errors.Join(errs...)
+	m, err := s.checkSubscriptions(ctx, now, limit)
+	return n + m, errors.Join(append(errs, err)...)
 }
 
 // PruneEvents forgets the IDs of Stripe's events received before before.

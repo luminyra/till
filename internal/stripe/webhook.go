@@ -126,10 +126,12 @@ type EventObject struct {
 	Metadata      map[string]string `json:"metadata"`
 	PaymentIntent string            `json:"-"`
 	Charge        string            `json:"-"`
+	// Invoice is the invoice of an invoice payment.
+	Invoice string `json:"-"`
 }
 
 // UnmarshalJSON reads the object's ID, kind, metadata, and the
-// PaymentIntent and charge it belongs to, expanded or not.
+// PaymentIntent, charge and invoice it belongs to, expanded or not.
 func (o *EventObject) UnmarshalJSON(b []byte) error {
 	var raw struct {
 		ID            string            `json:"id"`
@@ -137,12 +139,13 @@ func (o *EventObject) UnmarshalJSON(b []byte) error {
 		Metadata      map[string]string `json:"metadata"`
 		PaymentIntent json.RawMessage   `json:"payment_intent"`
 		Charge        json.RawMessage   `json:"charge"`
+		Invoice       json.RawMessage   `json:"invoice"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
 	*o = EventObject{ID: raw.ID, Object: raw.Object, Metadata: raw.Metadata,
-		PaymentIntent: objectID(raw.PaymentIntent), Charge: objectID(raw.Charge)}
+		PaymentIntent: objectID(raw.PaymentIntent), Charge: objectID(raw.Charge), Invoice: objectID(raw.Invoice)}
 	return nil
 }
 

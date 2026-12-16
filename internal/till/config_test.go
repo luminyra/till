@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/luminyra/till/internal/stripe/stripetest"
 	"github.com/luminyra/till/internal/till"
 )
 
@@ -52,6 +53,11 @@ func TestValidate(t *testing.T) {
 		"hook types":      "apps = [{ id = \"a\", webhook = { url = \"https://x\", secrets = [\"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw\"], types = [\"user.*\"] } }]\n",
 		"top-up currency": "apps = [{ id = \"a\", top_up = { currencies = [\"dollars\"] } }]\n",
 		"top-up bounds":   "apps = [{ id = \"a\", top_up = { min = 10, max = 5 } }]\n",
+		"plan id":         "apps = [{ id = \"a\", plans = [{ id = \"a b\", stripe_price = \"price_1\" }] }]\n",
+		"plan twice":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\" }, { id = \"p\", stripe_price = \"price_2\" }] }]\n",
+		"plan price":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"prod_1\" }] }]\n",
+		"plan trial":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\", trial_days = 1000 }] }]\n",
+		"plan name":       "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\", name = \"" + strings.Repeat("n", 201) + "\" }] }]\n",
 	}
 	base := strings.SplitN(good, "auth =", 2)[1]
 	for name, apps := range bad {
@@ -74,6 +80,8 @@ func TestValidate(t *testing.T) {
 		"jwks":           {"TILL_AUTH_JWKS_URL": "nope"},
 		"leeway":         {"TILL_AUTH_LEEWAY": "-1s"},
 		"gateway secret": {"TILL_AUTH_GATEWAY_SECRETS": "c2hvcnQ="},
+		"push":           {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_SERVICE": "0", "TILL_PUSH_ROUTES_BUCKET": "a.b", "TILL_PUSH_PREFIX": "", "TILL_PUSH_QUEUE": "0", "TILL_PUSH_TIMEOUT": "0s"},
+		"push nats":      {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": ""},
 	}
 	for name, env := range envs {
 		if _, err := load(t, good, env); err == nil {
@@ -87,5 +95,46 @@ func TestValidate(t *testing.T) {
 	backendsOnly := strings.Replace(noIssuer, `gateway_secrets = ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="]`, "", 1)
 	if _, err := load(t, backendsOnly, nil); err != nil {
 		t.Errorf("backends only: %v", err)
+	}
+	withPlans := strings.Replace(good, `top_up =`, `plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", trial_days = 14, user_selectable = true }], top_up =`, 1)
+	cfg, err := load(t, withPlans, map[string]string{"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": "nats://pier:4222"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := cfg.Apps[0].Plans[0]; p.ID != "pro" || p.TrialDays != 14 || !p.UserSelectable || cfg.Push.Service != 16 ||
+		cfg.Push.RoutesBucket != "moor_routes" || cfg.Push.Prefix != "im.push" || cfg.Push.NATS.URL != "nats://pier:4222" {
+		t.Fatalf("%+v", cfg)
+	}
+}
+
+func TestCheckPlans(t *testing.T) {
+	fake := stripetest.New()
+	t.Cleanup(fake.Close)
+	fake.AddPrice("price_pro", 1500, "usd", "month", 1)
+	fake.AddPrice("price_once", 1500, "usd", "", 0)
+	cfg, err := load(t, strings.Replace(good, `webhook = {`, `plans = [{ id = "pro", stripe_price = "price_pro" }, { id = "again", stripe_price = "price_pro" }], webhook = {`, 1), map[string]string{"TILL_STRIPE_BASE_URL": fake.URL, "TILL_STRIPE_SECRET_KEY": stripetest.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := till.CheckPlans(t.Context(), cfg, &out); err != nil || out.String() != "plans ok: 1 prices\n" {
+		t.Fatalf("check: %q, %v", out.String(), err)
+	}
+	// A one-time or missing price fails.
+	cfg.Apps[0].Plans = append(cfg.Apps[0].Plans, till.Plan{ID: "once", StripePrice: "price_once"}, till.Plan{ID: "gone", StripePrice: "price_gone"})
+	err = till.CheckPlans(t.Context(), cfg, &out)
+	if err == nil || !strings.Contains(err.Error(), "price_once") || !strings.Contains(err.Error(), "price_gone") {
+		t.Fatalf("bad prices: %v", err)
+	}
+	// Stripe out of reach checks nothing.
+	out.Reset()
+	fake.Fail("/v1/prices", 503, "api_error", "", "down", 10)
+	if err := till.CheckPlans(t.Context(), cfg, &out); err != nil || !strings.HasPrefix(out.String(), "plans not checked") {
+		t.Fatalf("offline: %q, %v", out.String(), err)
+	}
+	// No plans, no Stripe.
+	cfg.Apps[0].Plans = nil
+	if err := till.CheckPlans(t.Context(), cfg, &out); err != nil {
+		t.Fatal(err)
 	}
 }

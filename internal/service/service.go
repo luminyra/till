@@ -1,7 +1,8 @@
 // Package service is what till does: it takes payments and refunds through
-// Stripe, follows them to the end by webhook and by polling, posts every
-// movement of money to the ledger, keeps customers' prepaid credit and
-// reconciles the Stripe balance with the ledger each day.
+// Stripe, bills subscriptions through Stripe Billing, follows them to the
+// end by webhook and by polling, posts every movement of money to the
+// ledger, keeps customers' prepaid credit, reconciles the Stripe balance
+// with the ledger each day, and tells customers' devices of changes.
 package service
 
 import (
@@ -31,6 +32,9 @@ type App struct {
 	TopUpCurrencies []string
 	// TopUpMin and TopUpMax bound a user's top-up; zero is no bound.
 	TopUpMin, TopUpMax int64
+	// Plans are the plans the app offers, unpriced: the service reads their
+	// prices from Stripe.
+	Plans []domain.Plan
 }
 
 // Config configures the service.
@@ -71,8 +75,10 @@ type Service struct {
 	now     func() time.Time
 	log     *slog.Logger
 	metrics Metrics
+	push    Pusher
 
 	opened sync.Map // currencies whose merchant accounts are open
+	prices sync.Map // Stripe prices of the plans, by ID
 }
 
 // Deps are what the service uses.
@@ -84,6 +90,8 @@ type Deps struct {
 	Now     func() time.Time
 	Logger  *slog.Logger
 	Metrics Metrics
+	// Push, when set, tells customers' devices of changes.
+	Push Pusher
 }
 
 // New returns the service.
@@ -104,7 +112,7 @@ func New(d Deps, cfg Config) *Service {
 		metrics = noMetrics{}
 	}
 	return &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, notify: d.Notify, cfg: cfg,
-		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics}
+		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push}
 }
 
 type noMetrics struct{}
@@ -295,6 +303,7 @@ func (s *Service) submitFailed(ctx context.Context, p domain.Payment, err error)
 		if err := s.store.UpdatePayment(ctx, locked); err != nil {
 			return err
 		}
+		s.pushPayment(ctx, locked)
 		return s.notify.Payment(ctx, event.PaymentCanceled, locked)
 	})
 	if err != nil {
@@ -376,6 +385,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		if err := s.store.UpdatePayment(ctx, p); err != nil {
 			return err
 		}
+		s.pushPayment(ctx, p)
 		return s.notify.Payment(ctx, event.PaymentCanceled, p)
 	})
 	if err != nil {

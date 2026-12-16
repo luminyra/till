@@ -52,6 +52,8 @@ type Config struct {
 	Events Events `toml:"events" env:"EVENTS"`
 	// Webhooks tunes the delivery of the apps' webhooks.
 	Webhooks Webhooks `toml:"webhooks" env:"WEBHOOKS"`
+	// Push tells customers' connected devices of changes, through pier.
+	Push Push `toml:"push" env:"PUSH"`
 
 	HTTP      HTTP             `toml:"http" env:"HTTP"`
 	GRPC      GRPC             `toml:"grpc" env:"GRPC"`
@@ -73,6 +75,22 @@ type App struct {
 	Webhook AppWebhook `toml:"webhook"`
 	// TopUp says what the app's users may top up themselves.
 	TopUp TopUp `toml:"top_up"`
+	// Plans are the plans the app's customers subscribe to.
+	Plans []Plan `toml:"plans"`
+}
+
+// Plan is a plan an app offers. Its amount, currency and interval are its
+// Stripe price's, which till reads at start and every hour.
+type Plan struct {
+	// ID is the app's name for it, 1 to 64 letters, digits and ._-.
+	ID   string `toml:"id"`
+	Name string `toml:"name"`
+	// StripePrice is a recurring Stripe Price, price_.
+	StripePrice string `toml:"stripe_price"`
+	// TrialDays is the free trial of a new subscription, up to 730.
+	TrialDays int `toml:"trial_days"`
+	// UserSelectable lets users subscribe themselves to it.
+	UserSelectable bool `toml:"user_selectable"`
 }
 
 // AppWebhook is where an app's events are posted, signed as Standard
@@ -177,6 +195,26 @@ type Webhooks struct {
 	// AllowPrivateNetworks lets webhooks reach private, loopback and
 	// link-local addresses, which are refused otherwise.
 	AllowPrivateNetworks bool `toml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
+}
+
+// Push sends Push frames to customers' connected devices through pier,
+// with a moor router over pier's route bucket and node inboxes.
+type Push struct {
+	Enabled bool `toml:"enabled" env:"ENABLED"`
+	// Service is the high 16 bits of the commands, 1 to 65535, which pier
+	// routes to no backend: the clients read pushes of this service.
+	Service int `toml:"service" env:"SERVICE" default:"16"`
+	// RoutesBucket is pier's routes.bucket.
+	RoutesBucket string `toml:"routes_bucket" env:"ROUTES_BUCKET" default:"moor_routes"`
+	// Prefix is pier's nats.push_prefix.
+	Prefix string `toml:"prefix" env:"PREFIX" default:"im.push"`
+	// NATS is pier's NATS. till connects in the background, so that it
+	// starts without it.
+	NATS dovenats.Connection `toml:"nats" env:"NATS"`
+	// Queue bounds the pushes waiting; more are dropped.
+	Queue int `toml:"queue" env:"QUEUE" default:"1024"`
+	// Timeout bounds the delivery of one push.
+	Timeout time.Duration `toml:"timeout" env:"TIMEOUT" default:"5s"`
 }
 
 type HTTP struct {
@@ -306,6 +344,26 @@ func (c *Config) Validate() error {
 		if a.TopUp.Min < 0 || a.TopUp.Max < 0 || a.TopUp.Max > 0 && a.TopUp.Max < a.TopUp.Min {
 			p.add(field+".top_up", "min and max must not be negative, and max at least min")
 		}
+		plans := map[string]bool{}
+		for j, plan := range a.Plans {
+			pf := at(field+".plans", j)
+			switch {
+			case !domain.ValidPlanID(plan.ID):
+				p.add(pf+".id", "must be 1 to 64 letters, digits and ._-")
+			case plans[plan.ID]:
+				p.add(pf+".id", "is listed twice")
+			}
+			plans[plan.ID] = true
+			if !strings.HasPrefix(plan.StripePrice, "price_") {
+				p.add(pf+".stripe_price", "must be a Stripe price, price_")
+			}
+			if len(plan.Name) > 200 {
+				p.add(pf+".name", "must be at most 200 bytes")
+			}
+			if plan.TrialDays < 0 || plan.TrialDays > 730 {
+				p.add(pf+".trial_days", "must be 0 to 730")
+			}
+		}
 	}
 	c.validateAuth(&p)
 	if !strings.HasPrefix(c.Stripe.SecretKey, "sk_") && !strings.HasPrefix(c.Stripe.SecretKey, "rk_") {
@@ -362,6 +420,24 @@ func (c *Config) Validate() error {
 		if c.Events.Concurrency < 1 {
 			p.add("events.concurrency", "must be positive")
 		}
+	}
+	if c.Push.Enabled {
+		if c.Push.NATS.URL == "" {
+			p.add("push.nats.url", "is required with push on")
+		}
+		if c.Push.Service < 1 || c.Push.Service > 0xffff {
+			p.add("push.service", "must be 1 to 65535")
+		}
+		if c.Push.RoutesBucket == "" || strings.ContainsAny(c.Push.RoutesBucket, " .*>") {
+			p.add("push.routes_bucket", "must be a bucket name")
+		}
+		if c.Push.Prefix == "" || strings.ContainsAny(c.Push.Prefix, " *>") {
+			p.add("push.prefix", "must be a NATS subject without wildcards")
+		}
+		if c.Push.Queue < 1 {
+			p.add("push.queue", "must be positive")
+		}
+		p.positive("push.timeout", c.Push.Timeout)
 	}
 	p.positive("webhooks.interval", c.Webhooks.Interval)
 	p.positive("webhooks.timeout", c.Webhooks.Timeout)

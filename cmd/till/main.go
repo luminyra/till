@@ -2,7 +2,8 @@
 // customers' credit in a double-entry ledger.
 //
 //	till -config till.toml        serve
-//	till check -config till.toml  validate the configuration and exit
+//	till check -config till.toml  validate the configuration, and the plans'
+//	                              prices at Stripe when it answers, and exit
 //	till key                      print a new till key for an app's backend
 //	till version                  print the version
 package main
@@ -33,7 +34,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	}
 	switch command {
 	case "check":
-		return check(args[1:], stdout, lookup)
+		return check(ctx, args[1:], stdout, lookup)
 	case "key":
 		_, err := fmt.Fprintln(stdout, newKey())
 		return err
@@ -44,13 +45,16 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	return till.Run(ctx, args, till.Options{Version: version(), Lookup: lookup})
 }
 
-func check(args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+func check(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
 	cfg, err := till.Load(args, lookup, stdout)
 	if errors.Is(err, flag.ErrHelp) {
 		return err
 	}
 	if err != nil {
 		return err
+	}
+	if err := till.CheckPlans(ctx, cfg, stdout); err != nil {
+		return srv.UsageError(err)
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
 	return err

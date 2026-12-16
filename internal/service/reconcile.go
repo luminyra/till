@@ -135,7 +135,8 @@ func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction
 }
 
 // chargePayment brings the payment of a charge up to date, from the
-// charge's PaymentIntent, when the charge is one of till's.
+// charge's PaymentIntent, when the charge is one of till's: a payment's, or
+// one that paid an invoice of a subscription, whose payment it makes.
 func (s *Service) chargePayment(ctx context.Context, chargeID string) (domain.Payment, error) {
 	ch, err := s.stripe.Charge(ctx, chargeID)
 	if stripe.IsNotFound(err) || err == nil && ch.PaymentIntent == "" {
@@ -148,7 +149,20 @@ func (s *Service) chargePayment(ctx context.Context, chargeID string) (domain.Pa
 	if err != nil {
 		return domain.Payment{}, err
 	}
-	return s.applyIntent(ctx, pi)
+	p, err := s.applyIntent(ctx, pi)
+	if !errors.Is(err, domain.ErrNotFound) {
+		return p, err
+	}
+	invoices, err := s.stripe.InvoicesOfIntent(ctx, pi.ID)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	for _, id := range invoices {
+		if err := s.handleInvoice(ctx, id); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return domain.Payment{}, err
+		}
+	}
+	return s.store.PaymentByCharge(ctx, chargeID)
 }
 
 // postMovement posts a balance transaction's net amount between the Stripe
@@ -175,6 +189,7 @@ func (s *Service) recordFee(ctx context.Context, paymentID string, fee int64) er
 		if err := s.postFee(ctx, p); err != nil {
 			return err
 		}
+		s.pushPayment(ctx, p)
 		return s.store.UpdatePayment(ctx, p)
 	})
 }

@@ -120,6 +120,7 @@ type app struct {
 	conn     *grpc.ClientConn
 	payments paymentv1.PaymentServiceClient
 	credits  paymentv1.CreditServiceClient
+	subs     paymentv1.SubscriptionServiceClient
 	tokens   *seal.Signer
 	gateway  *pass.Signer
 	nats     string
@@ -149,12 +150,14 @@ func start(t *testing.T) *app {
 	}
 	fake := stripetest.New()
 	t.Cleanup(fake.Close)
+	fake.AddPrice("price_pro", 1500, "usd", "month", 1)
+	fake.AddPrice("price_team", 4000, "usd", "month", 1)
 	hooks := startReceiver(t)
 	natsURL := startNATS(t)
 	dbURL := dbtest.URL(t)
 
 	file := filepath.Join(t.TempDir(), "till.toml")
-	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
+	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
 log = { level = "debug" }
 `, tillKey, hooks.URL, hookSecret.Encode())
 	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
@@ -179,6 +182,8 @@ log = { level = "debug" }
 			"TILL_WEBHOOKS_ALLOW_PRIVATE_NETWORKS": "true",
 			"TILL_PAYMENTS_POLL_INTERVAL":          "200ms",
 			"TILL_LIFECYCLE_DRAIN_DELAY":           "0s",
+			"TILL_PUSH_ENABLED":                    "true",
+			"TILL_PUSH_NATS_URL":                   natsURL,
 		}
 		v, ok := env[name]
 		return v, ok
@@ -225,6 +230,7 @@ log = { level = "debug" }
 	t.Cleanup(func() { _ = db.Close() })
 	return &app{t: t, fake: fake, http: "http://" + addrs["http"].String(), internal: "http://" + addrs["internal"].String(),
 		conn: conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
+		subs:   paymentv1.NewSubscriptionServiceClient(conn),
 		tokens: tokens, gateway: gateway, nats: natsURL, hooks: hooks, db: db}
 }
 

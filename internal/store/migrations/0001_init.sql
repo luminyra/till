@@ -66,6 +66,91 @@ CREATE INDEX IF NOT EXISTS refunds_payment ON refunds (payment_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS refunds_stripe ON refunds (stripe_refund) WHERE stripe_refund <> '';
 CREATE INDEX IF NOT EXISTS refunds_pending ON refunds (COALESCE(checked_at, created_at)) WHERE status = 'pending';
 
+-- The Stripe customer of each customer of an app who subscribes.
+CREATE TABLE IF NOT EXISTS stripe_customers (
+	app             TEXT NOT NULL,
+	customer        TEXT NOT NULL,
+	stripe_customer TEXT NOT NULL UNIQUE,
+	created_at      TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (app, customer)
+);
+
+-- Subscriptions, one per app and idempotency key, billed by Stripe.
+CREATE TABLE IF NOT EXISTS subscriptions (
+	id                      TEXT PRIMARY KEY,
+	app                     TEXT NOT NULL,
+	customer                TEXT NOT NULL,
+	plan                    TEXT NOT NULL,
+	flow                    TEXT NOT NULL,
+	status                  TEXT NOT NULL,
+	reference               TEXT NOT NULL DEFAULT '',
+	metadata                JSONB NOT NULL DEFAULT '{}',
+	idempotency_key         TEXT NOT NULL,
+	request_hash            TEXT NOT NULL,
+	success_url             TEXT NOT NULL DEFAULT '',
+	cancel_url              TEXT NOT NULL DEFAULT '',
+	trial_days              INTEGER NOT NULL DEFAULT 0,
+	stripe_customer         TEXT NOT NULL DEFAULT '',
+	stripe_subscription     TEXT NOT NULL DEFAULT '',
+	stripe_item             TEXT NOT NULL DEFAULT '',
+	stripe_price            TEXT NOT NULL DEFAULT '',
+	stripe_checkout_session TEXT NOT NULL DEFAULT '',
+	checkout_url            TEXT NOT NULL DEFAULT '',
+	client_secret           TEXT NOT NULL DEFAULT '',
+	latest_invoice          TEXT NOT NULL DEFAULT '',
+	current_period_start    TIMESTAMPTZ NULL,
+	current_period_end      TIMESTAMPTZ NULL,
+	trial_end               TIMESTAMPTZ NULL,
+	cancel_at_period_end    BOOLEAN NOT NULL DEFAULT false,
+	canceled_at             TIMESTAMPTZ NULL,
+	created_at              TIMESTAMPTZ NOT NULL,
+	updated_at              TIMESTAMPTZ NOT NULL,
+	checked_at              TIMESTAMPTZ NULL,
+	UNIQUE (app, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (app, customer, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS subscriptions_app ON subscriptions (app, created_at DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_stripe ON subscriptions (stripe_subscription) WHERE stripe_subscription <> '';
+CREATE INDEX IF NOT EXISTS subscriptions_session ON subscriptions (stripe_checkout_session) WHERE stripe_checkout_session <> '';
+CREATE INDEX IF NOT EXISTS subscriptions_open ON subscriptions (COALESCE(checked_at, created_at)) WHERE status NOT IN ('canceled', 'incomplete_expired');
+
+-- The changes of plan asked for, one per app and idempotency key.
+CREATE TABLE IF NOT EXISTS subscription_changes (
+	app             TEXT NOT NULL,
+	idempotency_key TEXT NOT NULL,
+	subscription_id TEXT NOT NULL REFERENCES subscriptions (id),
+	plan            TEXT NOT NULL,
+	created_at      TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (app, idempotency_key)
+);
+
+-- The invoices of subscriptions, as Stripe bills them. A paid one has the
+-- payment of purpose subscription that paid it.
+CREATE TABLE IF NOT EXISTS invoices (
+	id                    TEXT PRIMARY KEY,
+	app                   TEXT NOT NULL,
+	subscription_id       TEXT NOT NULL REFERENCES subscriptions (id),
+	payment_id            TEXT NOT NULL DEFAULT '',
+	stripe_invoice        TEXT NOT NULL UNIQUE,
+	stripe_payment_intent TEXT NOT NULL DEFAULT '',
+	amount_due            BIGINT NOT NULL,
+	amount_paid           BIGINT NOT NULL,
+	currency              TEXT NOT NULL,
+	status                TEXT NOT NULL,
+	period_start          TIMESTAMPTZ NULL,
+	period_end            TIMESTAMPTZ NULL,
+	hosted_url            TEXT NOT NULL DEFAULT '',
+	attempt_count         INTEGER NOT NULL DEFAULT 0,
+	failed_attempts       INTEGER NOT NULL DEFAULT 0,
+	next_attempt_at       TIMESTAMPTZ NULL,
+	created_at            TIMESTAMPTZ NOT NULL,
+	updated_at            TIMESTAMPTZ NOT NULL,
+	paid_at               TIMESTAMPTZ NULL,
+	checked_at            TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS invoices_subscription ON invoices (subscription_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS invoices_open ON invoices (COALESCE(checked_at, created_at)) WHERE status = 'open';
+
 -- Stripe's webhook events, so that one delivered twice is handled once.
 CREATE TABLE IF NOT EXISTS stripe_events (
 	id          TEXT PRIMARY KEY,

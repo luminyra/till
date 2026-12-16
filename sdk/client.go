@@ -37,6 +37,9 @@ type Client struct {
 	Payments paymentv1.PaymentServiceClient
 	// Credits reads, grants and spends customers' prepaid credit.
 	Credits paymentv1.CreditServiceClient
+	// Subscriptions lists plans, and subscribes customers to them, changes,
+	// cancels and resumes their subscriptions and lists their invoices.
+	Subscriptions paymentv1.SubscriptionServiceClient
 }
 
 // Dial returns a client of the till that cfg names. It connects when first
@@ -62,7 +65,8 @@ func Dial(cfg ClientConfig, opts ...grpc.DialOption) (*Client, error) {
 // New returns a client over conn that calls with key. Close closes conn.
 func New(conn *grpc.ClientConn, key string) *Client {
 	cc := keyed{conn, "Bearer " + key}
-	return &Client{conn: conn, Payments: paymentv1.NewPaymentServiceClient(cc), Credits: paymentv1.NewCreditServiceClient(cc)}
+	return &Client{conn: conn, Payments: paymentv1.NewPaymentServiceClient(cc), Credits: paymentv1.NewCreditServiceClient(cc),
+		Subscriptions: paymentv1.NewSubscriptionServiceClient(cc)}
 }
 
 // Close closes the connection.
@@ -91,8 +95,8 @@ func (k keyed) NewStream(ctx context.Context, desc *grpc.StreamDesc, method stri
 }
 
 // AsUser makes the calls of the context as the user of a ward access token,
-// in place of the app's backend: a user may top up and read their own
-// payments and credit.
+// in place of the app's backend: a user may top up, read their own payments
+// and credit, and subscribe themselves to the plans users may choose.
 func AsUser(ctx context.Context, accessToken string) context.Context {
 	md, _ := metadata.FromOutgoingContext(ctx)
 	md = md.Copy()

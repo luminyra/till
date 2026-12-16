@@ -6,7 +6,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/luminyra/till/sdk.svg)](https://pkg.go.dev/github.com/luminyra/till/sdk)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/doc/devel/release)
 
-till takes your apps' payments through Stripe and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout; Stripe tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture.
+till takes your apps' payments through Stripe and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout; Stripe tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
 
 - **One Stripe account, several apps.** Each app has its own till keys, webhook and payments. Users of [ward](https://github.com/luminyra/ward) top up and read their own payments with their access tokens, or behind a gateway such as [quay](https://github.com/luminyra/quay).
 - **PaymentIntents and Checkout.** An order or a top-up is paid with a PaymentIntent, whose client secret goes to Stripe.js, or a Checkout Session, whose URL the customer opens. till never sees or stores card data.
@@ -14,16 +14,18 @@ till takes your apps' payments through Stripe and keeps the books. Your backends
 - **Stripe is the truth.** Signed webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets. till reads the object from Stripe's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks Stripe about what no webhook settled.
 - **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
 - **Books that balance.** Every payment, fee, refund, payout, dispute and change of credit is a transfer in [book](https://github.com/luminyra/book), in int64 minor units, posted once under an ID derived from Stripe's objects.
+- **Subscriptions.** Plans in the configuration, priced by Stripe Prices. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
 - **Prepaid credit.** Top-ups credit the customer. Backends grant credit, spend it, or hold it for a job and capture what it used; holds expire by themselves. A refund of a top-up takes its credit back first and is refused once it is spent.
 - **Daily reconciliation.** Each day's balance transactions are matched against payments and refunds. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
+- **Pushed to devices.** With `push.enabled`, changes of a customer's balance, payments and subscriptions reach their connected devices through [pier](https://github.com/luminyra/pier), at once.
 - **Replicas.** till keeps its state in PostgreSQL; run as many replicas as you like. Jobs run once per occurrence across them.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
 
 ## Contents
 
-[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Events](#events) · [Reconciliation](#reconciliation) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
+[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
 
 ## Status
 
@@ -46,7 +48,7 @@ till check -config deploy/till.toml        # validate the configuration
 till -config deploy/till.toml              # serve
 ```
 
-In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and put its signing secret in `stripe.webhook_secrets`.
+In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`.
 
 From your backend, with the [SDK](sdk):
 
@@ -79,7 +81,7 @@ A payment is `pending` until Stripe has it, then `requires_payment`, `requires_a
 
 ## Payments
 
-- **Purpose.** `ORDER` is income of the app; only backends create orders. `TOP_UP` credits the customer; users may top up themselves in the currencies and bounds of `apps[].top_up`.
+- **Purpose.** `ORDER` is income of the app; only backends create orders. `TOP_UP` credits the customer; users may top up themselves in the currencies and bounds of `apps[].top_up`. `SUBSCRIPTION` payments are made by till alone, one per paid invoice.
 - **Flow.** `PAYMENT_INTENT` (default) returns `client_secret`. `CHECKOUT` returns `checkout_url` and needs `success_url`.
 - **Idempotency.** `idempotency_key` is required. The same key with the same request returns the same payment; with another request it fails with `TILL_IDEMPOTENCY_CONFLICT`. If Stripe cannot be reached the payment stays `pending`: retry with the same key, or the poller submits it.
 - **Metadata.** Up to 40 keys; till adds `till_payment`, `till_app`, `till_customer`, `till_purpose` and `till_reference` to Stripe's metadata.
@@ -101,6 +103,46 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 | `GrantCredit` | Credit nobody paid for, once per key, from `promotions`. |
 | `SpendCredit` | Take credit under a spend ID; with `hold`, reserve it until `CaptureSpend` takes all or part, `ReleaseSpend` returns it, or `hold_timeout` passes. |
 
+## Subscriptions
+
+Each app lists its plans:
+
+```toml
+[[apps.plans]]
+id = "pro-monthly"
+name = "Pro"
+stripe_price = "price_1Q..."   # a recurring Price in Stripe
+trial_days = 14
+user_selectable = true         # users may subscribe themselves
+```
+
+till reads each plan's amount, currency and interval from Stripe's Price, at start and every hour; `ListPlans` returns the plans it could price. `till check` reads the prices too and fails on a price that is missing, inactive, one-time or without a fixed amount; when Stripe cannot be reached, it says so and skips them.
+
+| RPC | What it does |
+| --- | --- |
+| `ListPlans` | The app's plans; users see those with `user_selectable`. |
+| `CreateSubscription` | Subscribes a customer, once per `idempotency_key`. `PAYMENT_INTENT` (default) returns the first invoice's `client_secret` for Stripe.js; `CHECKOUT` returns `checkout_url`. Users subscribe themselves to `user_selectable` plans; only backends set `trial_days` (a negative value means no trial). |
+| `GetSubscription`, `ListSubscriptions`, `ListInvoices` | Read subscriptions and their invoices, newest first; users read their own. |
+| `CancelSubscription` | Ends it now, or with `at_period_end` when the period ends. |
+| `ResumeSubscription` | Undoes a cancellation at the period's end. |
+| `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. |
+
+A subscription is `pending` until Stripe has it, then `incomplete` until the first invoice is paid, `trialing` or `active`, `past_due` or `unpaid` while an invoice is not paid, and finally `canceled` or `incomplete_expired`. till keeps one Stripe customer per app and customer.
+
+Stripe's subscription and invoice, read from its API, are the truth: a subscription that ended never comes back, and an invoice moves only from open to paid, void or uncollectible, so late or repeated webhooks change nothing. Each paid invoice becomes a `SUBSCRIPTION` payment whose `reference` is the subscription's ID, posted to `sales` with its fee as an order is. It can be refunded, and the reconciliation matches its charge. The poller asks Stripe about subscriptions that wait for something and about open invoices.
+
+## Pushes
+
+With `push.enabled`, till tells a customer's connected devices at once when their credit, a payment or a subscription changes. It delivers through [pier](https://github.com/luminyra/pier)'s routes and node inboxes in NATS, to user `<app>:<customer>`, with a moor `Push` frame whose payload is protobuf:
+
+| Command | Payload | When |
+| --- | --- | --- |
+| `service<<16 \| 1` | `BalancePush` | A top-up, grant, spend, hold, capture, release, expiry or top-up refund changed the balance. |
+| `service<<16 \| 2` | `PaymentPush` | A payment changed. |
+| `service<<16 \| 3` | `SubscriptionPush` | A subscription changed. |
+
+`service` is `push.service`, 16 by default, which pier must not route to a backend. Client secrets are left out. Pushes are sent after commit, at most once and best effort: one that cannot be delivered is dropped, and a client reads the state again when it reconnects.
+
 ## Events
 
 | Type | When |
@@ -110,14 +152,19 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 | `payment.canceled` | A payment was canceled, expired or abandoned. |
 | `payment.disputed` | The customer disputed the charge. |
 | `refund.succeeded`, `refund.failed` | A refund settled. |
+| `subscription.created` | Stripe has the subscription. |
+| `subscription.updated` | Its status, plan, period, trial or cancellation changed. |
+| `subscription.canceled` | It ended: canceled or never paid. |
+| `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
+| `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
-Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`. Webhooks go to `apps[].webhook.url`, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
+Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`. Webhooks go to `apps[].webhook.url`, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
 
 ## Reconciliation
 
 Every day at `reconciliation.at` (UTC), till reconciles the previous `reconciliation.days` days of Stripe's balance transactions:
 
-- charges are matched to payments, and a payment whose webhook was lost is settled from its charge;
+- charges are matched to payments, and a payment whose webhook was lost is settled from its charge; an invoice's charge is matched to its subscription payment the same way;
 - late fees are posted; `fee_mismatch`, `amount_mismatch`, `status_mismatch` and `currency_conversion` are reported;
 - refunds are matched to refunds;
 - payouts are posted to `bank`, other movements such as dispute withdrawals to `adjustments`;
@@ -138,6 +185,10 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 | `GET /v1/customers/{customer_id}/balances/{currency}` and `/entries` | `GetBalance`, `ListEntries` | backends; users for their own |
 | `POST …/balances/{currency}:grant`, `:spend` | `GrantCredit`, `SpendCredit` | backends |
 | `GET /v1/spends/{id}`, `POST …:capture`, `…:release` | `GetSpend`, `CaptureSpend`, `ReleaseSpend` | backends |
+| `GET /v1/plans` | `ListPlans` | backends; users see the plans they may choose |
+| `POST /v1/subscriptions`, `GET /v1/subscriptions/{id}`, `GET /v1/subscriptions` | `CreateSubscription`, `GetSubscription`, `ListSubscriptions` | backends; users for their own |
+| `POST /v1/subscriptions/{id}:cancel`, `:resume`, `:change` | `CancelSubscription`, `ResumeSubscription`, `ChangeSubscription` | backends; users for their own |
+| `GET /v1/subscriptions/{subscription_id}/invoices` | `ListInvoices` | backends; users for their own |
 
 Backends send `Authorization: Bearer till_sk_…`. Users send ward's access token, or come through a gateway that signs `Identity-*` headers with `auth.gateway_secrets`.
 
@@ -151,7 +202,7 @@ Errors carry a reason in domain `till.luminyra.dev`:
 | `TILL_NOT_FOUND` | NotFound / 404 |
 | `TILL_FORBIDDEN` | PermissionDenied / 403 |
 | `TILL_IDEMPOTENCY_CONFLICT` | AlreadyExists / 409 |
-| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_STRIPE_REJECTED` | FailedPrecondition / 400 |
+| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED` | FailedPrecondition / 400 |
 | `TILL_STRIPE_UNAVAILABLE` | Unavailable / 503: retry with the same key |
 
 ## Configuration
@@ -161,6 +212,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `apps[].id`, `keys`, `webhook`, `top_up` | | Each app: its ward ID, till keys, webhook and the top-ups users may start. |
+| `apps[].plans[].id`, `name`, `stripe_price`, `trial_days`, `user_selectable` | | The app's plans: a recurring Stripe Price each, a trial of up to 730 days, and whether users may choose it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
 | `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. |
 | `stripe.webhook_path` | `/stripe/webhook` | Where Stripe posts, on the HTTP listener. |
@@ -172,19 +224,23 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `database.url` | | PostgreSQL. |
 | `events.enabled`, `nats.url`, `subject_prefix`, `stream` | off, , `till.events`, `TILL_EVENTS` | Events to NATS. |
 | `webhooks.timeout`, `lifetime`, `allow_private_networks` | `15s`, `72h`, off | Delivery of the apps' webhooks. |
+| `push.enabled`, `service`, `routes_bucket`, `prefix` | off, `16`, `moor_routes`, `im.push` | Pushes through pier: its command service, routes bucket and `nats.push_prefix`. |
+| `push.nats.url`, `queue`, `timeout` | `nats://127.0.0.1:4222`, `1024`, `5s` | pier's NATS, connected in the background; pushes waiting, and the time for one. |
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 
 ## Operating till
 
 - **Listeners.** HTTP/JSON and the Stripe webhook on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
-- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.reconciliations`, besides those of trans, cask, hail, tick and the outbox.
+- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick and the outbox.
 - **Migrations.** till applies `0001_init.sql` at start. It holds till's tables, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
 - **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both.
 
 ## Limitations
 
-- One Stripe account, no Stripe Connect and no subscriptions.
+- One Stripe account, no Stripe Connect.
+- Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
+- Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
 - A user's access token names one app; a user tops up and spends in that app only.
 
@@ -198,7 +254,7 @@ make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_
 make generate      # the API's Go bindings, with buf
 ```
 
-The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions and signed events.
+The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events.
 
 ## License
 
