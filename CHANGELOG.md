@@ -7,6 +7,20 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+Released as `v0.6.0`, with `api/v0.3.0` and `sdk/v0.5.0`.
+
+### Added
+
+- `subscription.trial_ending`: Stripe's `customer.subscription.trial_will_end` tells the app, once per warning, that a trial ends within three days while the subscription is still trialing. Add the event to Stripe's webhook endpoint.
+
+### Changed
+
+- Pushes go through `github.com/luminyra/pier/sdk` instead of a moor router assembled in till; the commands, payloads and settings are unchanged.
+- The plans are priced by a plain srv worker instead of a hand-written runner.
+- Upgraded ward/sdk v0.7.0, obs/oteltrans v0.2.0 and codec v0.5.0.
+
 ## [0.5.0] - 2026-12-16
 
 Released as `v0.5.0`.

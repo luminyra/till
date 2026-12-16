@@ -273,6 +273,8 @@ func (s *Service) HandleEvent(ctx context.Context, e stripe.Event) error {
 func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 	obj := e.Data.Object
 	switch {
+	case e.Type == "customer.subscription.trial_will_end":
+		return s.trialEnding(ctx, obj.ID)
 	case obj.Object == "payment_intent":
 		pi, err := s.stripe.PaymentIntent(ctx, obj.ID)
 		if err != nil {

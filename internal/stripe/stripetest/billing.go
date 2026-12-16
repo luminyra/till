@@ -428,10 +428,14 @@ func (s *Server) LatestInvoice(subID string) (invoiceID, intentID string) {
 }
 
 // SubscriptionStatus returns the status of a subscription and whether it
-// ends with its period.
+// ends with its period; the status is empty when there is no such
+// subscription.
 func (s *Server) SubscriptionStatus(subID string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sub := s.subs[subID]
+	sub, ok := s.subs[subID]
+	if !ok {
+		return "", false
+	}
 	return sub.status, sub.cancelAtPeriodEnd
 }

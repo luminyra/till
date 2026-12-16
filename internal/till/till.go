@@ -25,14 +25,13 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
-	"github.com/luminyra/moor"
-	moornats "github.com/luminyra/moor/nats"
 	"github.com/luminyra/obs/otelcask"
 	"github.com/luminyra/obs/otelhail"
 	"github.com/luminyra/obs/otelresil"
 	"github.com/luminyra/obs/oteltick"
 	"github.com/luminyra/obs/oteltrans"
 	"github.com/luminyra/obs/telemetry"
+	pier "github.com/luminyra/pier/sdk"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
@@ -274,13 +273,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		lifecycle.Add(srv.Serve("push", pusher))
 	}
 	if hasPlans(cfg) {
-		lifecycle.Add(srv.Serve("prices", &every{interval: time.Hour, retry: time.Minute, run: func(ctx context.Context) error {
-			err := svc.RefreshPrices(ctx)
-			if err != nil {
-				logger.WarnContext(ctx, "plans not priced; trying again", slog.Any("error", err))
-			}
-			return err
-		}}))
+		lifecycle.Add(srv.Worker("prices", func(ctx context.Context) error { return refreshPrices(ctx, svc, logger) }))
 	}
 	lifecycle.Add(
 		srv.Serve("jobs", scheduler),
@@ -491,30 +484,27 @@ func hasPlans(cfg Config) bool {
 }
 
 // newPusher connects to pier's NATS, in the background, and returns the
-// pusher of the customers' devices, whose router it makes on first use.
+// pusher of the customers' devices, which pier's SDK reaches.
 func newPusher(cfg Config, ins *telemetry.Instruments, logger *slog.Logger, credit push.Credit) (*push.Pusher, func(context.Context) error, error) {
 	nc, err := dovenats.Connect(cfg.Push.NATS, dovenats.ConnectOptions{Name: "till-push", Logger: logger, Retry: true})
 	if err != nil {
 		return nil, nil, fmt.Errorf("push: nats: %w", err)
 	}
 	closeNATS := func(context.Context) error { nc.Close(); return nil }
+	devices, err := pier.New(pier.Config{Conn: nc, PushPrefix: cfg.Push.Prefix, RoutesBucket: cfg.Push.RoutesBucket})
+	if err != nil {
+		nc.Close()
+		return nil, nil, err
+	}
 	pusher, err := push.New(push.Config{
 		Service: uint16(cfg.Push.Service), Queue: cfg.Push.Queue, Timeout: cfg.Push.Timeout, Credit: credit,
 		Logger: logger, Meter: ins.MeterProvider().Meter("github.com/luminyra/till"),
 		Router: func(ctx context.Context) (push.Router, error) {
-			js, err := jetstream.New(nc)
+			r, err := devices.Router(ctx)
 			if err != nil {
 				return nil, err
 			}
-			locator, err := moornats.NewLocator(ctx, moornats.Config{JetStream: js, Bucket: cfg.Push.RoutesBucket})
-			if err != nil {
-				return nil, err
-			}
-			direct, err := dovenats.NewDirect(dovenats.DirectConfig{Conn: nc, Prefix: cfg.Push.Prefix})
-			if err != nil {
-				return nil, err
-			}
-			return &moor.Router{Locator: locator, Publisher: direct}, nil
+			return r, nil
 		},
 	})
 	if err != nil {
@@ -524,48 +514,20 @@ func newPusher(cfg Config, ins *telemetry.Instruments, logger *slog.Logger, cred
 	return pusher, closeNATS, nil
 }
 
-// every runs a job at start and every interval, or again after retry when
-// it fails, on each replica.
-type every struct {
-	interval, retry time.Duration
-	run             func(context.Context) error
-
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
-func (e *every) Start(ctx context.Context) error {
-	ctx, e.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	e.done = make(chan struct{})
-	go func() {
-		defer close(e.done)
-		for {
-			wait := e.interval
-			if e.run(ctx) != nil {
-				wait = e.retry
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(wait):
-			}
+// refreshPrices prices the plans at start and every hour, on each replica,
+// and again a minute after a failure, until ctx ends.
+func refreshPrices(ctx context.Context, svc *service.Service, logger *slog.Logger) error {
+	for {
+		wait := time.Hour
+		if err := svc.RefreshPrices(ctx); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "plans not priced; trying again", slog.Any("error", err))
+			wait = time.Minute
 		}
-	}()
-	return nil
-}
-
-func (e *every) Wait() error {
-	<-e.done
-	return nil
-}
-
-func (e *every) Shutdown(ctx context.Context) error {
-	e.cancel()
-	select {
-	case <-e.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
 	}
 }
 

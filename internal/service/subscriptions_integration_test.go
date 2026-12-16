@@ -250,8 +250,17 @@ func TestSubscriptionTrial(t *testing.T) {
 	none := e.subscribe(backend, domain.SubscriptionRequest{Customer: "carol", Plan: "trial", IdempotencyKey: "t3", TrialDays: -1})
 	want(t, "no trial", none.Status, domain.SubIncomplete)
 
+	// Stripe warns that the trial ends soon: the app is told once.
+	e.clock.Add(11 * 24 * time.Hour)
+	e.deliver("customer.subscription.trial_will_end", sub.StripeSubscription)
+	want(t, "trial ending", e.events("shop")[len(e.events("shop"))-1], "subscription.trial_ending")
+	// A warning about a subscription that is not trialing tells nothing.
+	told := len(e.events("shop"))
+	e.deliver("customer.subscription.trial_will_end", none.StripeSubscription)
+	want(t, "not trialing", len(e.events("shop")), told)
+
 	// The trial ends: the first charge.
-	e.clock.Add(15 * 24 * time.Hour)
+	e.clock.Add(4 * 24 * time.Hour)
 	inv := e.fake.Renew(sub.StripeSubscription, stripetest.CardVisa)
 	e.deliver("invoice.paid", inv)
 	got := e.subscription(sub.ID)

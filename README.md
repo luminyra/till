@@ -48,7 +48,7 @@ till check -config deploy/till.toml        # validate the configuration
 till -config deploy/till.toml              # serve
 ```
 
-In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`.
+In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`.
 
 From your backend, with the [SDK](sdk):
 
@@ -133,7 +133,7 @@ Stripe's subscription and invoice, read from its API, are the truth: a subscript
 
 ## Pushes
 
-With `push.enabled`, till tells a customer's connected devices at once when their credit, a payment or a subscription changes. It delivers through [pier](https://github.com/luminyra/pier)'s routes and node inboxes in NATS, to user `<app>:<customer>`, with a moor `Push` frame whose payload is protobuf:
+With `push.enabled`, till tells a customer's connected devices at once when their credit, a payment or a subscription changes. It delivers through [pier](https://github.com/luminyra/pier)'s SDK, over pier's routes and node inboxes in NATS, to user `<app>:<customer>`, with a moor `Push` frame whose payload is protobuf:
 
 | Command | Payload | When |
 | --- | --- | --- |
@@ -155,6 +155,7 @@ With `push.enabled`, till tells a customer's connected devices at once when thei
 | `subscription.created` | Stripe has the subscription. |
 | `subscription.updated` | Its status, plan, period, trial or cancellation changed. |
 | `subscription.canceled` | It ended: canceled or never paid. |
+| `subscription.trial_ending` | Its trial ends within three days, as Stripe warns, and it is still trialing: remind the customer. Once per warning. |
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
@@ -278,6 +279,7 @@ Each flag may come from a `STRIPE_FAKE_` variable instead (`STRIPE_FAKE_PRICES` 
 | `/checkout/<session>` | The page of the `checkout_url` till returns, under `-public-url`: pay or decline, then on to `success_url`. |
 | `POST /fake/payment_intents/<id or client secret>/confirm` | Pays an intent, with `payment_method` `pm_card_visa` (default), `pm_card_chargeDeclined`, `pm_card_threeDSecure2Required` or `pm_card_settle_eur`. |
 | `POST /fake/checkout/sessions/<id>/complete`, `/expire` | Completes a session with a test method, or expires it. |
+| `POST /fake/subscriptions/<id>/trial_will_end` | Posts `customer.subscription.trial_will_end` for a subscription in its trial, as Stripe does three days before it ends. |
 | `POST /fake/subscriptions/<id>/renew` | Starts the next period: bills it and charges the card that paid, or `payment_method`; ends a subscription canceled at the period's end. |
 
 Whenever its state changes, through these or through till's own calls (cancellations, Checkout expiry, refunds, subscriptions created, changed or canceled), it posts the events Stripe would to `-webhook-url`, signed with `-webhook-secret`, half a second later, retrying for about a minute: `payment_intent.*`, `checkout.session.*`, `refund.created` and `charge.refunded`, `invoice.*` and `customer.subscription.*`. Disputes, payouts and refunds that settle later are not simulated; till's poller covers anything a lost event missed.

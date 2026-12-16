@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -57,6 +58,7 @@ func (f *fake) handler() http.Handler {
 	mux.HandleFunc("POST /fake/checkout/sessions/{id}/complete", f.controlComplete)
 	mux.HandleFunc("POST /fake/checkout/sessions/{id}/expire", f.controlExpire)
 	mux.HandleFunc("POST /fake/subscriptions/{id}/renew", f.controlRenew)
+	mux.HandleFunc("POST /fake/subscriptions/{id}/trial_will_end", f.controlTrialWillEnd)
 	return mux
 }
 
@@ -385,4 +387,22 @@ func (f *fake) controlRenew(w http.ResponseWriter, r *http.Request) {
 	f.emitRenewal(id, rn)
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "object": "subscription", "status": rn.Status,
 		"latest_invoice": rn.Invoice, "payment_intent": rn.PaymentIntent})
+}
+
+// controlTrialWillEnd posts the warning Stripe sends three days before a
+// trial ends.
+func (f *fake) controlTrialWillEnd(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	status, _ := f.stripe.SubscriptionStatus(id)
+	switch status {
+	case "":
+		writeErr(w, fmt.Errorf("%w: subscription %s", stripetest.ErrNotFound, id))
+		return
+	case stripe.SubTrialing:
+	default:
+		writeErr(w, fmt.Errorf("subscription %s is %s, not trialing", id, status))
+		return
+	}
+	f.emit(event{typ: "customer.subscription.trial_will_end", object: id})
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "object": "subscription", "status": status})
 }

@@ -399,6 +399,16 @@ func TestSubscriptions(t *testing.T) {
 		t.Fatalf("renew a trial: %d %v", code, out)
 	}
 	h.rc.wait(t, "invoice.created invoice", "invoice.finalized invoice", "customer.subscription.updated subscription")
+	if code, out := h.post(t, "/fake/subscriptions/"+trial.ID+"/trial_will_end", nil); code != 200 || out["status"] != stripe.SubTrialing {
+		t.Fatalf("trial will end: %d %v", code, out)
+	}
+	h.rc.wait(t, "customer.subscription.trial_will_end subscription")
+	if code, _ := h.post(t, "/fake/subscriptions/"+sub.ID+"/trial_will_end", nil); code != 400 {
+		t.Fatalf("trial will end, not trialing: %d", code)
+	}
+	if code, _ := h.post(t, "/fake/subscriptions/sub_nope/trial_will_end", nil); code != 404 {
+		t.Fatalf("trial will end, no subscription: %d", code)
+	}
 	if _, err := h.client.CancelSubscription(ctx, trial.ID, "d2"); err != nil {
 		t.Fatal(err)
 	}
