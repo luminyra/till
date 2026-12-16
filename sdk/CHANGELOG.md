@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Released as `sdk/v0.5.0`.
+
+### Added
+
+- `Events.SubscriptionTrialEnding` handles `subscription.trial_ending`; requires api/v0.3.0.
+
 ## [0.4.0] - 2026-12-16
 
 Released as `sdk/v0.4.0`.

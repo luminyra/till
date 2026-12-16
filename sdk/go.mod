@@ -6,7 +6,7 @@ require (
 	github.com/luminyra/disc v0.4.0
 	github.com/luminyra/dove v0.5.0
 	github.com/luminyra/hail v0.7.0
-	github.com/luminyra/till/api v0.2.0
+	github.com/luminyra/till/api v0.3.0
 	github.com/luminyra/trans/rpc v0.5.1
 	google.golang.org/grpc v1.86.0
 )

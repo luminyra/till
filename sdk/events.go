@@ -33,6 +33,9 @@ type Events struct {
 	SubscriptionUpdated func(ctx context.Context, m event.Message[event.SubscriptionData]) error
 	// SubscriptionCanceled is told of a subscription that ended.
 	SubscriptionCanceled func(ctx context.Context, m event.Message[event.SubscriptionData]) error
+	// SubscriptionTrialEnding is told of a trial that ends within three
+	// days: remind the customer of the first charge.
+	SubscriptionTrialEnding func(ctx context.Context, m event.Message[event.SubscriptionData]) error
 	// InvoicePaid is told of an invoice paid, with the payment that paid
 	// it when it was not free.
 	InvoicePaid func(ctx context.Context, m event.Message[event.InvoiceData]) error
@@ -67,6 +70,8 @@ func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 		return deliver(ctx, id, body, e.SubscriptionUpdated)
 	case event.SubscriptionCanceled:
 		return deliver(ctx, id, body, e.SubscriptionCanceled)
+	case event.SubscriptionTrialEnding:
+		return deliver(ctx, id, body, e.SubscriptionTrialEnding)
 	case event.InvoicePaid:
 		return deliver(ctx, id, body, e.InvoicePaid)
 	case event.InvoicePaymentFailed:
