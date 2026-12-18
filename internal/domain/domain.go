@@ -1,13 +1,16 @@
 // Package domain holds till's records and their rules: payments, refunds,
 // spends of prepaid credit, plans, subscriptions and their invoices, the errors till reports, and the accounts
-// of the ledger that they post to. It knows nothing of Stripe, SQL or gRPC.
+// of the ledger that they post to. It knows nothing of Stripe, Alipay,
+// WeChat Pay, SQL or gRPC.
 package domain
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -32,6 +35,13 @@ var (
 	ErrSubscriptionEnded  = sentinel("TILL_SUBSCRIPTION_ENDED", "The subscription has ended.")
 	ErrStripeUnavailable  = sentinel("TILL_STRIPE_UNAVAILABLE", "Stripe could not be reached. Try again with the same idempotency key.")
 	ErrStripeRejected     = sentinel("TILL_STRIPE_REJECTED", "Stripe refused the request.")
+	// ErrProviderUnavailable and ErrProviderRejected are ErrStripeUnavailable
+	// and ErrStripeRejected for the other providers: Alipay and WeChat Pay.
+	ErrProviderUnavailable = sentinel("TILL_PROVIDER_UNAVAILABLE", "The payment provider could not be reached. Try again with the same idempotency key.")
+	ErrProviderRejected    = sentinel("TILL_PROVIDER_REJECTED", "The payment provider refused the request.")
+	// ErrUnsupported is a request for a provider, flow or feature that this
+	// till is not configured with, such as subscriptions without Stripe.
+	ErrUnsupported = sentinel("TILL_UNSUPPORTED", "This till is not configured for the request.")
 )
 
 func sentinel(code, public string) error {
@@ -57,13 +67,69 @@ const (
 	TopUp Purpose = "top_up"
 )
 
-// Flow says how a customer pays.
+// Provider is who takes the money of a payment.
+type Provider string
+
+const (
+	Stripe    Provider = "stripe"
+	Alipay    Provider = "alipay"
+	WeChatPay Provider = "wechatpay"
+)
+
+// Providers are the providers till knows.
+var Providers = []Provider{Stripe, Alipay, WeChatPay}
+
+// Flow says how a customer pays, and so with which provider.
 type Flow string
 
 const (
-	IntentFlow   Flow = "payment_intent"
+	// IntentFlow is a Stripe PaymentIntent, confirmed with Stripe.js.
+	IntentFlow Flow = "payment_intent"
+	// CheckoutFlow is a Stripe Checkout page.
 	CheckoutFlow Flow = "checkout"
+	// AlipayPage is Alipay's cashier for computers, alipay.trade.page.pay.
+	AlipayPage Flow = "alipay_page"
+	// AlipayWap is Alipay's cashier for phones' browsers,
+	// alipay.trade.wap.pay.
+	AlipayWap Flow = "alipay_wap"
+	// WeChatNative is a QR code that WeChat scans.
+	WeChatNative Flow = "wechat_native"
+	// WeChatH5 is WeChat Pay from a phone's browser outside WeChat.
+	WeChatH5 Flow = "wechat_h5"
+	// WeChatJSAPI is WeChat Pay inside WeChat, in an official account's
+	// pages, for a payer known by their openid.
+	WeChatJSAPI Flow = "wechat_jsapi"
 )
+
+// Flows are the flows till knows.
+var Flows = []Flow{IntentFlow, CheckoutFlow, AlipayPage, AlipayWap, WeChatNative, WeChatH5, WeChatJSAPI}
+
+// Provider returns the provider of a flow; empty for an unknown flow.
+func (f Flow) Provider() Provider {
+	switch f {
+	case IntentFlow, CheckoutFlow:
+		return Stripe
+	case AlipayPage, AlipayWap:
+		return Alipay
+	case WeChatNative, WeChatH5, WeChatJSAPI:
+		return WeChatPay
+	}
+	return ""
+}
+
+// CNY is the currency of Alipay's and WeChat Pay's payments in China.
+const CNY = "CNY"
+
+// JSAPIParams are what WeChat's JSAPI, WeixinJSBridge's
+// getBrandWCPayRequest or wx.chooseWXPay, needs to pay.
+type JSAPIParams struct {
+	AppID     string `json:"appId"`
+	TimeStamp string `json:"timeStamp"`
+	NonceStr  string `json:"nonceStr"`
+	Package   string `json:"package"`
+	SignType  string `json:"signType"`
+	PaySign   string `json:"paySign"`
+}
 
 // Status is where a payment stands.
 type Status string
@@ -105,6 +171,32 @@ type Payment struct {
 	StripeCheckoutSession string
 	StripeCharge          string
 
+	// Provider takes the money; the flow decides it.
+	Provider Provider
+	// ProviderTrade is the trade of Alipay, trade_no, or WeChat Pay,
+	// transaction_id, once it has one. Their trades are asked for by
+	// till's payment ID, out_trade_no.
+	ProviderTrade string
+	// RedirectURL is the page the customer opens: Alipay's cashier or
+	// WeChat Pay's H5 page.
+	RedirectURL string
+	// CodeURL is the weixin:// URL of WeChat Pay's Native QR code.
+	CodeURL string
+	// JSAPI are the parameters of WeChat Pay's JSAPI.
+	JSAPI *JSAPIParams
+	// ClientIP is the payer's IP address, which WeChat Pay's H5 needs.
+	ClientIP string
+	// PayerOpenID is the payer's openid, which WeChat Pay's JSAPI needs.
+	PayerOpenID string
+	// ExpiresAt is when an Alipay or WeChat Pay trade can no longer be
+	// paid; zero for Stripe.
+	ExpiresAt time.Time
+	// Pack is the credit pack a top-up buys, which credits Credit in
+	// CreditCurrency instead of its amount.
+	Pack           string
+	Credit         int64
+	CreditCurrency string
+
 	AmountRefunded int64
 	Fee            int64
 	FailureCode    string
@@ -130,6 +222,16 @@ type PaymentRequest struct {
 	SuccessURL     string
 	CancelURL      string
 	ReceiptEmail   string
+	// ClientIP is the payer's IP address, for WeChat Pay's H5. A retry
+	// may come from another address: it is not part of the request's hash.
+	ClientIP string
+	// PayerOpenID is the payer's openid, for WeChat Pay's JSAPI.
+	PayerOpenID string
+	// Pack buys a credit pack. The service fills in Amount, Currency,
+	// Credit and CreditCurrency from it.
+	Pack           string
+	Credit         int64
+	CreditCurrency string
 }
 
 var (
@@ -160,8 +262,8 @@ func (r PaymentRequest) Validate() error {
 		return invalid("customer_id must be 1 to 128 letters, digits and ._:@/+=-")
 	case r.Purpose != Order && r.Purpose != TopUp:
 		return invalid("purpose must be order or top_up")
-	case r.Flow != IntentFlow && r.Flow != CheckoutFlow:
-		return invalid("flow must be payment_intent or checkout")
+	case r.Flow.Provider() == "":
+		return invalid("flow must be payment_intent, checkout, alipay_page, alipay_wap, wechat_native, wechat_h5 or wechat_jsapi")
 	case r.Amount <= 0 || r.Amount > 99_999_999:
 		return invalid("amount must be from 1 to 99999999 in the currency's smallest unit")
 	case !ValidCurrency(r.Currency):
@@ -176,8 +278,23 @@ func (r PaymentRequest) Validate() error {
 		return invalid("receipt_email is not an email address")
 	case r.Flow == CheckoutFlow && (!absoluteURL(r.SuccessURL) || r.CancelURL != "" && !absoluteURL(r.CancelURL)):
 		return invalid("a checkout needs an absolute https success_url, and cancel_url if set")
+	case r.Flow.Provider() != Stripe && (r.SuccessURL != "" && !absoluteURL(r.SuccessURL) || r.CancelURL != "" && !absoluteURL(r.CancelURL)):
+		return invalid("success_url and cancel_url, when set, must be absolute https URLs")
+	case r.Flow.Provider() != Stripe && r.Currency != CNY:
+		return invalid("Alipay and WeChat Pay take payments in CNY alone")
+	case r.Flow == WeChatH5 && !validIP(r.ClientIP):
+		return invalid("wechat_h5 needs client_ip, the payer's IP address")
+	case r.Flow == WeChatJSAPI && (r.PayerOpenID == "" || len(r.PayerOpenID) > 128 || !keyPattern.MatchString(r.PayerOpenID)):
+		return invalid("wechat_jsapi needs payer_openid, the payer's openid in the official account")
+	case r.Flow != WeChatJSAPI && r.PayerOpenID != "":
+		return invalid("payer_openid is for wechat_jsapi alone")
 	}
 	return ValidMetadata(r.Metadata)
+}
+
+func validIP(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && a.Zone() == ""
 }
 
 func absoluteURL(s string) bool {
@@ -210,6 +327,13 @@ func (r PaymentRequest) Hash() string {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}
+	// Written only when set, so that the hashes of earlier requests hold.
+	if r.PayerOpenID != "" {
+		h.Write([]byte("openid\x00" + r.PayerOpenID + "\x00"))
+	}
+	if r.Pack != "" {
+		h.Write([]byte("pack\x00" + r.Pack + "\x00"))
+	}
 	for _, k := range slices.Sorted(maps.Keys(r.Metadata)) {
 		h.Write([]byte(k + "\x00" + r.Metadata[k] + "\x00"))
 	}
@@ -223,8 +347,19 @@ func NewPayment(app string, r PaymentRequest, now time.Time) Payment {
 		Amount: r.Amount, Currency: r.Currency, Status: Pending, Description: r.Description, Reference: r.Reference,
 		Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, ReceiptEmail: r.ReceiptEmail,
+		Provider: r.Flow.Provider(), ClientIP: r.ClientIP, PayerOpenID: r.PayerOpenID,
+		Pack: r.Pack, Credit: r.Credit, CreditCurrency: r.CreditCurrency,
 		CreatedAt: now, UpdatedAt: now,
 	}
+}
+
+// ProviderID returns the provider's ID of what paid: the PaymentIntent, or
+// the trade of Alipay or WeChat Pay.
+func (p Payment) ProviderID() string {
+	if p.Provider == Stripe || p.Provider == "" {
+		return p.StripePaymentIntent
+	}
+	return p.ProviderTrade
 }
 
 // Refundable returns what is left to refund, less the refunds pending.
@@ -257,12 +392,21 @@ type Refund struct {
 	Reason             string
 	FailureReason      string
 	StripeRefund       string
-	IdempotencyKey     string
+	// ProviderRefund is WeChat Pay's refund_id, or Alipay's trade_no, once
+	// the refund is accepted. Their refunds are asked for by till's refund
+	// ID, out_refund_no or out_request_no.
+	ProviderRefund string
+	IdempotencyKey string
 	// External is true for a refund made in Stripe's dashboard, which till
 	// learned of by webhook.
-	External                        bool
+	External bool
+	// Credit is what the refund of a pack takes back of its credit.
+	Credit                          int64
 	CreatedAt, UpdatedAt, CheckedAt time.Time
 }
+
+// ProviderID returns the provider's ID of the refund.
+func (r Refund) ProviderID() string { return cmp.Or(r.StripeRefund, r.ProviderRefund) }
 
 // RefundReasons are the reasons Stripe takes.
 var RefundReasons = []string{"", "duplicate", "fraudulent", "requested_by_customer"}

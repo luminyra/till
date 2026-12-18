@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 	"time"
 
@@ -131,22 +132,26 @@ func changed(a, b domain.Payment) bool {
 		a.StripePaymentIntent != b.StripePaymentIntent || a.StripeCheckoutSession != b.StripeCheckoutSession ||
 		a.StripeCharge != b.StripeCharge || a.AmountRefunded != b.AmountRefunded || a.Fee != b.Fee ||
 		a.FailureCode != b.FailureCode || a.FailureMessage != b.FailureMessage || a.Disputed != b.Disputed ||
-		!a.SucceededAt.Equal(b.SucceededAt)
+		!a.SucceededAt.Equal(b.SucceededAt) || a.ProviderTrade != b.ProviderTrade || a.RedirectURL != b.RedirectURL ||
+		a.CodeURL != b.CodeURL || !reflect.DeepEqual(a.JSAPI, b.JSAPI)
 }
 
-// postPayment posts a payment that succeeded: an order's amount is income,
-// a top-up's the customer's credit.
+// postPayment posts a payment that succeeded, into the account of its
+// provider: an order's amount is income, a top-up's the customer's credit.
 func (s *Service) postPayment(ctx context.Context, p domain.Payment) error {
-	t := book.Transfer{ID: "payment:" + p.ID, Debit: domain.Account("stripe", p.Currency), Amount: p.Amount,
+	t := book.Transfer{ID: "payment:" + p.ID, Debit: domain.BalanceAccount(p.Provider, p.Currency), Amount: p.Amount,
 		Metadata: map[string]string{"payment": p.ID, "app": p.App, "customer": p.Customer}}
-	switch p.Purpose {
-	case domain.TopUp:
-		account, err := s.ledger.Open(ctx, domain.CreditAccount(p.App, p.Customer, p.Currency))
-		if err != nil {
+	switch {
+	case p.Purpose == domain.TopUp && p.Pack != "":
+		// A pack is a sale, and credits the pack's credit from packs, in
+		// its own currency.
+		t.Credit, t.Code = domain.Account("sales", p.Currency), domain.CodeSale
+		if _, err := s.ledger.Post(ctx, t); err != nil {
 			return err
 		}
-		t.Credit, t.Code = account.ID, domain.CodeTopUp
-		s.pushBalance(ctx, p.App, p.Customer, p.Currency, t.ID)
+		return s.creditPayment(ctx, p, "pack:"+p.ID, domain.Account("packs", p.CreditCurrency), p.Credit, p.CreditCurrency)
+	case p.Purpose == domain.TopUp:
+		return s.creditPayment(ctx, p, t.ID, t.Debit, p.Amount, p.Currency)
 	default:
 		t.Credit, t.Code = domain.Account("sales", p.Currency), domain.CodeSale
 	}
@@ -154,10 +159,32 @@ func (s *Service) postPayment(ctx context.Context, p domain.Payment) error {
 	return err
 }
 
-// postFee posts Stripe's fee of a payment.
+// creditPayment credits the customer of a top-up or a pack, as a lot of
+// purchased credit. The merchant accounts of a pack's credit currency were
+// opened when its payment was created.
+func (s *Service) creditPayment(ctx context.Context, p domain.Payment, id, from string, amount int64, currency string) error {
+	account, err := s.ledger.Open(ctx, domain.CreditAccount(p.App, p.Customer, currency))
+	if err != nil {
+		return err
+	}
+	if err := s.addLot(ctx, account.ID, id, domain.LotPurchased, amount, time.Time{}); err != nil {
+		return err
+	}
+	meta := map[string]string{"payment": p.ID, "app": p.App, "customer": p.Customer}
+	if p.Pack != "" {
+		meta["pack"], meta["description"] = p.Pack, p.Description
+	}
+	_, err = s.ledger.Post(ctx, book.Transfer{ID: id, Debit: from, Credit: account.ID, Amount: amount, Code: domain.CodeTopUp, Metadata: meta})
+	if err == nil {
+		s.pushBalance(ctx, p.App, p.Customer, currency, id)
+	}
+	return err
+}
+
+// postFee posts the provider's fee of a payment.
 func (s *Service) postFee(ctx context.Context, p domain.Payment) error {
 	_, err := s.ledger.Post(ctx, book.Transfer{ID: "fee:" + p.ID, Debit: domain.Account("fees", p.Currency),
-		Credit: domain.Account("stripe", p.Currency), Amount: p.Fee, Code: domain.CodeFee,
+		Credit: domain.BalanceAccount(p.Provider, p.Currency), Amount: p.Fee, Code: domain.CodeFee,
 		Metadata: map[string]string{"payment": p.ID, "app": p.App}})
 	return err
 }
@@ -222,9 +249,13 @@ func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (
 	return p, nil
 }
 
-// refresh reads a payment from Stripe and brings it up to date.
+// refresh reads a payment from its provider and brings it up to date.
 func (s *Service) refresh(ctx context.Context, p domain.Payment) (domain.Payment, error) {
 	switch {
+	case trades(p):
+		return s.refreshTrade(ctx, p)
+	case s.stripe == nil:
+		return p, s.stripeOff(p)
 	case p.Status == domain.Pending:
 		return s.submit(ctx, p)
 	case p.StripeCheckoutSession != "" && p.Flow == domain.CheckoutFlow:
@@ -248,6 +279,9 @@ func (s *Service) refresh(ctx context.Context, p domain.Payment) (domain.Payment
 // acts on that. An event handled before, or about an object till did not
 // make, changes nothing.
 func (s *Service) HandleEvent(ctx context.Context, e stripe.Event) error {
+	if s.stripe == nil {
+		return domain.Fail(domain.ErrUnsupported, "", "Stripe event %s without Stripe", e.ID)
+	}
 	handled, err := s.store.RecordEvent(ctx, e.ID, e.Type, s.now())
 	if err != nil {
 		return err
@@ -333,10 +367,10 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 	return nil
 }
 
-// Check asks Stripe about the payments, refunds, subscriptions and invoices
-// that no webhook has settled within PollAfter, submits those Stripe never
-// got, and cancels payments and subscriptions that never reached Stripe
-// within AbandonAfter. limit bounds each kind; it returns how many it
+// Check asks the providers about the payments, refunds, subscriptions and
+// invoices that no webhook or notification has settled within PollAfter,
+// submits those the providers never got, and cancels payments and
+// subscriptions that were not paid within AbandonAfter. limit bounds each kind; it returns how many it
 // looked at.
 func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	now := s.now()
@@ -358,7 +392,12 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	}
 	for _, p := range due {
 		n++
-		if _, err := s.refresh(ctx, p); err != nil && !errors.Is(err, domain.ErrStripeRejected) {
+		_, err := s.refresh(ctx, p)
+		switch {
+		case errors.Is(err, domain.ErrUnsupported):
+			// Of a provider no longer configured: nothing to ask.
+			s.log.WarnContext(ctx, "payment of a provider that is not configured", slog.String("payment", p.ID), slog.String("provider", string(p.Provider)))
+		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrProviderRejected):
 			errs = append(errs, err)
 		}
 	}
@@ -368,15 +407,21 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	}
 	for _, r := range refunds {
 		n++
-		if err := s.refreshRefund(ctx, r); err != nil {
+		if err := s.refreshRefund(ctx, r); errors.Is(err, domain.ErrUnsupported) {
+			s.log.WarnContext(ctx, "refund of a provider that is not configured", slog.String("refund", r.ID))
+		} else if err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if s.stripe == nil {
+		return n, errors.Join(errs...)
 	}
 	m, err := s.checkSubscriptions(ctx, now, limit)
 	return n + m, errors.Join(append(errs, err)...)
 }
 
-// PruneEvents forgets the IDs of Stripe's events received before before.
+// PruneEvents forgets the IDs of the providers' events received before
+// before.
 func (s *Service) PruneEvents(ctx context.Context, before time.Time) error {
 	_, err := s.store.PruneEvents(ctx, before)
 	return err

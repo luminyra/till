@@ -2,7 +2,7 @@
 -- database to take a new version.
 
 -- Payments, one per app and idempotency key. Card details never reach
--- till: customers pay Stripe directly.
+-- till: customers pay Stripe, Alipay or WeChat Pay directly.
 CREATE TABLE IF NOT EXISTS payments (
 	id                      TEXT PRIMARY KEY,
 	app                     TEXT NOT NULL,
@@ -34,6 +34,21 @@ CREATE TABLE IF NOT EXISTS payments (
 	updated_at              TIMESTAMPTZ NOT NULL,
 	succeeded_at            TIMESTAMPTZ NULL,
 	checked_at              TIMESTAMPTZ NULL,
+	-- stripe, alipay or wechatpay. The trades of Alipay and WeChat Pay are
+	-- asked for by the payment's ID, their out_trade_no.
+	provider                TEXT NOT NULL DEFAULT 'stripe',
+	provider_trade          TEXT NOT NULL DEFAULT '',
+	redirect_url            TEXT NOT NULL DEFAULT '',
+	code_url                TEXT NOT NULL DEFAULT '',
+	jsapi                   JSONB NULL,
+	client_ip               TEXT NOT NULL DEFAULT '',
+	payer_openid            TEXT NOT NULL DEFAULT '',
+	expires_at              TIMESTAMPTZ NULL,
+	-- The credit pack a top-up buys, and the credit it credits in
+	-- credit_currency.
+	pack                    TEXT NOT NULL DEFAULT '',
+	credit                  BIGINT NOT NULL DEFAULT 0,
+	credit_currency         TEXT NOT NULL DEFAULT '',
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS payments_customer ON payments (app, customer, created_at DESC, id DESC);
@@ -43,8 +58,11 @@ CREATE INDEX IF NOT EXISTS payments_session ON payments (stripe_checkout_session
 CREATE INDEX IF NOT EXISTS payments_charge ON payments (stripe_charge) WHERE stripe_charge <> '';
 CREATE INDEX IF NOT EXISTS payments_open ON payments (COALESCE(checked_at, created_at)) WHERE status NOT IN ('succeeded', 'canceled');
 CREATE INDEX IF NOT EXISTS payments_succeeded ON payments (succeeded_at) WHERE succeeded_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS payments_provider ON payments (provider, created_at) WHERE provider <> 'stripe';
 
--- Refunds of payments, by till or in Stripe's dashboard.
+-- Refunds of payments, by till or in Stripe's dashboard. Those of Alipay
+-- and WeChat Pay are asked for by the refund's ID, their out_request_no or
+-- out_refund_no.
 CREATE TABLE IF NOT EXISTS refunds (
 	id              TEXT PRIMARY KEY,
 	app             TEXT NOT NULL,
@@ -60,6 +78,9 @@ CREATE TABLE IF NOT EXISTS refunds (
 	created_at      TIMESTAMPTZ NOT NULL,
 	updated_at      TIMESTAMPTZ NOT NULL,
 	checked_at      TIMESTAMPTZ NULL,
+	provider_refund TEXT NOT NULL DEFAULT '',
+	-- What the refund of a pack takes back of its credit.
+	credit          BIGINT NOT NULL DEFAULT 0,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS refunds_payment ON refunds (payment_id, created_at);
@@ -114,6 +135,41 @@ CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_stripe ON subscriptions (stripe_
 CREATE INDEX IF NOT EXISTS subscriptions_session ON subscriptions (stripe_checkout_session) WHERE stripe_checkout_session <> '';
 CREATE INDEX IF NOT EXISTS subscriptions_open ON subscriptions (COALESCE(checked_at, created_at)) WHERE status NOT IN ('canceled', 'incomplete_expired');
 
+-- The lots of customers' prepaid credit: what each top-up, pack or grant
+-- credited, what is left of it, and when that expires. The remaining of an
+-- account's lots add up to what is available of its credit, and spends and
+-- holds take from them in order: what expires first, then granted, then
+-- purchased credit, oldest first. A lot is named by the ledger transfer
+-- that credited it.
+CREATE TABLE IF NOT EXISTS credit_lots (
+	id         TEXT PRIMARY KEY,
+	account    TEXT NOT NULL,
+	-- grant or purchased.
+	kind       TEXT NOT NULL,
+	amount     BIGINT NOT NULL CHECK (amount > 0),
+	remaining  BIGINT NOT NULL CHECK (remaining >= 0),
+	-- What expired of it so far; it names the next expiry's transfer.
+	expired    BIGINT NOT NULL DEFAULT 0,
+	expires_at TIMESTAMPTZ NULL,
+	created_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS credit_lots_account ON credit_lots (account) WHERE remaining > 0;
+CREATE INDEX IF NOT EXISTS credit_lots_due ON credit_lots (expires_at) WHERE remaining > 0 AND expires_at IS NOT NULL;
+
+-- What each pending hold of credit, a held spend or a refund's hold, took
+-- from each lot, to be given back to the lot when the hold is released or
+-- expires.
+CREATE TABLE IF NOT EXISTS credit_holds (
+	transfer TEXT NOT NULL,
+	lot      TEXT NOT NULL REFERENCES credit_lots (id),
+	account  TEXT NOT NULL,
+	amount   BIGINT NOT NULL CHECK (amount > 0),
+	-- The order the lots were taken in; a capture keeps the first.
+	position INTEGER NOT NULL,
+	PRIMARY KEY (transfer, lot)
+);
+CREATE INDEX IF NOT EXISTS credit_holds_account ON credit_holds (account);
+
 -- The changes of plan asked for, one per app and idempotency key.
 CREATE TABLE IF NOT EXISTS subscription_changes (
 	app             TEXT NOT NULL,
@@ -151,14 +207,16 @@ CREATE TABLE IF NOT EXISTS invoices (
 CREATE INDEX IF NOT EXISTS invoices_subscription ON invoices (subscription_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS invoices_open ON invoices (COALESCE(checked_at, created_at)) WHERE status = 'open';
 
--- Stripe's webhook events, so that one delivered twice is handled once.
-CREATE TABLE IF NOT EXISTS stripe_events (
+-- Stripe's webhook events, and the notifications of Alipay and WeChat Pay
+-- under their provider's prefix, so that one delivered twice is handled
+-- once.
+CREATE TABLE IF NOT EXISTS provider_events (
 	id          TEXT PRIMARY KEY,
 	type        TEXT NOT NULL,
 	received_at TIMESTAMPTZ NOT NULL,
 	handled_at  TIMESTAMPTZ NULL
 );
-CREATE INDEX IF NOT EXISTS stripe_events_received ON stripe_events (received_at);
+CREATE INDEX IF NOT EXISTS provider_events_received ON provider_events (received_at);
 
 -- The daily reconciliation of the Stripe balance with the ledger.
 CREATE TABLE IF NOT EXISTS reconciliations (

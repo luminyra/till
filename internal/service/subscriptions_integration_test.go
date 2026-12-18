@@ -521,7 +521,7 @@ func TestSubscriptionReconcile(t *testing.T) {
 
 func TestCreditPushes(t *testing.T) {
 	e := newEnv(t)
-	if _, err := e.svc.Grant(e.ctx, backend, "bob", "USD", 1000, "g", ""); err != nil {
+	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "bob", Currency: "USD", Amount: 1000, Key: "g", Reason: ""}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.Spend(e.ctx, backend, service.SpendRequest{ID: "s1", Customer: "bob", Currency: "USD", Amount: 100}); err != nil {

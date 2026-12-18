@@ -38,6 +38,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -157,7 +158,7 @@ func start(t *testing.T) *app {
 	dbURL := dbtest.URL(t)
 
 	file := filepath.Join(t.TempDir(), "till.toml")
-	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
+	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
 log = { level = "debug" }
 `, tillKey, hooks.URL, hookSecret.Encode())
 	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
@@ -517,6 +518,29 @@ func TestUsersAndCredit(t *testing.T) {
 	if code := a.do(http.MethodPost, "/v1/customers/alice/balances/USD:grant", alice, map[string]any{"amount": 1, "idempotency_key": "g"}, &problem); code != http.StatusForbidden {
 		t.Fatalf("a user grants: %d %v", code, problem)
 	}
+	// Packs, and grants that expire or were purchased elsewhere.
+	var packs map[string]any
+	if code := a.do(http.MethodGet, "/v1/packs", alice, nil, &packs); code != http.StatusOK || len(packs["packs"].([]any)) != 1 {
+		t.Fatalf("packs: %d %v", code, packs)
+	}
+	var bought map[string]any
+	if code := a.do(http.MethodPost, "/v1/payments", alice, map[string]any{"pack": "pts-100", "idempotency_key": "pack-1"}, &bought); code != http.StatusOK ||
+		bought["pack"] != "pts-100" || bought["credit"] != "100" || bought["creditCurrency"] != "PTS" || bought["amount"] != "990" {
+		t.Fatalf("pack: %d %v", code, bought)
+	}
+	expires := timestamppb.New(time.Now().Add(time.Hour))
+	if b, err := a.credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{CustomerId: "alice", Currency: "PTS", Amount: 5, IdempotencyKey: "promo", ExpireTime: expires}); err != nil ||
+		b.Granted != 5 || b.Expiring != 5 || b.NextExpireTime == nil {
+		t.Fatalf("expiring grant %v, %v", b, err)
+	}
+	if b, err := a.credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{CustomerId: "alice", Currency: "PTS", Amount: 7, IdempotencyKey: "open", Purchased: true}); err != nil ||
+		b.Purchased != 7 || b.Balance != 12 {
+		t.Fatalf("purchased grant %v, %v", b, err)
+	}
+	_, err = a.credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{CustomerId: "alice", Currency: "PTS", Amount: 7, IdempotencyKey: "bad",
+		ExpireTime: &timestamppb.Timestamp{Seconds: 1, Nanos: -1}})
+	wantCode(t, err, codes.InvalidArgument, "TILL_INVALID_ARGUMENT")
+
 	// Another app's key sees nothing of this app.
 	other := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer till_sk_otherotherotherotherotherother12")
 	_, err = a.payments.GetPayment(other, &paymentv1.GetPaymentRequest{Id: id})

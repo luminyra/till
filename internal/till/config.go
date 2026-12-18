@@ -42,8 +42,15 @@ type Config struct {
 	// Auth checks the access tokens of the apps' users. Without an issuer,
 	// only backends, with their till keys, may call.
 	Auth Auth `toml:"auth" env:"AUTH"`
-	// Stripe is the one Stripe account that takes the payments.
+	// Stripe is the one Stripe account that takes the payments of the
+	// flows payment_intent and checkout, and bills the subscriptions. It
+	// may be left out when Alipay or WeChat Pay is configured.
 	Stripe Stripe `toml:"stripe" env:"STRIPE"`
+	// Alipay takes the payments of the flows alipay_page and alipay_wap.
+	Alipay Alipay `toml:"alipay" env:"ALIPAY"`
+	// WeChatPay takes the payments of the flows wechat_native, wechat_h5
+	// and wechat_jsapi.
+	WeChatPay WeChatPay `toml:"wechatpay" env:"WECHATPAY"`
 	// Payments tunes the payments and the polling for what webhooks missed.
 	Payments Payments `toml:"payments" env:"PAYMENTS"`
 	// Reconciliation matches each day's balance transactions.
@@ -87,6 +94,25 @@ type App struct {
 	TopUp TopUp `toml:"top_up"`
 	// Plans are the plans the app's customers subscribe to.
 	Plans []Plan `toml:"plans"`
+	// Packs are the credit packs the app sells.
+	Packs []Pack `toml:"packs"`
+}
+
+// Pack is a fixed amount of credit the app sells for a fixed price, bought
+// with a top-up of any flow.
+type Pack struct {
+	// ID is the app's name for it, 1 to 64 letters, digits and ._-.
+	ID   string `toml:"id"`
+	Name string `toml:"name"`
+	// Amount is the price, in Currency's smallest unit.
+	Amount   int64  `toml:"amount"`
+	Currency string `toml:"currency"`
+	// Credit is what the pack credits, in CreditCurrency: Currency by
+	// default, or a currency of the app's own, three letters, such as PTS.
+	Credit         int64  `toml:"credit"`
+	CreditCurrency string `toml:"credit_currency"`
+	// UserSelectable lets users buy it themselves.
+	UserSelectable bool `toml:"user_selectable"`
 }
 
 // Plan is a plan an app offers. Its amount, currency and interval are its
@@ -139,7 +165,7 @@ type Auth struct {
 type Stripe struct {
 	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
 	// restricted key, rk_.
-	SecretKey string `toml:"secret_key" env:"SECRET_KEY" secret:"true" required:"true"`
+	SecretKey string `toml:"secret_key" env:"SECRET_KEY" secret:"true"`
 	// WebhookSecrets are the signing secrets of the webhook endpoint,
 	// whsec_; list both while one is rolled.
 	WebhookSecrets []string `toml:"webhook_secrets" env:"WEBHOOK_SECRETS" secret:"true"`
@@ -167,6 +193,9 @@ type Payments struct {
 	// HoldTimeout is how long a credit hold lasts when its spend names
 	// none.
 	HoldTimeout time.Duration `toml:"hold_timeout" env:"HOLD_TIMEOUT" default:"1h"`
+	// TradeTimeout is how long a trade of Alipay or WeChat Pay may be paid,
+	// its time_expire, from when the payment is created.
+	TradeTimeout time.Duration `toml:"trade_timeout" env:"TRADE_TIMEOUT" default:"2h"`
 	// EventRetention keeps the IDs of Stripe's events, to tell a
 	// redelivery, for so long.
 	EventRetention time.Duration `toml:"event_retention" env:"EVENT_RETENTION" default:"720h"`
@@ -355,6 +384,32 @@ func (c *Config) Validate() error {
 		if a.TopUp.Min < 0 || a.TopUp.Max < 0 || a.TopUp.Max > 0 && a.TopUp.Max < a.TopUp.Min {
 			p.add(field+".top_up", "min and max must not be negative, and max at least min")
 		}
+		packs := map[string]bool{}
+		for j, pack := range a.Packs {
+			pf := at(field+".packs", j)
+			switch {
+			case !domain.ValidPackID(pack.ID):
+				p.add(pf+".id", "must be 1 to 64 letters, digits and ._-")
+			case packs[pack.ID]:
+				p.add(pf+".id", "is listed twice")
+			}
+			packs[pack.ID] = true
+			if len(pack.Name) > 200 {
+				p.add(pf+".name", "must be at most 200 bytes")
+			}
+			if pack.Amount <= 0 || pack.Amount > 99_999_999 {
+				p.add(pf+".amount", "must be from 1 to 99999999")
+			}
+			if !domain.ValidCurrency(strings.ToUpper(pack.Currency)) {
+				p.add(pf+".currency", "must be an ISO 4217 code")
+			}
+			if pack.Credit <= 0 || pack.Credit > domain.MaxPackCredit {
+				p.add(pf+".credit", "must be from 1 to 1000000000")
+			}
+			if pack.CreditCurrency != "" && !domain.ValidCurrency(strings.ToUpper(pack.CreditCurrency)) {
+				p.add(pf+".credit_currency", "must be three letters")
+			}
+		}
 		plans := map[string]bool{}
 		for j, plan := range a.Plans {
 			pf := at(field+".plans", j)
@@ -377,29 +432,42 @@ func (c *Config) Validate() error {
 		}
 	}
 	c.validateAuth(&p)
-	if !strings.HasPrefix(c.Stripe.SecretKey, "sk_") && !strings.HasPrefix(c.Stripe.SecretKey, "rk_") {
-		p.add("stripe.secret_key", "must be a Stripe secret key, sk_ or rk_")
+	if c.Stripe.Enabled() {
+		c.validateStripe(&p)
 	}
-	if len(c.Stripe.WebhookSecrets) == 0 {
-		p.add("stripe.webhook_secrets", "must list the signing secret of the webhook endpoint")
+	if c.Alipay.Enabled() {
+		c.Alipay.validate(&p)
 	}
-	for i, s := range c.Stripe.WebhookSecrets {
-		if !strings.HasPrefix(s, "whsec_") {
-			p.add(at("stripe.webhook_secrets", i), "must be a signing secret, whsec_")
+	if c.WeChatPay.Enabled() {
+		c.WeChatPay.validate(&p)
+	}
+	if !c.Stripe.Enabled() && !c.Alipay.Enabled() && !c.WeChatPay.Enabled() {
+		p.add("stripe", "configure at least one provider: stripe, alipay or wechatpay")
+	}
+	if !c.Stripe.Enabled() && hasPlans(*c) {
+		p.add("apps.plans", "plans need stripe: subscriptions are billed by Stripe alone")
+	}
+	paths := map[string]string{}
+	for name, path := range map[string]string{"stripe.webhook_path": c.Stripe.WebhookPath, "alipay.notify_path": c.Alipay.NotifyPath,
+		"wechatpay.notify_path": c.WeChatPay.NotifyPath} {
+		if other, ok := paths[path]; ok && path != "" && c.enabled(name) && c.enabled(other) {
+			p.add(name, "must differ from %s", other)
 		}
+		paths[path] = name
 	}
-	if !strings.HasPrefix(c.Stripe.WebhookPath, "/") {
-		p.add("stripe.webhook_path", "must be a path")
-	}
-	if u, err := url.Parse(c.Stripe.BaseURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
-		p.add("stripe.base_url", "must be an http or https URL")
-	}
-	p.positive("stripe.webhook_tolerance", c.Stripe.WebhookTolerance)
-	p.positive("stripe.timeout", c.Stripe.Timeout)
+	cny := len(c.Payments.Currencies) == 0
 	for i, cur := range c.Payments.Currencies {
 		if !domain.ValidCurrency(strings.ToUpper(cur)) {
 			p.add(at("payments.currencies", i), "must be an ISO 4217 code")
 		}
+		cny = cny || strings.EqualFold(cur, domain.CNY)
+	}
+	if !cny && (c.Alipay.Enabled() || c.WeChatPay.Enabled()) {
+		p.add("payments.currencies", "must list CNY, which Alipay and WeChat Pay take")
+	}
+	p.positive("payments.trade_timeout", c.Payments.TradeTimeout)
+	if c.Payments.TradeTimeout >= c.Payments.AbandonAfter {
+		p.add("payments.trade_timeout", "must be below abandon_after")
 	}
 	p.positive("payments.poll_interval", c.Payments.PollInterval)
 	p.positive("payments.poll_after", c.Payments.PollAfter)
@@ -462,6 +530,45 @@ func (c *Config) Validate() error {
 		return nil
 	}
 	return &veto.Error{Violations: p.list}
+}
+
+// enabled reports whether the provider of a setting, such as
+// alipay.notify_path, is configured.
+func (c *Config) enabled(setting string) bool {
+	switch strings.Split(setting, ".")[0] {
+	case "stripe":
+		return c.Stripe.Enabled()
+	case "alipay":
+		return c.Alipay.Enabled()
+	case "wechatpay":
+		return c.WeChatPay.Enabled()
+	}
+	return false
+}
+
+// Enabled reports whether a Stripe account is configured.
+func (s Stripe) Enabled() bool { return s.SecretKey != "" || len(s.WebhookSecrets) > 0 }
+
+func (c *Config) validateStripe(p *problems) {
+	if !strings.HasPrefix(c.Stripe.SecretKey, "sk_") && !strings.HasPrefix(c.Stripe.SecretKey, "rk_") {
+		p.add("stripe.secret_key", "must be a Stripe secret key, sk_ or rk_")
+	}
+	if len(c.Stripe.WebhookSecrets) == 0 {
+		p.add("stripe.webhook_secrets", "must list the signing secret of the webhook endpoint")
+	}
+	for i, s := range c.Stripe.WebhookSecrets {
+		if !strings.HasPrefix(s, "whsec_") {
+			p.add(at("stripe.webhook_secrets", i), "must be a signing secret, whsec_")
+		}
+	}
+	if !strings.HasPrefix(c.Stripe.WebhookPath, "/") {
+		p.add("stripe.webhook_path", "must be a path")
+	}
+	if u, err := url.Parse(c.Stripe.BaseURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		p.add("stripe.base_url", "must be an http or https URL")
+	}
+	p.positive("stripe.webhook_tolerance", c.Stripe.WebhookTolerance)
+	p.positive("stripe.timeout", c.Stripe.Timeout)
 }
 
 func (c *Config) validateAuth(p *problems) {

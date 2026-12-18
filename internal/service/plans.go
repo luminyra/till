@@ -29,6 +29,9 @@ func CheckPrice(p stripe.Price) error {
 // give, or that cannot be a plan's, leaves its plan as it was: unpriced
 // until a refresh reads it.
 func (s *Service) RefreshPrices(ctx context.Context) error {
+	if s.stripe == nil {
+		return nil
+	}
 	seen := map[string]bool{}
 	var errs []error
 	for _, app := range s.cfg.Apps {
@@ -103,6 +106,9 @@ func (s *Service) planOfPrice(app, price string) string {
 // for a backend, those users may choose for a user. When prices are
 // missing it asks Stripe again first.
 func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
+	if err := s.billing(); err != nil {
+		return nil, err
+	}
 	plans := s.cfg.Apps[c.App].Plans
 	for _, p := range plans {
 		if _, ok := s.prices.Load(p.StripePrice); !ok {

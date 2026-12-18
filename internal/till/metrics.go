@@ -8,10 +8,11 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-// metrics counts payments, refunds, Stripe's events and reconciliations.
+// metrics counts payments, refunds, the providers' events and
+// reconciliations.
 type metrics struct {
 	created, succeeded, refunded, events, reconciled metric.Int64Counter
-	paid, returned                                   metric.Int64Counter
+	paid, returned, notifications                    metric.Int64Counter
 }
 
 func newMetrics(p metric.MeterProvider) (*metrics, error) {
@@ -31,6 +32,7 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 		{&out.refunded, "till.refunds.succeeded", "{refund}", "Refunds that succeeded, by app and currency."},
 		{&out.returned, "till.refunds.amount", "{minor_unit}", "Amounts refunded, in minor units, by app and currency."},
 		{&out.events, "till.stripe.events", "{event}", "Stripe events received, by type and outcome."},
+		{&out.notifications, "till.provider.notifications", "{notification}", "Notifications of Alipay and WeChat Pay received, by provider and outcome."},
 		{&out.reconciled, "till.reconciliations", "{day}", "Days reconciled, by status."},
 	}
 	for _, c := range counters {
@@ -63,4 +65,8 @@ func (m *metrics) StripeEvent(ctx context.Context, eventType, outcome string) {
 
 func (m *metrics) Reconciled(ctx context.Context, status string, problems int) {
 	m.reconciled.Add(ctx, 1, metric.WithAttributes(attribute.String("status", status), attribute.Bool("problems", problems > 0)))
+}
+
+func (m *metrics) Notification(ctx context.Context, provider, outcome string) {
+	m.notifications.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", provider), attribute.String("outcome", outcome)))
 }

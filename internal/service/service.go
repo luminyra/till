@@ -1,8 +1,9 @@
 // Package service is what till does: it takes payments and refunds through
-// Stripe, bills subscriptions through Stripe Billing, follows them to the
-// end by webhook and by polling, posts every movement of money to the
-// ledger, keeps customers' prepaid credit, reconciles the Stripe balance
-// with the ledger each day, and tells customers' devices of changes.
+// Stripe, Alipay and WeChat Pay, bills subscriptions through Stripe
+// Billing, follows them to the end by webhook, notification and polling,
+// posts every movement of money to the ledger, keeps customers' prepaid
+// credit, reconciles the providers with the ledger each day, and tells
+// customers' devices of changes.
 package service
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/notify"
+	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
 )
@@ -35,6 +37,8 @@ type App struct {
 	// Plans are the plans the app offers, unpriced: the service reads their
 	// prices from Stripe.
 	Plans []domain.Plan
+	// Packs are the credit packs the app sells.
+	Packs []domain.Pack
 }
 
 // Config configures the service.
@@ -52,6 +56,9 @@ type Config struct {
 	// HoldTimeout is how long a held spend lasts when its request says
 	// nothing.
 	HoldTimeout time.Duration
+	// TradeTimeout is how long a trade of Alipay or WeChat Pay may be paid,
+	// its time_expire; till closes it after.
+	TradeTimeout time.Duration
 }
 
 // Metrics observes the service. Every method is called with the outcome,
@@ -61,21 +68,25 @@ type Metrics interface {
 	PaymentSucceeded(ctx context.Context, app, currency string, amount int64)
 	RefundSucceeded(ctx context.Context, app, currency string, amount int64)
 	StripeEvent(ctx context.Context, typ, outcome string)
+	// Notification observes a notification of Alipay or WeChat Pay.
+	Notification(ctx context.Context, provider, outcome string)
 	Reconciled(ctx context.Context, status string, problems int)
 }
 
 // Service is till's use cases. It is safe for concurrent use.
 type Service struct {
-	db      *cask.DB
-	store   *store.Store
-	ledger  *book.Ledger
-	stripe  *stripe.Client
-	notify  *notify.Stager
-	cfg     Config
-	now     func() time.Time
-	log     *slog.Logger
-	metrics Metrics
-	push    Pusher
+	db     *cask.DB
+	store  *store.Store
+	ledger *book.Ledger
+	// stripe is nil without a Stripe account.
+	stripe   *stripe.Client
+	channels map[domain.Provider]provider.Channel
+	notify   *notify.Stager
+	cfg      Config
+	now      func() time.Time
+	log      *slog.Logger
+	metrics  Metrics
+	push     Pusher
 
 	opened sync.Map // currencies whose merchant accounts are open
 	prices sync.Map // Stripe prices of the plans, by ID
@@ -83,13 +94,18 @@ type Service struct {
 
 // Deps are what the service uses.
 type Deps struct {
-	Store   *store.Store
-	Ledger  *book.Ledger
-	Stripe  *stripe.Client
-	Notify  *notify.Stager
-	Now     func() time.Time
-	Logger  *slog.Logger
-	Metrics Metrics
+	Store  *store.Store
+	Ledger *book.Ledger
+	// Stripe, when set, takes the payments of the Stripe flows and bills
+	// the subscriptions.
+	Stripe *stripe.Client
+	// Channels take the payments of the other providers' flows, one per
+	// provider.
+	Channels []provider.Channel
+	Notify   *notify.Stager
+	Now      func() time.Time
+	Logger   *slog.Logger
+	Metrics  Metrics
 	// Push, when set, tells customers' devices of changes.
 	Push Pusher
 }
@@ -99,6 +115,7 @@ func New(d Deps, cfg Config) *Service {
 	cfg.PollAfter = cmp.Or(cfg.PollAfter, 10*time.Minute)
 	cfg.AbandonAfter = cmp.Or(cfg.AbandonAfter, 72*time.Hour)
 	cfg.HoldTimeout = cmp.Or(cfg.HoldTimeout, time.Hour)
+	cfg.TradeTimeout = cmp.Or(cfg.TradeTimeout, 2*time.Hour)
 	now := d.Now
 	if now == nil {
 		now = time.Now
@@ -111,7 +128,11 @@ func New(d Deps, cfg Config) *Service {
 	if metrics == nil {
 		metrics = noMetrics{}
 	}
-	return &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, notify: d.Notify, cfg: cfg,
+	channels := map[domain.Provider]provider.Channel{}
+	for _, ch := range d.Channels {
+		channels[ch.Provider()] = ch
+	}
+	return &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, notify: d.Notify, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push}
 }
 
@@ -121,6 +142,7 @@ func (noMetrics) PaymentCreated(context.Context, string, domain.Purpose)  {}
 func (noMetrics) PaymentSucceeded(context.Context, string, string, int64) {}
 func (noMetrics) RefundSucceeded(context.Context, string, string, int64)  {}
 func (noMetrics) StripeEvent(context.Context, string, string)             {}
+func (noMetrics) Notification(context.Context, string, string)            {}
 func (noMetrics) Reconciled(context.Context, string, int)                 {}
 
 // Caller is who calls: an app's backend, or one of its signed-in users.
@@ -130,6 +152,11 @@ type Caller struct {
 	User string
 	// Backend is true for a call with one of the app's till keys.
 	Backend bool
+	// ClientIP is a user's address as the gateway in front reported it in
+	// the identity that it signed; empty for a backend and for a user who
+	// calls with an access token. It replaces the client_ip that a user's
+	// request names, which the user could choose.
+	ClientIP string
 }
 
 // customer returns the customer a call acts for: any the backend names,
@@ -184,11 +211,24 @@ func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentR
 		return domain.Payment{}, err
 	}
 	r.Customer = customer
+	if !c.Backend && r.Flow == domain.WeChatH5 && c.ClientIP != "" {
+		// Only H5 needs the address, and a user's own word for it is not
+		// taken when the gateway signed one.
+		r.ClientIP = c.ClientIP
+	}
+	if r.Pack != "" {
+		if err := s.applyPack(ctx, c, &r); err != nil {
+			return domain.Payment{}, err
+		}
+	}
 	if err := r.Validate(); err != nil {
 		return domain.Payment{}, err
 	}
 	if len(s.cfg.Currencies) > 0 && !slices.Contains(s.cfg.Currencies, r.Currency) {
 		return domain.Payment{}, domain.Fail(domain.ErrInvalid, "till does not take payments in "+r.Currency+".", "currency %s", r.Currency)
+	}
+	if err := s.available(r.Flow); err != nil {
+		return domain.Payment{}, err
 	}
 	if !c.Backend {
 		if err := s.checkTopUp(c.App, r); err != nil {
@@ -199,6 +239,11 @@ func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentR
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		p = domain.NewPayment(c.App, r, s.now())
+		if trades(p) {
+			// Whole seconds, as the providers take them, so that the trade
+			// asked for again is the same.
+			p.ExpiresAt = p.CreatedAt.Add(s.cfg.TradeTimeout).Truncate(time.Second)
+		}
 		if err = s.store.InsertPayment(ctx, p); errors.Is(err, cask.ErrConflict) {
 			// Another request with the key won the race.
 			p, err = s.store.PaymentByKey(ctx, c.App, r.IdempotencyKey, false)
@@ -217,6 +262,9 @@ func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentR
 	if p.Status == domain.Pending {
 		return s.submit(ctx, p)
 	}
+	if trades(p) {
+		return s.refreshTradeCheckout(ctx, p)
+	}
 	return p, nil
 }
 
@@ -225,6 +273,8 @@ func (s *Service) checkTopUp(app string, r domain.PaymentRequest) error {
 	switch {
 	case r.Purpose != domain.TopUp:
 		return domain.Fail(domain.ErrForbidden, "A user may only top up their credit; orders are created by the app's backend.", "user payment for %s", r.Purpose)
+	case r.Pack != "":
+		// applyPack let the user buy it.
 	case !slices.Contains(policy.TopUpCurrencies, r.Currency):
 		return domain.Fail(domain.ErrForbidden, "Top-ups in "+r.Currency+" are not open to users of this app.", "top-up in %s", r.Currency)
 	case policy.TopUpMin > 0 && r.Amount < policy.TopUpMin, policy.TopUpMax > 0 && r.Amount > policy.TopUpMax:
@@ -251,6 +301,12 @@ func metadata(p domain.Payment) map[string]string {
 // submit creates the payment's PaymentIntent or Checkout Session at Stripe
 // and records what the customer pays with.
 func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment, error) {
+	if trades(p) {
+		return s.submitTrade(ctx, p)
+	}
+	if err := s.stripeOff(p); err != nil {
+		return p, err
+	}
 	currency := strings.ToLower(p.Currency)
 	switch p.Flow {
 	case domain.CheckoutFlow:
@@ -351,6 +407,14 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		return p, nil
 	case p.Status == domain.Succeeded:
 		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID)
+	case trades(p) && p.Status != domain.Pending:
+		ch, err := s.channel(p)
+		if err != nil {
+			return p, err
+		}
+		return s.cancelOutcome(s.closeTrade(ctx, ch, p))
+	case (p.StripePaymentIntent != "" || p.StripeCheckoutSession != "") && s.stripe == nil:
+		return p, s.stripeOff(p)
 	case p.StripePaymentIntent != "" && p.Flow == domain.IntentFlow:
 		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, stripeKey(p.ID, "cancel"))
 		if err != nil {
@@ -370,8 +434,8 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		}
 		return s.cancelOutcome(s.applySession(ctx, session))
 	}
-	// Not at Stripe yet: cancel it here. A submit that races this one
-	// finds it canceled and cancels what it made.
+	// Not at the provider yet: cancel it here. A submit that races this
+	// one finds it canceled and cancels what it made.
 	err := s.db.Tx(ctx, func(ctx context.Context) error {
 		locked, err := s.store.Payment(ctx, p.ID, true)
 		if err != nil {
@@ -392,7 +456,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		return p, err
 	}
 	if !p.Status.Final() {
-		// Submitted meanwhile: cancel it at Stripe.
+		// Submitted meanwhile: cancel it at the provider.
 		return s.cancel(ctx, p)
 	}
 	return s.cancelOutcome(p, nil)

@@ -41,6 +41,7 @@ import (
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/notify"
+	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/push"
 	"github.com/luminyra/till/internal/rpc"
 	"github.com/luminyra/till/internal/service"
@@ -151,11 +152,18 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		stager.Outbox, stager.Wake = box.TxPublisher(db.TxOf), box.Wake
 	}
 	retries := otelresil.New(ins)
-	client, err := stripe.New(stripe.Config{
-		SecretKey: cfg.Stripe.SecretKey, BaseURL: cfg.Stripe.BaseURL, APIVersion: cfg.Stripe.APIVersion,
-		HTTP:  &http.Client{Timeout: cfg.Stripe.Timeout, Transport: ins.HTTPTransport(http.DefaultTransport)},
-		Retry: retries.Retry("stripe", resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second}),
-	})
+	var client *stripe.Client
+	if cfg.Stripe.Enabled() {
+		client, err = stripe.New(stripe.Config{
+			SecretKey: cfg.Stripe.SecretKey, BaseURL: cfg.Stripe.BaseURL, APIVersion: cfg.Stripe.APIVersion,
+			HTTP:  &http.Client{Timeout: cfg.Stripe.Timeout, Transport: ins.HTTPTransport(http.DefaultTransport)},
+			Retry: retries.Retry("stripe", resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second}),
+		})
+		if err != nil {
+			return srv.UsageError(err)
+		}
+	}
+	chans, err := channels(cfg, ins.HTTPTransport(http.DefaultTransport), now)
 	if err != nil {
 		return srv.UsageError(err)
 	}
@@ -176,7 +184,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		closers = append(closers, closeNATS)
 	}
 	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Stripe: client, Notify: stager, Now: now, Logger: logger, Metrics: metrics,
+		Store: store.New(db), Ledger: ledger, Stripe: client, Channels: chans, Notify: stager, Now: now, Logger: logger, Metrics: metrics,
 	}
 	if pusher != nil {
 		deps.Push = pusher
@@ -231,12 +239,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
-		Handlers: map[string]http.Handler{
-			"POST " + cfg.Stripe.WebhookPath: &stripeWebhook{
-				verifier: stripe.Verifier{Secrets: cfg.Stripe.WebhookSecrets, Tolerance: cfg.Stripe.WebhookTolerance, Now: now},
-				service:  svc, logger: logger,
-			},
-		},
+		Handlers:        webhookHandlers(cfg, chans, svc, now, logger),
 	})
 	if err := paymentv1.RegisterPaymentServiceTrans(server.Gateway(), &rpc.Payments{Service: svc, Auth: auth}); err != nil {
 		return err
@@ -288,7 +291,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if pusher != nil {
 		lifecycle.Add(srv.Serve("push", pusher))
 	}
-	if hasPlans(cfg) {
+	if hasPlans(cfg) && client != nil {
 		lifecycle.Add(srv.Worker("prices", func(ctx context.Context) error { return refreshPrices(ctx, svc, logger) }))
 	}
 	lifecycle.Add(
@@ -303,6 +306,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 				}
 			}
 			logger.Info("serving", slog.Any("apps", cfg.AppIDs()), slog.Bool("users", auth.Verifier != nil),
+				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()),
 				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled))
 			if o.Started != nil {
 				o.Started(bound)
@@ -316,6 +320,26 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	return lifecycle.Run(ctx)
 }
 
+// webhookHandlers are the endpoints the providers post to: Stripe's
+// webhook, and Alipay's and WeChat Pay's notifications.
+func webhookHandlers(cfg Config, chans []provider.Channel, svc *service.Service, now func() time.Time, logger *slog.Logger) map[string]http.Handler {
+	out := map[string]http.Handler{}
+	if cfg.Stripe.Enabled() {
+		out["POST "+cfg.Stripe.WebhookPath] = &stripeWebhook{
+			verifier: stripe.Verifier{Secrets: cfg.Stripe.WebhookSecrets, Tolerance: cfg.Stripe.WebhookTolerance, Now: now},
+			service:  svc, logger: logger,
+		}
+	}
+	for _, ch := range chans {
+		path := cfg.Alipay.NotifyPath
+		if ch.Provider() == domain.WeChatPay {
+			path = cfg.WeChatPay.NotifyPath
+		}
+		out["POST "+path] = &notifications{channel: ch, service: svc, logger: logger}
+	}
+	return out
+}
+
 func serviceConfig(cfg Config) service.Config {
 	apps := map[string]service.App{}
 	for _, a := range cfg.Apps {
@@ -327,7 +351,12 @@ func serviceConfig(cfg Config) service.Config {
 		for i, p := range a.Plans {
 			plans[i] = domain.Plan{ID: p.ID, Name: p.Name, StripePrice: p.StripePrice, TrialDays: p.TrialDays, UserSelectable: p.UserSelectable}
 		}
-		apps[a.ID] = service.App{TopUpCurrencies: currencies, TopUpMin: a.TopUp.Min, TopUpMax: a.TopUp.Max, Plans: plans}
+		packs := make([]domain.Pack, len(a.Packs))
+		for i, p := range a.Packs {
+			packs[i] = domain.Pack{ID: p.ID, Name: p.Name, Amount: p.Amount, Currency: strings.ToUpper(p.Currency), Credit: p.Credit,
+				CreditCurrency: strings.ToUpper(cmp.Or(p.CreditCurrency, p.Currency)), UserSelectable: p.UserSelectable}
+		}
+		apps[a.ID] = service.App{TopUpCurrencies: currencies, TopUpMin: a.TopUp.Min, TopUpMax: a.TopUp.Max, Plans: plans, Packs: packs}
 	}
 	currencies := make([]string, len(cfg.Payments.Currencies))
 	for i, c := range cfg.Payments.Currencies {
@@ -335,7 +364,7 @@ func serviceConfig(cfg Config) service.Config {
 	}
 	return service.Config{
 		Apps: apps, Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
-		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout,
+		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
 }
 
@@ -396,7 +425,7 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 			Run: func(ctx context.Context) error {
 				n, err := svc.Check(ctx, 100)
 				if n > 0 {
-					logger.Info("asked Stripe about unsettled payments and refunds", slog.Int("count", n))
+					logger.Info("asked the providers about unsettled payments and refunds", slog.Int("count", n))
 				}
 				return err
 			},
@@ -405,7 +434,8 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 			Name: "till.holds", Schedule: tick.Every(time.Minute), Timeout: 5 * time.Minute,
 			Run: func(ctx context.Context) error {
 				_, err := svc.ExpireHolds(ctx)
-				return err
+				_, cerr := svc.ExpireCredit(ctx)
+				return errors.Join(err, cerr)
 			},
 		},
 		{

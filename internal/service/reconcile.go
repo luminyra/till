@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
 )
@@ -26,20 +28,51 @@ const (
 // movements such as dispute withdrawals, under the transactions' IDs, so
 // that reconciling a day again posts nothing twice. What it cannot match
 // it records as problems, with the day's outcome.
+//
+// The trades of Alipay and WeChat Pay made that day are read back from
+// their providers one by one: a payment whose notification was lost is
+// settled, and one that the provider says otherwise of is reported.
 func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconciliation, error) {
 	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
+	r := store.Reconciliation{Day: from, Problems: []store.Problem{}}
+	if s.stripe != nil {
+		if err := s.reconcileStripe(ctx, from, to, &r); err != nil {
+			return r, err
+		}
+	}
+	for _, p := range domain.Providers {
+		if s.channels[p] == nil {
+			continue
+		}
+		if err := s.reconcileTrades(ctx, p, from, to, &r); err != nil {
+			return r, fmt.Errorf("%s trades of %s: %w", p, from.Format(time.DateOnly), err)
+		}
+	}
+	r.Status, r.RanAt = ReconciledOK, s.now()
+	if len(r.Problems) > 0 {
+		r.Status = ReconciledProblems
+		s.log.WarnContext(ctx, "reconciliation found problems", slog.String("day", from.Format(time.DateOnly)), slog.Int("problems", len(r.Problems)))
+	}
+	s.metrics.Reconciled(ctx, r.Status, len(r.Problems))
+	return r, s.store.SaveReconciliation(ctx, r)
+}
+
+// reconcileStripe matches the day's balance transactions of Stripe.
+func (s *Service) reconcileStripe(ctx context.Context, from, to time.Time, rp *store.Reconciliation) error {
 	txns, err := s.stripe.BalanceTransactions(ctx, from, to)
 	if err != nil {
-		return store.Reconciliation{}, fmt.Errorf("balance transactions of %s: %w", from.Format(time.DateOnly), err)
+		return fmt.Errorf("balance transactions of %s: %w", from.Format(time.DateOnly), err)
 	}
-	r := store.Reconciliation{Day: from, Transactions: len(txns), Problems: []store.Problem{}}
+	r := *rp
+	defer func() { *rp = r }()
+	r.Transactions += len(txns)
 	seen := map[string]bool{}
 	for _, bt := range txns {
 		seen[bt.Source] = true
 		matched, posted, problem, err := s.reconcileOne(ctx, bt)
 		if err != nil {
-			return r, fmt.Errorf("balance transaction %s: %w", bt.ID, err)
+			return fmt.Errorf("balance transaction %s: %w", bt.ID, err)
 		}
 		if matched {
 			r.Matched++
@@ -55,7 +88,7 @@ func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconcili
 	// succeeded just after midnight may have been charged the day before.
 	paid, err := s.store.PaymentsSucceeded(ctx, from.Add(10*time.Minute), to)
 	if err != nil {
-		return r, err
+		return err
 	}
 	for _, p := range paid {
 		if p.StripeCharge != "" && !seen[p.StripeCharge] {
@@ -63,13 +96,59 @@ func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconcili
 				Detail: "the payment succeeded but Stripe's balance has no transaction of its charge that day"})
 		}
 	}
-	r.Status, r.RanAt = ReconciledOK, s.now()
-	if len(r.Problems) > 0 {
-		r.Status = ReconciledProblems
-		s.log.WarnContext(ctx, "reconciliation found problems", slog.String("day", from.Format(time.DateOnly)), slog.Int("problems", len(r.Problems)))
+	return nil
+}
+
+// reconcileTrades reads back the trades of a provider's payments made in
+// [from, to): one that was paid is settled, one that is final here is
+// matched against what the provider says.
+func (s *Service) reconcileTrades(ctx context.Context, from domain.Provider, start, end time.Time, r *store.Reconciliation) error {
+	payments, err := s.store.PaymentsCreated(ctx, from, start, end)
+	if err != nil {
+		return err
 	}
-	s.metrics.Reconciled(ctx, r.Status, len(r.Problems))
-	return r, s.store.SaveReconciliation(ctx, r)
+	ch := s.channels[from]
+	for _, p := range payments {
+		if p.Status == domain.Pending {
+			// Never reached the provider; the poller submits or abandons it.
+			continue
+		}
+		r.Transactions++
+		t, err := ch.Query(ctx, p.ID)
+		if err != nil {
+			return fmt.Errorf("payment %s: %w", p.ID, err)
+		}
+		report := func(kind, format string, args ...any) {
+			r.Problems = append(r.Problems, store.Problem{Kind: kind, Object: cmp.Or(t.ID, p.ID), Payment: p.ID, Detail: fmt.Sprintf(format, args...)})
+		}
+		paid := t.Status == provider.TradePaid
+		switch {
+		case paid && (t.Amount != p.Amount || t.Currency != p.Currency):
+			report("amount_mismatch", "%s took %d %s, the payment is of %d %s", from, t.Amount, t.Currency, p.Amount, p.Currency)
+			continue
+		case paid && p.Status != domain.Succeeded:
+			// Paid, with no notification yet: settle the payment now.
+			settled, err := s.applyTrade(ctx, p.ID, t, false)
+			if err != nil {
+				return fmt.Errorf("payment %s: %w", p.ID, err)
+			}
+			if settled.Status != domain.Succeeded {
+				report("status_mismatch", "%s says the trade is paid, but the payment is %s", from, settled.Status)
+				continue
+			}
+			r.Posted++
+		case !paid && p.Status == domain.Succeeded && t.Status == provider.TradeClosed && p.AmountRefunded == p.Amount:
+			// Alipay closes a trade refunded in full.
+		case !paid && p.Status == domain.Succeeded:
+			report("status_mismatch", "the payment succeeded, but %s says the trade is %s", from, t.Status)
+			continue
+		case !paid && !p.Status.Final():
+			// Still open: the poller follows it.
+			continue
+		}
+		r.Matched++
+	}
+	return nil
 }
 
 func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction) (matched, posted bool, problem *store.Problem, err error) {

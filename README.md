@@ -6,17 +6,18 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/luminyra/till/sdk.svg)](https://pkg.go.dev/github.com/luminyra/till/sdk)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/doc/devel/release)
 
-till takes your apps' payments through Stripe and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout; Stripe tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
+till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout, on Alipay's cashier, or with WeChat; the provider tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
 
 - **One Stripe account, several apps.** Each app has its own till keys, webhook and payments. Users of [ward](https://github.com/luminyra/ward) top up and read their own payments with their access tokens, or behind a gateway such as [quay](https://github.com/luminyra/quay).
 - **PaymentIntents and Checkout.** An order or a top-up is paid with a PaymentIntent, whose client secret goes to Stripe.js, or a Checkout Session, whose URL the customer opens. till never sees or stores card data.
+- **Alipay and WeChat Pay.** In CNY, Alipay's cashier for computers and phones, and WeChat Pay's Native QR code, H5 and JSAPI, through their APIs with till's own RSA2 and WECHATPAY2-SHA256-RSA2048 signatures. A till takes Stripe, the Chinese providers, or both, as it is configured.
 - **Charged once.** Every request carries your idempotency key. till keeps it and forwards a key of its own to Stripe, so a retry, from any replica and after any failure, returns the first payment and makes no second charge.
-- **Stripe is the truth.** Signed webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets. till reads the object from Stripe's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks Stripe about what no webhook settled.
+- **The provider is the truth.** Stripe's webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets; Alipay's notifications by RSA2, WeChat Pay's by its platform certificate or public key, their resources decrypted with the APIv3 key. till reads the payment from the provider's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks the providers about what no webhook settled.
 - **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
 - **Books that balance.** Every payment, fee, refund, payout, dispute and change of credit is a transfer in [book](https://github.com/luminyra/book), in int64 minor units, posted once under an ID derived from Stripe's objects.
 - **Subscriptions.** Plans in the configuration, priced by Stripe Prices. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
-- **Prepaid credit.** Top-ups credit the customer. Backends grant credit, spend it, or hold it for a job and capture what it used; holds expire by themselves. A refund of a top-up takes its credit back first and is refused once it is spent.
-- **Daily reconciliation.** Each day's balance transactions are matched against payments and refunds. Fees that came late, payouts and other movements are posted; what does not match is reported.
+- **Prepaid credit.** Top-ups and credit packs credit the customer. Backends grant credit, which may expire, spend it, or hold it for a job and capture what it used; holds expire by themselves. Spends use what expires first, then granted, then purchased credit. A refund of a top-up takes its credit back first and is refused once it is spent.
+- **Daily reconciliation.** Each day's Stripe balance transactions are matched against payments and refunds, and each day's Alipay and WeChat Pay trades are read back. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
 - **Pushed to devices.** With `push.enabled`, changes of a customer's balance, payments and subscriptions reach their connected devices through [pier](https://github.com/luminyra/pier), at once.
 - **Replicas.** till keeps its state in PostgreSQL; run as many replicas as you like. Jobs run once per occurrence across them.
@@ -48,7 +49,7 @@ till check -config deploy/till.toml        # validate the configuration
 till -config deploy/till.toml              # serve
 ```
 
-In Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`.
+With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`. With Alipay or WeChat Pay, set `alipay.notify_url` and `wechatpay.notify_url` to the public URLs of `https://<till>/alipay/notify` and `https://<till>/wechatpay/notify`; till sends them with every trade, so nothing is set in their consoles but the keys.
 
 From your backend, with the [SDK](sdk):
 
@@ -72,40 +73,72 @@ curl -H "Authorization: Bearer $TILL_KEY" https://till.example.com/v1/payments \
 
 ```
 backend ──CreatePayment──▶ till ──PaymentIntent / Checkout Session──▶ Stripe
-customer ──pays with Stripe.js or Checkout──────────────────────────▶ Stripe
-Stripe ──signed webhook──▶ till ──reads the intent──▶ Stripe
+                                ──signed cashier URL / order────────▶ Alipay, WeChat Pay
+customer ──pays with Stripe.js, Checkout, Alipay or WeChat──────────▶ the provider
+provider ──signed webhook or notification──▶ till ──reads the payment──▶ provider
 till: payment succeeded → ledger transfer → event (outbox → NATS, hail → webhook)
 ```
 
-A payment is `pending` until Stripe has it, then `requires_payment`, `requires_action`, `processing`, and finally `succeeded` or `canceled`. A failed attempt leaves it `requires_payment` with `failure_code`, and the customer may try again.
+A payment is `pending` until its provider has it, then `requires_payment`, `requires_action`, `processing`, and finally `succeeded` or `canceled`. A failed attempt leaves it `requires_payment` with `failure_code`, and the customer may try again.
 
 ## Payments
 
 - **Purpose.** `ORDER` is income of the app; only backends create orders. `TOP_UP` credits the customer; users may top up themselves in the currencies and bounds of `apps[].top_up`. `SUBSCRIPTION` payments are made by till alone, one per paid invoice.
-- **Flow.** `PAYMENT_INTENT` (default) returns `client_secret`. `CHECKOUT` returns `checkout_url` and needs `success_url`.
-- **Idempotency.** `idempotency_key` is required. The same key with the same request returns the same payment; with another request it fails with `TILL_IDEMPOTENCY_CONFLICT`. If Stripe cannot be reached the payment stays `pending`: retry with the same key, or the poller submits it.
+- **Flow.** The flow chooses the provider; `provider` on the payment says which took it.
+
+  | Flow | Provider | Returns | Needs |
+  | --- | --- | --- | --- |
+  | `PAYMENT_INTENT` (default) | Stripe | `client_secret` | |
+  | `CHECKOUT` | Stripe | `checkout_url` | `success_url` |
+  | `ALIPAY_PAGE` | Alipay, `alipay.trade.page.pay` | `redirect_url`, the cashier for computers | CNY |
+  | `ALIPAY_WAP` | Alipay, `alipay.trade.wap.pay` | `redirect_url`, the cashier for phones | CNY |
+  | `WECHAT_NATIVE` | WeChat Pay | `code_url`, to show as a QR code | CNY |
+  | `WECHAT_H5` | WeChat Pay | `redirect_url`, for phones' browsers | CNY, `client_ip` (from the gateway, for users behind one) |
+  | `WECHAT_JSAPI` | WeChat Pay | `jsapi`, for `WeixinJSBridge` inside WeChat | CNY, `payer_openid` |
+
+  A flow of a provider the till is not configured with fails with `TILL_UNSUPPORTED`.
+- **Alipay and WeChat Pay.** Their trade's `out_trade_no` is the payment's ID, and a refund's `out_request_no` or `out_refund_no` the refund's. A trade may be paid until `expire_time`, `payments.trade_timeout` after the payment was created; till closes it after. For Alipay, `success_url` is the cashier's `return_url` and `cancel_url` its `quit_url` on phones, `alipay.return_url` by default. WeChat's H5 page lasts five minutes: call `CreatePayment` again with the same key for a fresh one, and for JSAPI parameters signed afresh. Alipay makes the trade when the customer opens the cashier, so till has nothing to ask until then.
+- **Idempotency.** `idempotency_key` is required. The same key with the same request returns the same payment; with another request it fails with `TILL_IDEMPOTENCY_CONFLICT`. If the provider cannot be reached the payment stays `pending`: retry with the same key, or the poller submits it.
 - **Metadata.** Up to 40 keys; till adds `till_payment`, `till_app`, `till_customer`, `till_purpose` and `till_reference` to Stripe's metadata.
-- **Fees.** Stripe's fee is read from the charge's balance transaction and posted. A payment settled in another currency gets its fee reported by the reconciliation instead.
+- **Fees.** Stripe's fee is read from the charge's balance transaction and posted. A payment settled in another currency gets its fee reported by the reconciliation instead. Alipay's and WeChat Pay's fees are not posted.
+- **Accounts.** A payment is posted to the account of its provider's money: `stripe:<CUR>`, `alipay:CNY` or `wechatpay:CNY`.
 
 ## Refunds
 
-Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds Stripe settles later stay `pending` until its webhook or the poller says `succeeded` or `failed`. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too; one of spent credit is written off to `adjustments`.
+Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds the provider settles later, as Stripe and WeChat Pay may, stay `pending` until its webhook, its notification or the poller says `succeeded` or `failed`; Alipay refunds at once. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too; one of spent credit is written off to `adjustments`.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/till/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/till/demo.webp" alt="A successful 5,000-cent payment has 1,200 cents refunded and 800 pending. Another 3,000 cents can be refunded." width="760"></a></p>
 
 ## Credit
 
-Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`, that never goes below zero.
+Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`, that never goes below zero. Its currency may be the app's own, such as `PTS` for points, which nobody pays in: packs sell it.
 
 | RPC | What it does |
 | --- | --- |
-| `GetBalance`, `ListEntries` | Balance, available, held, and the statement, newest first. |
-| `GrantCredit` | Credit nobody paid for, once per key, from `promotions`. |
+| `GetBalance`, `ListEntries` | Balance, available, held, what is available split into `granted` and `purchased`, what `expiring` expires first at `next_expire_time`; and the statement, newest first, with each spend's description, grant's reason or pack's name. |
+| `GrantCredit` | Credit nobody paid for, once per key, from `promotions`, expiring at `expire_time` when set. With `purchased`, credit paid for outside till, such as an opening balance moved from another system, from `opening`. |
 | `SpendCredit` | Take credit under a spend ID; with `hold`, reserve it until `CaptureSpend` takes all or part, `ReleaseSpend` returns it, or `hold_timeout` passes. |
+
+- **Lots.** Every top-up, pack and grant is a lot of credit, kept next to the ledger. Spends and holds take from the lots in a fixed order: those that expire, soonest first; then granted credit; then purchased; each oldest first. A capture of part of a hold gives back what it did not use to the lots it took last; a release or a hold that times out gives all back.
+- **Expiry.** Every minute, what is left of lots that expired is posted from the customer to `expired:<CUR>`, as an `expiry` entry whose reference is the grant. Credit held when its lot expired expires when the hold gives it back.
+- **Packs.** Each app lists packs: a price, and the credit it buys, in the price's currency or the app's own.
+
+  ```toml
+  [[apps.packs]]
+  id = "points-100"
+  name = "100 points"
+  amount = 9900           # CNY 99.00
+  currency = "CNY"
+  credit = 100
+  credit_currency = "PTS" # the price's currency when left out
+  user_selectable = true  # users may buy it themselves
+  ```
+
+  `ListPacks` returns them, those users may buy for users, with the flows the till takes. `CreatePayment` with `pack` makes a top-up of the pack's amount and currency, by any flow; once paid, the amount is a sale and the pack's credit is posted from `packs:<CUR>` as a lot of purchased credit. A refund of a pack's payment takes back its share of the credit, all that is left for the last refund, and is refused when the customer spent it.
 
 ## Subscriptions
 
-Each app lists its plans:
+Subscriptions are Stripe's alone: a till without Stripe fails `SubscriptionService` with `TILL_UNSUPPORTED`, and its configuration may list no plans. Each app lists its plans:
 
 ```toml
 [[apps.plans]]
@@ -171,6 +204,8 @@ Every day at `reconciliation.at` (UTC), till reconciles the previous `reconcilia
 - payouts are posted to `bank`, other movements such as dispute withdrawals to `adjustments`;
 - payments that succeeded with no balance transaction are reported.
 
+With Alipay or WeChat Pay, it reads back the trade of each of their payments made on those days: one paid whose notification was lost is settled and posted, and one that the provider says otherwise of, or of another amount, is reported as `status_mismatch` or `amount_mismatch`. Their statements and fees are not read.
+
 Running a day again posts nothing twice. `GET /reconciliations` on the internal listener lists the latest days with their problems; `POST /reconciliations?day=YYYY-MM-DD` reconciles a day now.
 
 ## API
@@ -181,6 +216,7 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 | --- | --- | --- |
 | `POST /v1/payments` | `CreatePayment` | backends; users for top-ups |
 | `GET /v1/payments/{id}`, `GET /v1/payments` | `GetPayment`, `ListPayments` | backends; users for their own |
+| `GET /v1/packs` | `ListPacks` | backends; users see the packs they may buy |
 | `POST /v1/payments/{id}:cancel` | `CancelPayment` | backends; users for their own |
 | `POST /v1/payments/{payment_id}/refunds`, `GET` | `RefundPayment`, `ListRefunds` | backends; users list their own |
 | `GET /v1/customers/{customer_id}/balances/{currency}` and `/entries` | `GetBalance`, `ListEntries` | backends; users for their own |
@@ -193,6 +229,8 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 
 Backends send `Authorization: Bearer till_sk_…`. Users send ward's access token, or come through a gateway that signs `Identity-*` headers with `auth.gateway_secrets`.
 
+A browser does not know its public address, which WeChat Pay's H5 needs. For a user who comes through the gateway, till takes `client_ip` from the signed `Identity-Client-Ip`, the address the gateway saw (behind its `trusted_proxies`, the one they report), and ignores the request's. It reads the header only when the identity's signature verifies, and the signature covers the address, so a client can neither forge nor change it; quay also strips any `Identity-*` header a client sends. A backend's call never takes an address from headers: backends name `client_ip` themselves. A user who calls with an access token, which carries no address, names it as a backend does. The address is kept only for `WECHAT_H5` payments.
+
 ## Errors
 
 Errors carry a reason in domain `till.luminyra.dev`:
@@ -203,22 +241,38 @@ Errors carry a reason in domain `till.luminyra.dev`:
 | `TILL_NOT_FOUND` | NotFound / 404 |
 | `TILL_FORBIDDEN` | PermissionDenied / 403 |
 | `TILL_IDEMPOTENCY_CONFLICT` | AlreadyExists / 409 |
-| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED` | FailedPrecondition / 400 |
-| `TILL_STRIPE_UNAVAILABLE` | Unavailable / 503: retry with the same key |
+| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED`, `TILL_PROVIDER_REJECTED`, `TILL_UNSUPPORTED` | FailedPrecondition / 400 |
+| `TILL_STRIPE_UNAVAILABLE`, `TILL_PROVIDER_UNAVAILABLE` | Unavailable / 503: retry with the same key |
+
+`TILL_PROVIDER_*` are Alipay's and WeChat Pay's; `TILL_UNSUPPORTED` is a flow, or subscriptions, of a provider the till is not configured with.
 
 ## Configuration
 
-TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml).
+TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml). Each of `[stripe]`, `[alipay]` and `[wechatpay]` is optional, but one is needed; a section that is set is checked whole, so partial credentials fail `till check` and the start.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `apps[].id`, `keys`, `webhook`, `top_up` | | Each app: its ward ID, till keys, webhook and the top-ups users may start. |
 | `apps[].plans[].id`, `name`, `stripe_price`, `trial_days`, `user_selectable` | | The app's plans: a recurring Stripe Price each, a trial of up to 730 days, and whether users may choose it. |
+| `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
-| `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. |
+| `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. Leave `[stripe]` out for a till without Stripe. |
 | `stripe.webhook_path` | `/stripe/webhook` | Where Stripe posts, on the HTTP listener. |
 | `stripe.api_version` | the account's | Pins `Stripe-Version`. |
-| `payments.currencies` | any | Currencies payments may be made in. |
+| `alipay.app_id`, `seller_id` | | The application on Alipay's open platform, which turns Alipay on, and the merchant's PID, `2088…`, which answers and notifications must name. |
+| `alipay.private_key` or `private_key_file` | | The application's RSA2 key, PEM or Alipay's bare base64. |
+| `alipay.public_key` or `public_key_file` | | Alipay's public key, in public-key mode. |
+| `alipay.app_cert_file`, `alipay_cert_file`, `root_cert_file` | | The application's certificate, Alipay's and Alipay's root, in certificate mode instead. |
+| `alipay.notify_url`, `notify_path` | , `/alipay/notify` | The public https URL of the path where Alipay posts. |
+| `alipay.return_url`, `gateway`, `flows`, `timeout` | , Alipay's, both, `30s` | Where customers go back once paid; `https://openapi-sandbox.dl.alipaydev.com/gateway.do` for the sandbox; `alipay_page`, `alipay_wap`. |
+| `wechatpay.mch_id`, `app_id`, `jsapi_app_id` | | The merchant, which turns WeChat Pay on; the appid of Native and H5; that of JSAPI's official account, `app_id` by default. |
+| `wechatpay.merchant_serial`, `private_key` or `private_key_file`, `apiv3_key` | | The merchant's API certificate's serial number and key, and its APIv3 key of 32 bytes. |
+| `wechatpay.public_key_id`, `public_key` or `public_key_file` | | WeChat Pay's public key, `PUB_KEY_ID_…`. |
+| `wechatpay.platform_cert_file` | | WeChat Pay's platform certificates, instead or as well while moving to the public key. |
+| `wechatpay.notify_url`, `notify_path` | , `/wechatpay/notify` | The public https URL of the path where WeChat Pay posts, for payments and refunds. |
+| `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`. |
+| `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
+| `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
 | `payments.hold_timeout` | `1h` | Default lifetime of a credit hold. |
 | `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation. |
@@ -234,14 +288,15 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 
 ## Operating till
 
-- **Listeners.** HTTP/JSON and the Stripe webhook on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
-- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick and the outbox.
-- **Migrations.** till applies `0001_init.sql` at start. It holds till's tables, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
-- **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both.
+- **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay and WeChat Pay on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
+- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick and the outbox.
+- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
+- **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both. WeChat Pay's platform certificates and public key may be set together while moving from one to the other.
 
 ## Limitations
 
-- One Stripe account, no Stripe Connect.
+- One Stripe account, no Stripe Connect; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
+- Alipay and WeChat Pay take CNY alone. Their fees, settlements and statements are not read or posted; Alipay's app pay and WeChat Pay's app and Mini Program flows are not offered. Refunds made in their consoles are not recorded.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
@@ -257,7 +312,31 @@ make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_
 make generate      # the API's Go bindings, with buf
 ```
 
-The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events.
+The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/alipay/alipaytest`) and WeChat Pay (`internal/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted.
+
+### A fake Alipay and WeChat Pay for development and tests
+
+`cmd/china-fake` serves the Alipay and WeChat Pay fakes over HTTP, so that a development or test platform takes CNY payments without a merchant account. **It is not Alipay or WeChat Pay and never for production:** it moves no money and keeps trades in memory.
+
+```sh
+go run ./cmd/china-fake -addr :12112 -public-url http://127.0.0.1:12112 \
+  -keys-dir ./china-fake -till-url http://127.0.0.1:8080
+cat ./china-fake/till.toml >> till.toml     # [alipay] and [wechatpay], pointed at the fake
+docker build -f Dockerfile --target china-fake ..   # its image, from the workspace root
+```
+
+On its first start it makes its keys in `-keys-dir` (the application's and Alipay's, the merchant's and WeChat Pay's) and reads them on the next, so till keeps trusting it; it writes `till.toml` there, the `[alipay]` and `[wechatpay]` sections with `gateway` and `base_url` at `-public-url` and the fakes' IDs. till wants https notify URLs, so they name `https://till.localhost/…`: the fake posts each notification to the same path on `-till-url`, or to the `notify_url` itself without it. Each flag may come from a `CHINA_FAKE_` variable instead, such as `CHINA_FAKE_TILL_URL`. It serves:
+
+| Path | What |
+| --- | --- |
+| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund` and `fastpay.refund.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. |
+| `/v3/...` | WeChat Pay's API v3: Native, H5 and JSAPI orders, query, close, refunds and refund query, signed both ways. |
+| `/wechatpay/h5/<out_trade_no>` | The `redirect_url` of `WECHAT_H5`: pay the order. |
+| `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE` and `WECHAT_JSAPI` here. |
+| `POST /fake/alipay/pay` with `url=<redirect_url>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
+| `POST /fake/wechatpay/orders/<out_trade_no>/pay` | Pays a WeChat Pay order. |
+
+When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID.
 
 ### A fake Stripe for local platforms
 

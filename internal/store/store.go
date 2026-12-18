@@ -1,9 +1,10 @@
-// Package store keeps till's payments, refunds, Stripe events and
+// Package store keeps till's payments, refunds, the providers' events and
 // reconciliations in PostgreSQL, through cask. Every method joins the
 // transaction its context carries.
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -23,42 +24,54 @@ func New(db *cask.DB) *Store { return &Store{db: db} }
 func (s *Store) DB() *cask.DB { return s.db }
 
 type paymentRow struct {
-	ID                    string                       `db:"id"`
-	App                   string                       `db:"app"`
-	Customer              string                       `db:"customer"`
-	Purpose               string                       `db:"purpose"`
-	Flow                  string                       `db:"flow"`
-	Amount                int64                        `db:"amount"`
-	Currency              string                       `db:"currency"`
-	Status                string                       `db:"status"`
-	Description           string                       `db:"description"`
-	Reference             string                       `db:"reference"`
-	Metadata              cask.JSON[map[string]string] `db:"metadata"`
-	IdempotencyKey        string                       `db:"idempotency_key"`
-	RequestHash           string                       `db:"request_hash"`
-	SuccessURL            string                       `db:"success_url"`
-	CancelURL             string                       `db:"cancel_url"`
-	ReceiptEmail          string                       `db:"receipt_email"`
-	ClientSecret          string                       `db:"client_secret"`
-	CheckoutURL           string                       `db:"checkout_url"`
-	StripePaymentIntent   string                       `db:"stripe_payment_intent"`
-	StripeCheckoutSession string                       `db:"stripe_checkout_session"`
-	StripeCharge          string                       `db:"stripe_charge"`
-	AmountRefunded        int64                        `db:"amount_refunded"`
-	Fee                   int64                        `db:"fee"`
-	FailureCode           string                       `db:"failure_code"`
-	FailureMessage        string                       `db:"failure_message"`
-	Disputed              bool                         `db:"disputed"`
-	CreatedAt             time.Time                    `db:"created_at"`
-	UpdatedAt             time.Time                    `db:"updated_at"`
-	SucceededAt           *time.Time                   `db:"succeeded_at"`
-	CheckedAt             *time.Time                   `db:"checked_at"`
+	ID                    string                         `db:"id"`
+	App                   string                         `db:"app"`
+	Customer              string                         `db:"customer"`
+	Purpose               string                         `db:"purpose"`
+	Flow                  string                         `db:"flow"`
+	Amount                int64                          `db:"amount"`
+	Currency              string                         `db:"currency"`
+	Status                string                         `db:"status"`
+	Description           string                         `db:"description"`
+	Reference             string                         `db:"reference"`
+	Metadata              cask.JSON[map[string]string]   `db:"metadata"`
+	IdempotencyKey        string                         `db:"idempotency_key"`
+	RequestHash           string                         `db:"request_hash"`
+	SuccessURL            string                         `db:"success_url"`
+	CancelURL             string                         `db:"cancel_url"`
+	ReceiptEmail          string                         `db:"receipt_email"`
+	ClientSecret          string                         `db:"client_secret"`
+	CheckoutURL           string                         `db:"checkout_url"`
+	StripePaymentIntent   string                         `db:"stripe_payment_intent"`
+	StripeCheckoutSession string                         `db:"stripe_checkout_session"`
+	StripeCharge          string                         `db:"stripe_charge"`
+	Provider              string                         `db:"provider"`
+	ProviderTrade         string                         `db:"provider_trade"`
+	RedirectURL           string                         `db:"redirect_url"`
+	CodeURL               string                         `db:"code_url"`
+	JSAPI                 cask.JSON[*domain.JSAPIParams] `db:"jsapi"`
+	ClientIP              string                         `db:"client_ip"`
+	PayerOpenID           string                         `db:"payer_openid"`
+	ExpiresAt             *time.Time                     `db:"expires_at"`
+	Pack                  string                         `db:"pack"`
+	Credit                int64                          `db:"credit"`
+	CreditCurrency        string                         `db:"credit_currency"`
+	AmountRefunded        int64                          `db:"amount_refunded"`
+	Fee                   int64                          `db:"fee"`
+	FailureCode           string                         `db:"failure_code"`
+	FailureMessage        string                         `db:"failure_message"`
+	Disputed              bool                           `db:"disputed"`
+	CreatedAt             time.Time                      `db:"created_at"`
+	UpdatedAt             time.Time                      `db:"updated_at"`
+	SucceededAt           *time.Time                     `db:"succeeded_at"`
+	CheckedAt             *time.Time                     `db:"checked_at"`
 }
 
 const paymentColumns = `id, app, customer, purpose, flow, amount, currency, status, description, reference, metadata,
 	idempotency_key, request_hash, success_url, cancel_url, receipt_email, client_secret, checkout_url,
 	stripe_payment_intent, stripe_checkout_session, stripe_charge, amount_refunded, fee, failure_code,
-	failure_message, disputed, created_at, updated_at, succeeded_at, checked_at`
+	failure_message, disputed, created_at, updated_at, succeeded_at, checked_at, provider, provider_trade,
+	redirect_url, code_url, jsapi, client_ip, payer_openid, expires_at, pack, credit, credit_currency`
 
 func (r paymentRow) payment() domain.Payment {
 	return domain.Payment{
@@ -70,6 +83,9 @@ func (r paymentRow) payment() domain.Payment {
 		StripeCharge: r.StripeCharge, AmountRefunded: r.AmountRefunded, Fee: r.Fee, FailureCode: r.FailureCode,
 		FailureMessage: r.FailureMessage, Disputed: r.Disputed, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 		SucceededAt: deref(r.SucceededAt), CheckedAt: deref(r.CheckedAt),
+		Provider: domain.Provider(r.Provider), ProviderTrade: r.ProviderTrade, RedirectURL: r.RedirectURL,
+		CodeURL: r.CodeURL, JSAPI: r.JSAPI.V, ClientIP: r.ClientIP, PayerOpenID: r.PayerOpenID, ExpiresAt: deref(r.ExpiresAt),
+		Pack: r.Pack, Credit: r.Credit, CreditCurrency: r.CreditCurrency,
 	}
 }
 
@@ -85,6 +101,10 @@ func paymentArgs(p domain.Payment) cask.Args {
 		"amount_refunded": p.AmountRefunded, "fee": p.Fee, "failure_code": p.FailureCode,
 		"failure_message": p.FailureMessage, "disputed": p.Disputed, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt,
 		"succeeded_at": ptr(p.SucceededAt), "checked_at": ptr(p.CheckedAt),
+		"provider": string(cmp.Or(p.Provider, domain.Stripe)), "provider_trade": p.ProviderTrade,
+		"redirect_url": p.RedirectURL, "code_url": p.CodeURL, "jsapi": cask.JSON[*domain.JSAPIParams]{V: p.JSAPI},
+		"client_ip": p.ClientIP, "payer_openid": p.PayerOpenID, "expires_at": ptr(p.ExpiresAt),
+		"pack": p.Pack, "credit": p.Credit, "credit_currency": p.CreditCurrency,
 	}
 }
 
@@ -116,7 +136,8 @@ func (s *Store) InsertPayment(ctx context.Context, p domain.Payment) error {
 		@amount, @currency, @status, @description, @reference, @metadata, @idempotency_key, @request_hash, @success_url,
 		@cancel_url, @receipt_email, @client_secret, @checkout_url, @stripe_payment_intent, @stripe_checkout_session,
 		@stripe_charge, @amount_refunded, @fee, @failure_code, @failure_message, @disputed, @created_at, @updated_at,
-		@succeeded_at, @checked_at)`, paymentArgs(p))
+		@succeeded_at, @checked_at, @provider, @provider_trade, @redirect_url, @code_url, @jsapi, @client_ip,
+		@payer_openid, @expires_at, @pack, @credit, @credit_currency)`, paymentArgs(p))
 	return err
 }
 
@@ -127,7 +148,9 @@ func (s *Store) UpdatePayment(ctx context.Context, p domain.Payment) error {
 		stripe_checkout_session = @stripe_checkout_session, stripe_charge = @stripe_charge,
 		amount_refunded = @amount_refunded, fee = @fee, failure_code = @failure_code,
 		failure_message = @failure_message, disputed = @disputed, updated_at = @updated_at,
-		succeeded_at = @succeeded_at, checked_at = @checked_at WHERE id = @id`, paymentArgs(p))
+		succeeded_at = @succeeded_at, checked_at = @checked_at, provider_trade = @provider_trade,
+		redirect_url = @redirect_url, code_url = @code_url, jsapi = @jsapi, expires_at = @expires_at
+		WHERE id = @id`, paymentArgs(p))
 	return err
 }
 
@@ -230,6 +253,14 @@ func (s *Store) PaymentsAbandoned(ctx context.Context, createdBefore time.Time, 
 	return s.payments(ctx, `SELECT `+paymentColumns+` FROM payments
 		WHERE status NOT IN ('succeeded', 'canceled') AND created_at <= @created ORDER BY created_at LIMIT @limit`,
 		cask.Args{"created": createdBefore, "limit": limit})
+}
+
+// PaymentsCreated returns the payments of a provider created in [from,
+// to), oldest first.
+func (s *Store) PaymentsCreated(ctx context.Context, provider domain.Provider, from, to time.Time) ([]domain.Payment, error) {
+	return s.payments(ctx, `SELECT `+paymentColumns+` FROM payments
+		WHERE provider = @provider AND created_at >= @from AND created_at < @to ORDER BY created_at, id`,
+		cask.Args{"provider": string(provider), "from": from, "to": to})
 }
 
 // PaymentsSucceeded returns the payments that succeeded in [from, to).

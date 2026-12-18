@@ -20,10 +20,22 @@ func (c Caller) ownsSubscription(s domain.Subscription) bool {
 	return s.App == c.App && (c.Backend || s.Customer == c.User)
 }
 
+// billing fails when till has no Stripe account to bill subscriptions
+// with: they are Stripe's alone.
+func (s *Service) billing() error {
+	if s.stripe == nil {
+		return domain.Fail(domain.ErrUnsupported, "Subscriptions need Stripe, which this till is not configured with.", "subscriptions without Stripe")
+	}
+	return nil
+}
+
 // CreateSubscription subscribes a customer to a plan, or returns the
 // subscription the idempotency key started. A user subscribes themselves,
 // to the plans users may choose, with the plan's trial.
 func (s *Service) CreateSubscription(ctx context.Context, c Caller, r domain.SubscriptionRequest) (domain.Subscription, error) {
+	if err := s.billing(); err != nil {
+		return domain.Subscription{}, err
+	}
 	r.Flow = cmp.Or(r.Flow, domain.IntentFlow)
 	customer, err := c.customer(r.Customer)
 	if err != nil {
@@ -234,6 +246,9 @@ func stripeOutcome(sub domain.Subscription, what string, err error) error {
 // CancelSubscription ends a subscription, at once or with its period.
 // Canceling an ended subscription returns it.
 func (s *Service) CancelSubscription(ctx context.Context, c Caller, id string, atPeriodEnd bool) (domain.Subscription, error) {
+	if err := s.billing(); err != nil {
+		return domain.Subscription{}, err
+	}
 	sub, err := s.Subscription(ctx, c, id)
 	if err != nil {
 		return sub, err
@@ -284,6 +299,9 @@ func (s *Service) CancelSubscription(ctx context.Context, c Caller, id string, a
 
 // ResumeSubscription undoes a cancellation at the end of the period.
 func (s *Service) ResumeSubscription(ctx context.Context, c Caller, id string) (domain.Subscription, error) {
+	if err := s.billing(); err != nil {
+		return domain.Subscription{}, err
+	}
 	sub, err := s.Subscription(ctx, c, id)
 	switch {
 	case err != nil:
@@ -303,6 +321,9 @@ func (s *Service) ResumeSubscription(ctx context.Context, c Caller, id string) (
 // ChangeSubscription moves a subscription to another plan of the same
 // currency, once per idempotency key, prorated as Stripe prorates.
 func (s *Service) ChangeSubscription(ctx context.Context, c Caller, id, planID, key string) (domain.Subscription, error) {
+	if err := s.billing(); err != nil {
+		return domain.Subscription{}, err
+	}
 	switch {
 	case !domain.ValidKey(key):
 		return domain.Subscription{}, domain.Fail(domain.ErrInvalid, "idempotency_key is required: 1 to 128 letters, digits and ._:@/+=-", "change key %q", key)

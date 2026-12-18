@@ -70,6 +70,81 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestProviderFlows(t *testing.T) {
+	cny := func(f domain.Flow) domain.PaymentRequest {
+		r := valid()
+		r.Currency, r.Flow = "cny", f
+		r.Normalize()
+		return r
+	}
+	for f, want := range map[domain.Flow]domain.Provider{
+		domain.IntentFlow: domain.Stripe, domain.CheckoutFlow: domain.Stripe, domain.AlipayPage: domain.Alipay,
+		domain.AlipayWap: domain.Alipay, domain.WeChatNative: domain.WeChatPay, domain.WeChatH5: domain.WeChatPay,
+		domain.WeChatJSAPI: domain.WeChatPay, "wire": "",
+	} {
+		if got := f.Provider(); got != want {
+			t.Errorf("%s: provider %q, want %q", f, got, want)
+		}
+	}
+	for _, f := range []domain.Flow{domain.AlipayPage, domain.AlipayWap, domain.WeChatNative} {
+		if err := cny(f).Validate(); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	h5 := cny(domain.WeChatH5)
+	h5.ClientIP = "203.0.113.7"
+	jsapi := cny(domain.WeChatJSAPI)
+	jsapi.PayerOpenID = "oUpF8uMuAJO_M2pxb1Q9zNjWeS6o"
+	page := cny(domain.AlipayPage)
+	page.SuccessURL = "https://shop.example/paid"
+	for _, r := range []domain.PaymentRequest{h5, jsapi, page} {
+		if err := r.Validate(); err != nil {
+			t.Errorf("%s: %v", r.Flow, err)
+		}
+	}
+	bad := map[string]domain.PaymentRequest{}
+	usd := cny(domain.AlipayPage)
+	usd.Currency = "USD"
+	bad["usd"] = usd
+	bad["h5 without ip"] = cny(domain.WeChatH5)
+	noZone := h5
+	noZone.ClientIP = "fe80::1%eth0"
+	bad["h5 zone"] = noZone
+	bad["jsapi without openid"] = cny(domain.WeChatJSAPI)
+	stray := page
+	stray.PayerOpenID = "o1"
+	bad["openid elsewhere"] = stray
+	plain := page
+	plain.SuccessURL = "ftp://shop"
+	bad["return url"] = plain
+	for name, r := range bad {
+		if err := r.Validate(); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s: %v; want ErrInvalid", name, err)
+		}
+	}
+	p := domain.NewPayment("shop", h5, time.Now())
+	if p.Provider != domain.WeChatPay || p.ClientIP != "203.0.113.7" || p.ProviderID() != "" {
+		t.Fatalf("NewPayment: %+v", p)
+	}
+	p.ProviderTrade = "4200001"
+	if p.ProviderID() != "4200001" {
+		t.Fatal("ProviderID")
+	}
+	// The client's address is not part of the request: a retry may come
+	// from another. The openid is.
+	other := h5
+	other.ClientIP = "198.51.100.1"
+	if other.Hash() != h5.Hash() {
+		t.Fatal("client_ip changes the hash")
+	}
+	if jsapi.Hash() == cny(domain.WeChatJSAPI).Hash() {
+		t.Fatal("payer_openid does not change the hash")
+	}
+	if (domain.Refund{ProviderRefund: "50300"}).ProviderID() != "50300" || (domain.Refund{StripeRefund: "re_1"}).ProviderID() != "re_1" {
+		t.Fatal("Refund.ProviderID")
+	}
+}
+
 func TestHash(t *testing.T) {
 	a, b := valid(), valid()
 	if a.Hash() != b.Hash() {
@@ -147,8 +222,14 @@ func TestFail(t *testing.T) {
 
 func TestLedgerAccounts(t *testing.T) {
 	accounts := domain.Accounts("USD")
-	if len(accounts) != 8 || accounts[0].ID != "stripe:USD" || accounts[0].Normal != book.Debit {
+	if len(accounts) != 13 || accounts[0].ID != "stripe:USD" || accounts[0].Normal != book.Debit ||
+		accounts[8].ID != "alipay:USD" || accounts[9].ID != "wechatpay:USD" || accounts[9].Normal != book.Debit ||
+		accounts[10].ID != "opening:USD" || accounts[11].ID != "packs:USD" || accounts[12].ID != "expired:USD" ||
+		accounts[12].Normal != book.Credit {
 		t.Fatalf("Accounts: %+v", accounts)
+	}
+	if domain.BalanceAccount(domain.Alipay, "CNY") != "alipay:CNY" || domain.BalanceAccount("", "USD") != "stripe:USD" {
+		t.Fatal("BalanceAccount")
 	}
 	c := domain.CreditAccount("app", "user:1", "USD")
 	if c.ID != "credit:app:user:1:USD" || !c.NoOverdraft || c.Normal != book.Credit {

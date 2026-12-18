@@ -11,12 +11,17 @@ import (
 // smallest unit.
 //
 //	stripe:USD           money in the Stripe balance (asset)
+//	alipay:CNY           money in the Alipay account (asset)
+//	wechatpay:CNY        money in the WeChat Pay merchant account (asset)
 //	bank:USD             money paid out to the bank (asset)
 //	fees:USD             Stripe's fees (expense)
 //	sales:USD            orders paid (income)
 //	refunds:USD          orders refunded (contra-income)
 //	usage:USD            credit spent (income)
 //	promotions:USD       credit granted (expense)
+//	opening:USD          credit bought outside till, granted as purchased (expense)
+//	packs:PTS            credit sold in packs, in the packs' credit currency (expense)
+//	expired:USD          credit that expired (income)
 //	adjustments:USD      other balance movements, such as disputes (expense)
 //	credit:APP:CUST:USD  a customer's prepaid credit (liability)
 
@@ -29,7 +34,17 @@ func Accounts(currency string) []book.Account {
 		return book.Account{ID: id + ":" + currency, Currency: currency, Normal: book.Credit}
 	}
 	return []book.Account{debit("stripe"), debit("bank"), debit("fees"), credit("sales"), debit("refunds"),
-		credit("usage"), debit("promotions"), debit("adjustments")}
+		credit("usage"), debit("promotions"), debit("adjustments"), debit("alipay"), debit("wechatpay"),
+		debit("opening"), debit("packs"), credit("expired")}
+}
+
+// BalanceAccount returns the ID of the asset account that holds the money
+// a provider took in currency: stripe:USD, alipay:CNY or wechatpay:CNY.
+func BalanceAccount(p Provider, currency string) string {
+	if p == "" {
+		p = Stripe
+	}
+	return Account(string(p), currency)
 }
 
 // Account returns the ID of the merchant account kind in currency.
@@ -52,6 +67,7 @@ const (
 	CodePayout   = "payout"
 	CodeAdjust   = "adjustment"
 	CodeWriteOff = "write_off"
+	CodeExpiry   = "expiry"
 )
 
 // SpendStatus is where a spend of credit stands.

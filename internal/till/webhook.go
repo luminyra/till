@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/stripe"
 )
@@ -48,4 +49,40 @@ func (h *stripeWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, `{"received":true}`)
+}
+
+// notifications receives the notifications of Alipay or WeChat Pay: the
+// channel verifies them, the service reads what they are about from the
+// provider and acts, and the channel answers so that the provider retries
+// those not handled.
+type notifications struct {
+	channel provider.Channel
+	service *service.Service
+	logger  *slog.Logger
+}
+
+func (h *notifications) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	from := h.channel.Provider()
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEventBytes))
+	if err != nil {
+		http.Error(w, "body too large or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	n, err := h.channel.ParseNotification(r.Header, body)
+	if err != nil {
+		h.logger.Warn("notification refused", slog.String("provider", string(from)), slog.Any("error", err))
+		h.channel.Acknowledge(w, err)
+		return
+	}
+	if err := h.service.HandleNotification(r.Context(), from, n); err != nil {
+		level := slog.LevelError
+		if errors.Is(err, r.Context().Err()) {
+			level = slog.LevelWarn
+		}
+		h.logger.Log(r.Context(), level, "notification not handled", slog.String("provider", string(from)),
+			slog.String("notification", n.ID), slog.String("type", n.Type), slog.Any("error", err))
+		h.channel.Acknowledge(w, err)
+		return
+	}
+	h.channel.Acknowledge(w, nil)
 }

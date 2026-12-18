@@ -24,16 +24,56 @@ id = "team-monthly"
 name = "Team"
 stripe_price = "price_replace_with_the_team_price"  # only the backend subscribes customers to it
 
+# Packs: a fixed price for a fixed amount of credit, in the price's
+# currency or the app's own, such as points.
+[[apps.packs]]
+id = "points-100"
+name = "100 points"
+amount = 900
+currency = "usd"
+credit = 100
+credit_currency = "pts"
+user_selectable = true  # users may buy it themselves
+
 [auth]
 issuer = "https://auth.example.com"  # ward; leave out to serve backends only
 
+# Each provider is optional; configure one or more. A till for China may
+# leave [stripe], and the plans, out.
 [stripe]
 secret_key = "sk_test_..."
 webhook_secrets = ["whsec_..."]  # of the endpoint https://pay.example.com/stripe/webhook
 api_version = "2026-11-17.clover"
 
+# For development and tests, cmd/china-fake writes [alipay] and
+# [wechatpay] sections that point at it; see the README.
+#
+# Alipay: the cashiers for computers and phones, in CNY. Public-key mode;
+# for certificate mode set app_cert_file, alipay_cert_file and
+# root_cert_file instead of public_key_file.
+#   [alipay]
+#   app_id = "2021..."
+#   seller_id = "2088..."
+#   private_key_file = "/etc/till/alipay/app_private_key.pem"  # or TILL_ALIPAY_PRIVATE_KEY
+#   public_key_file = "/etc/till/alipay/alipay_public_key.pem"
+#   notify_url = "https://pay.example.cn/alipay/notify"
+#   return_url = "https://shop.example.cn/paid"
+#   flows = ["alipay_page", "alipay_wap"]
+
+# WeChat Pay API v3: Native, H5 and JSAPI, in CNY.
+#   [wechatpay]
+#   mch_id = "1900000001"
+#   app_id = "wx..."
+#   jsapi_app_id = "wx..."  # the official account's, for JSAPI
+#   merchant_serial = "5157F09EFDC096DE15EBE81A47057A7232F1B8E1"
+#   private_key_file = "/etc/till/wechatpay/apiclient_key.pem"
+#   apiv3_key = "..."  # or TILL_WECHATPAY_APIV3_KEY
+#   public_key_id = "PUB_KEY_ID_..."
+#   public_key_file = "/etc/till/wechatpay/pub_key.pem"  # or platform_cert_file
+#   notify_url = "https://pay.example.cn/wechatpay/notify"
+
 [payments]
-currencies = ["usd", "eur"]
+currencies = ["usd", "eur"]  # add "cny" with Alipay or WeChat Pay
 
 [reconciliation]
 at = "03:00"

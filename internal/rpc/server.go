@@ -49,6 +49,7 @@ func (s *Payments) CreatePayment(ctx context.Context, r *paymentv1.CreatePayment
 		Amount: r.GetAmount(), Currency: r.GetCurrency(), Description: r.GetDescription(),
 		Reference: r.GetReference(), Metadata: r.GetMetadata(), IdempotencyKey: r.GetIdempotencyKey(),
 		SuccessURL: r.GetSuccessUrl(), CancelURL: r.GetCancelUrl(), ReceiptEmail: r.GetReceiptEmail(),
+		ClientIP: r.GetClientIp(), PayerOpenID: r.GetPayerOpenid(), Pack: r.GetPack(),
 	})
 	if err != nil {
 		return nil, err
@@ -136,6 +137,23 @@ func (s *Payments) ListRefunds(ctx context.Context, r *paymentv1.ListRefundsRequ
 	return out, nil
 }
 
+func (s *Payments) ListPacks(ctx context.Context, _ *paymentv1.ListPacksRequest) (*paymentv1.ListPacksResponse, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	packs, flows := s.Service.Packs(c)
+	out := &paymentv1.ListPacksResponse{Packs: make([]*paymentv1.Pack, len(packs))}
+	for i, p := range packs {
+		out.Packs[i] = &paymentv1.Pack{Id: p.ID, Name: p.Name, Amount: p.Amount, Currency: p.Currency, Credit: p.Credit,
+			CreditCurrency: p.CreditCurrency, UserSelectable: p.UserSelectable}
+	}
+	for _, f := range flows {
+		out.Flows = append(out.Flows, flowProto(f))
+	}
+	return out, nil
+}
+
 // Credits implements CreditService.
 type Credits struct {
 	paymentv1.UnimplementedCreditServiceServer
@@ -188,7 +206,15 @@ func (s *Credits) GrantCredit(ctx context.Context, r *paymentv1.GrantCreditReque
 	if err != nil {
 		return nil, err
 	}
-	b, err := s.Service.Grant(ctx, c, r.GetCustomerId(), r.GetCurrency(), r.GetAmount(), r.GetIdempotencyKey(), r.GetReason())
+	g := service.GrantRequest{Customer: r.GetCustomerId(), Currency: r.GetCurrency(), Amount: r.GetAmount(),
+		Key: r.GetIdempotencyKey(), Reason: r.GetReason(), Purchased: r.GetPurchased()}
+	if r.GetExpireTime() != nil {
+		if err := r.GetExpireTime().CheckValid(); err != nil {
+			return nil, domain.Fail(domain.ErrInvalid, "expire_time is not a valid time.", "expire_time: %v", err)
+		}
+		g.ExpiresAt = r.GetExpireTime().AsTime()
+	}
+	b, err := s.Service.Grant(ctx, c, g)
 	if err != nil {
 		return nil, err
 	}
@@ -288,28 +314,51 @@ func PaymentProto(p domain.Payment) *paymentv1.Payment {
 		StripePaymentIntentId: p.StripePaymentIntent, StripeCheckoutSessionId: p.StripeCheckoutSession,
 		AmountRefunded: p.AmountRefunded, Fee: p.Fee, FailureCode: p.FailureCode, FailureMessage: p.FailureMessage,
 		Disputed: p.Disputed, CreateTime: timestamp(p.CreatedAt), UpdateTime: timestamp(p.UpdatedAt),
-		SucceedTime: timestamp(p.SucceededAt),
+		SucceedTime: timestamp(p.SucceededAt), Provider: providerProto(p.Provider), ProviderTradeId: p.ProviderTrade,
+		RedirectUrl: p.RedirectURL, CodeUrl: p.CodeURL, Jsapi: jsapiProto(p.JSAPI), ExpireTime: timestamp(p.ExpiresAt),
+		Pack: p.Pack, Credit: p.Credit, CreditCurrency: p.CreditCurrency,
 	}
+}
+
+func jsapiProto(j *domain.JSAPIParams) *paymentv1.WeChatJSAPIParams {
+	if j == nil {
+		return nil
+	}
+	return &paymentv1.WeChatJSAPIParams{AppId: j.AppID, TimeStamp: j.TimeStamp, NonceStr: j.NonceStr, Package: j.Package,
+		SignType: j.SignType, PaySign: j.PaySign}
+}
+
+func providerProto(p domain.Provider) paymentv1.Provider {
+	switch p {
+	case domain.Stripe, "":
+		return paymentv1.Provider_PROVIDER_STRIPE
+	case domain.Alipay:
+		return paymentv1.Provider_PROVIDER_ALIPAY
+	case domain.WeChatPay:
+		return paymentv1.Provider_PROVIDER_WECHATPAY
+	}
+	return paymentv1.Provider_PROVIDER_UNSPECIFIED
 }
 
 // RefundProto returns the wire form of a refund.
 func RefundProto(r domain.Refund) *paymentv1.Refund {
 	return &paymentv1.Refund{
 		Id: r.ID, PaymentId: r.PaymentID, Amount: r.Amount, Currency: r.Currency, Status: refundStatusProto(r.Status),
-		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundId: r.StripeRefund,
-		CreateTime: timestamp(r.CreatedAt), UpdateTime: timestamp(r.UpdatedAt),
+		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundId: r.StripeRefund, ProviderRefundId: r.ProviderRefund,
+		CreateTime: timestamp(r.CreatedAt), UpdateTime: timestamp(r.UpdatedAt), Credit: r.Credit,
 	}
 }
 
 func entryProto(e service.Entry) *paymentv1.Entry {
 	return &paymentv1.Entry{
 		Seq: e.Seq, Kind: e.Kind, Amount: e.Amount, Balance: e.Balance, Reference: e.Reference,
-		CreateTime: timestamp(e.CreatedAt),
+		CreateTime: timestamp(e.CreatedAt), Description: e.Description,
 	}
 }
 
 func balanceProto(b service.Balance) *paymentv1.Balance {
-	return &paymentv1.Balance{CustomerId: b.Customer, Currency: b.Currency, Balance: b.Balance, Available: b.Available, Held: b.Held}
+	return &paymentv1.Balance{CustomerId: b.Customer, Currency: b.Currency, Balance: b.Balance, Available: b.Available, Held: b.Held,
+		Granted: b.Granted, Purchased: b.Purchased, Expiring: b.Expiring, NextExpireTime: timestamp(b.NextExpiry)}
 }
 
 func spendProto(s domain.Spend) *paymentv1.Spend {
@@ -344,22 +393,38 @@ func purposeProto(p domain.Purpose) paymentv1.Purpose {
 	return paymentv1.Purpose_PURPOSE_UNSPECIFIED
 }
 
+var flows = []struct {
+	domain domain.Flow
+	proto  paymentv1.Flow
+}{
+	{domain.IntentFlow, paymentv1.Flow_FLOW_PAYMENT_INTENT},
+	{domain.CheckoutFlow, paymentv1.Flow_FLOW_CHECKOUT},
+	{domain.AlipayPage, paymentv1.Flow_FLOW_ALIPAY_PAGE},
+	{domain.AlipayWap, paymentv1.Flow_FLOW_ALIPAY_WAP},
+	{domain.WeChatNative, paymentv1.Flow_FLOW_WECHAT_NATIVE},
+	{domain.WeChatH5, paymentv1.Flow_FLOW_WECHAT_H5},
+	{domain.WeChatJSAPI, paymentv1.Flow_FLOW_WECHAT_JSAPI},
+}
+
+// flowOf maps a flow; unspecified is empty, which the payment's and the
+// subscription's defaults fill in, and one unknown to till is invalid.
 func flowOf(f paymentv1.Flow) domain.Flow {
-	switch f {
-	case paymentv1.Flow_FLOW_PAYMENT_INTENT:
-		return domain.IntentFlow
-	case paymentv1.Flow_FLOW_CHECKOUT:
-		return domain.CheckoutFlow
+	if f == paymentv1.Flow_FLOW_UNSPECIFIED {
+		return ""
 	}
-	return ""
+	for _, m := range flows {
+		if m.proto == f {
+			return m.domain
+		}
+	}
+	return domain.Flow(f.String())
 }
 
 func flowProto(f domain.Flow) paymentv1.Flow {
-	switch f {
-	case domain.IntentFlow:
-		return paymentv1.Flow_FLOW_PAYMENT_INTENT
-	case domain.CheckoutFlow:
-		return paymentv1.Flow_FLOW_CHECKOUT
+	for _, m := range flows {
+		if m.domain == f {
+			return m.proto
+		}
 	}
 	return paymentv1.Flow_FLOW_UNSPECIFIED
 }

@@ -57,6 +57,13 @@ func TestValidate(t *testing.T) {
 		"plan twice":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\" }, { id = \"p\", stripe_price = \"price_2\" }] }]\n",
 		"plan price":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"prod_1\" }] }]\n",
 		"plan trial":      "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\", trial_days = 1000 }] }]\n",
+		"pack id":         "apps = [{ id = \"a\", packs = [{ id = \"a b\", amount = 1, currency = \"CNY\", credit = 1 }] }]\n",
+		"pack twice":      "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 1, currency = \"CNY\", credit = 1 }, { id = \"p\", amount = 1, currency = \"CNY\", credit = 1 }] }]\n",
+		"pack amount":     "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 0, currency = \"CNY\", credit = 1 }] }]\n",
+		"pack currency":   "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 1, currency = \"yuan\", credit = 1 }] }]\n",
+		"pack credit":     "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 1, currency = \"CNY\", credit = 0 }] }]\n",
+		"pack credit cur": "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 1, currency = \"CNY\", credit = 1, credit_currency = \"points\" }] }]\n",
+		"pack name":       "apps = [{ id = \"a\", packs = [{ id = \"p\", amount = 1, currency = \"CNY\", credit = 1, name = \"" + strings.Repeat("n", 201) + "\" }] }]\n",
 		"plan name":       "apps = [{ id = \"a\", plans = [{ id = \"p\", stripe_price = \"price_1\", name = \"" + strings.Repeat("n", 201) + "\" }] }]\n",
 	}
 	base := strings.SplitN(good, "auth =", 2)[1]

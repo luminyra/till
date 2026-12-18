@@ -20,22 +20,24 @@ type refundRow struct {
 	Reason         string     `db:"reason"`
 	FailureReason  string     `db:"failure_reason"`
 	StripeRefund   string     `db:"stripe_refund"`
+	ProviderRefund string     `db:"provider_refund"`
 	IdempotencyKey string     `db:"idempotency_key"`
 	External       bool       `db:"external"`
 	CreatedAt      time.Time  `db:"created_at"`
 	UpdatedAt      time.Time  `db:"updated_at"`
 	CheckedAt      *time.Time `db:"checked_at"`
+	Credit         int64      `db:"credit"`
 }
 
 const refundColumns = `id, app, payment_id, amount, currency, status, reason, failure_reason, stripe_refund,
-	idempotency_key, external, created_at, updated_at, checked_at`
+	idempotency_key, external, created_at, updated_at, checked_at, provider_refund, credit`
 
 func (r refundRow) refund() domain.Refund {
 	return domain.Refund{
 		ID: r.ID, App: r.App, PaymentID: r.PaymentID, Amount: r.Amount, Currency: r.Currency,
 		Status: domain.RefundStatus(r.Status), Reason: r.Reason, FailureReason: r.FailureReason,
-		StripeRefund: r.StripeRefund, IdempotencyKey: r.IdempotencyKey, External: r.External,
-		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(), CheckedAt: deref(r.CheckedAt),
+		StripeRefund: r.StripeRefund, ProviderRefund: r.ProviderRefund, IdempotencyKey: r.IdempotencyKey, External: r.External,
+		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(), CheckedAt: deref(r.CheckedAt), Credit: r.Credit,
 	}
 }
 
@@ -45,6 +47,7 @@ func refundArgs(r domain.Refund) cask.Args {
 		"status": string(r.Status), "reason": r.Reason, "failure_reason": r.FailureReason,
 		"stripe_refund": r.StripeRefund, "idempotency_key": r.IdempotencyKey, "external": r.External,
 		"created_at": r.CreatedAt, "updated_at": r.UpdatedAt, "checked_at": ptr(r.CheckedAt),
+		"provider_refund": r.ProviderRefund, "credit": r.Credit,
 	}
 }
 
@@ -53,14 +56,15 @@ func refundArgs(r domain.Refund) cask.Args {
 func (s *Store) InsertRefund(ctx context.Context, r domain.Refund) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO refunds (`+refundColumns+`) VALUES (@id, @app, @payment_id, @amount,
 		@currency, @status, @reason, @failure_reason, @stripe_refund, @idempotency_key, @external, @created_at,
-		@updated_at, @checked_at)`, refundArgs(r))
+		@updated_at, @checked_at, @provider_refund, @credit)`, refundArgs(r))
 	return err
 }
 
 // UpdateRefund writes a refund's changes.
 func (s *Store) UpdateRefund(ctx context.Context, r domain.Refund) error {
 	_, err := s.db.Exec(ctx, `UPDATE refunds SET status = @status, failure_reason = @failure_reason,
-		stripe_refund = @stripe_refund, updated_at = @updated_at, checked_at = @checked_at WHERE id = @id`, refundArgs(r))
+		stripe_refund = @stripe_refund, provider_refund = @provider_refund, updated_at = @updated_at,
+		checked_at = @checked_at WHERE id = @id`, refundArgs(r))
 	return err
 }
 
@@ -119,28 +123,29 @@ func (s *Store) RefundsToCheck(ctx context.Context, checkedBefore time.Time, lim
 		cask.Args{"checked": checkedBefore, "limit": limit})
 }
 
-// RecordEvent notes a Stripe event as received and reports whether it was
-// handled already.
+// RecordEvent notes a provider's event, or notification, as received and
+// reports whether it was handled already. A Stripe event's ID is Stripe's,
+// evt_; another provider's is prefixed with the provider, as alipay:.
 func (s *Store) RecordEvent(ctx context.Context, id, typ string, now time.Time) (handled bool, err error) {
-	if _, err := s.db.Exec(ctx, `INSERT INTO stripe_events (id, type, received_at) VALUES (@id, @type, @now)
+	if _, err := s.db.Exec(ctx, `INSERT INTO provider_events (id, type, received_at) VALUES (@id, @type, @now)
 		ON CONFLICT (id) DO NOTHING`, cask.Args{"id": id, "type": typ, "now": now}); err != nil {
-		return false, errs.Wrap(err, "till: record Stripe event")
+		return false, errs.Wrap(err, "till: record provider event")
 	}
-	done, err := s.db.Get[bool](ctx, `SELECT handled_at IS NOT NULL FROM stripe_events WHERE id = @id`, cask.Args{"id": id})
-	return done, errs.Wrap(err, "till: read Stripe event")
+	done, err := s.db.Get[bool](ctx, `SELECT handled_at IS NOT NULL FROM provider_events WHERE id = @id`, cask.Args{"id": id})
+	return done, errs.Wrap(err, "till: read provider event")
 }
 
-// EventHandled notes that a Stripe event was handled.
+// EventHandled notes that a provider's event was handled.
 func (s *Store) EventHandled(ctx context.Context, id string, now time.Time) error {
-	_, err := s.db.Exec(ctx, `UPDATE stripe_events SET handled_at = @now WHERE id = @id`, cask.Args{"id": id, "now": now})
-	return errs.Wrap(err, "till: mark Stripe event")
+	_, err := s.db.Exec(ctx, `UPDATE provider_events SET handled_at = @now WHERE id = @id`, cask.Args{"id": id, "now": now})
+	return errs.Wrap(err, "till: mark provider event")
 }
 
-// PruneEvents deletes the Stripe events received before before.
+// PruneEvents deletes the providers' events received before before.
 func (s *Store) PruneEvents(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.Exec(ctx, `DELETE FROM stripe_events WHERE received_at < @before`, cask.Args{"before": before})
+	res, err := s.db.Exec(ctx, `DELETE FROM provider_events WHERE received_at < @before`, cask.Args{"before": before})
 	if err != nil {
-		return 0, errs.Wrap(err, "till: prune Stripe events")
+		return 0, errs.Wrap(err, "till: prune provider events")
 	}
 	return res.RowsAffected()
 }

@@ -2,11 +2,13 @@ package rpc
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/luminyra/seal/pass"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/domain"
 	ward "github.com/luminyra/ward/sdk"
@@ -106,4 +108,65 @@ func TestPageTokens(t *testing.T) {
 		}
 	}
 	_ = context.Background
+}
+
+func TestGatewayClientIP(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	v, err := ward.NewVerifier(ward.VerifierConfig{Issuer: "https://ward.test", Apps: []string{"shop"}, JWKSURL: "http://127.0.0.1:1/jwks",
+		GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Auth{Keys: map[string][][32]byte{"shop": {HashKey(key)}}, Apps: []string{"shop"}, Verifier: v, Gateway: true}
+	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := func(id pass.Identity) metadata.MD {
+		c := pass.MapCarrier{}
+		if err := signer.Write(c, id); err != nil {
+			t.Fatal(err)
+		}
+		md := metadata.MD{}
+		for k, v := range c {
+			md.Set(k, v)
+		}
+		return md
+	}
+	// A user behind the gateway: the client address is the one the
+	// gateway signed.
+	md := signed(pass.Identity{Subject: "alice", App: "shop", AuthMethod: "jwt", ClientIP: "203.0.113.7"})
+	ctx, err := a.Authenticate(metadata.NewIncomingContext(t.Context(), md), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.Caller(ctx)
+	if err != nil || c.User != "alice" || c.Backend || c.ClientIP != "203.0.113.7" {
+		t.Fatalf("caller %+v, %v", c, err)
+	}
+	// The address changed after signing breaks the signature.
+	md.Set("identity-client-ip", "198.51.100.1")
+	if _, err := a.Authenticate(metadata.NewIncomingContext(t.Context(), md), ""); err == nil {
+		t.Fatal("a client address changed after signing: want an error")
+	}
+	// A backend's call carries no client address, whatever headers it
+	// sends: backends name client_ip in the request.
+	md = metadata.Pairs("identity-client-ip", "198.51.100.1")
+	ctx, err = a.Authenticate(metadata.NewIncomingContext(t.Context(), md), "Bearer "+key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := a.Caller(ctx); err != nil || !c.Backend || c.ClientIP != "" {
+		t.Fatalf("backend %+v, %v", c, err)
+	}
+	// Signed by the gateway without an address, as for an access token,
+	// the caller has none.
+	md = signed(pass.Identity{Subject: "alice", App: "shop", AuthMethod: "jwt"})
+	ctx, err = a.Authenticate(metadata.NewIncomingContext(t.Context(), md), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := a.Caller(ctx); err != nil || c.ClientIP != "" {
+		t.Fatalf("no address %+v, %v", c, err)
+	}
 }

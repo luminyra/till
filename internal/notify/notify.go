@@ -7,6 +7,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"time"
@@ -96,7 +97,9 @@ func Payment(p domain.Payment) event.Payment {
 		ID: p.ID, CustomerID: p.Customer, Purpose: string(p.Purpose), Amount: p.Amount, Currency: p.Currency,
 		Status: string(p.Status), Description: p.Description, Reference: p.Reference, Metadata: p.Metadata,
 		AmountRefunded: p.AmountRefunded, Fee: p.Fee, FailureCode: p.FailureCode, FailureMessage: p.FailureMessage,
-		Disputed: p.Disputed, StripePaymentIntentID: p.StripePaymentIntent, CreatedAt: p.CreatedAt, SucceededAt: p.SucceededAt,
+		Disputed: p.Disputed, StripePaymentIntentID: p.StripePaymentIntent, Provider: string(cmp.Or(p.Provider, domain.Stripe)),
+		ProviderTradeID: p.ProviderTrade, Pack: p.Pack, Credit: p.Credit, CreditCurrency: p.CreditCurrency,
+		CreatedAt: p.CreatedAt, SucceededAt: p.SucceededAt,
 	}
 }
 
@@ -104,7 +107,8 @@ func Payment(p domain.Payment) event.Payment {
 func Refund(r domain.Refund) event.Refund {
 	return event.Refund{
 		ID: r.ID, PaymentID: r.PaymentID, Amount: r.Amount, Currency: r.Currency, Status: string(r.Status),
-		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundID: r.StripeRefund, CreatedAt: r.CreatedAt,
+		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundID: r.StripeRefund, ProviderRefundID: r.ProviderRefund,
+		CreatedAt: r.CreatedAt,
 	}
 }
 

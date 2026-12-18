@@ -49,6 +49,9 @@ var reasonCodes = map[string]trans.Code{
 	"TILL_SUBSCRIPTION_ENDED":   trans.FailedPrecondition,
 	"TILL_STRIPE_UNAVAILABLE":   trans.Unavailable,
 	"TILL_STRIPE_REJECTED":      trans.FailedPrecondition,
+	"TILL_PROVIDER_UNAVAILABLE": trans.Unavailable,
+	"TILL_PROVIDER_REJECTED":    trans.FailedPrecondition,
+	"TILL_UNSUPPORTED":          trans.FailedPrecondition,
 }
 
 // ToPublic turns till's domain errors into trans errors, whose reason is
@@ -140,7 +143,11 @@ func (a Auth) Caller(ctx context.Context) (service.Caller, error) {
 	if !domain.ValidKey(id.UserID) {
 		return service.Caller{}, errNoApp
 	}
-	return service.Caller{App: id.AppID, User: id.UserID}, nil
+	// A gateway's client address is in the identity that its signature
+	// covers (ReadIdentity checked it), so the client cannot forge it; an
+	// access token carries none, and Identity-Client-Ip headers that come
+	// without a valid signature are never read.
+	return service.Caller{App: id.AppID, User: id.UserID, ClientIP: id.ClientIP}, nil
 }
 
 // Middleware returns the server's middleware: authentication, the request

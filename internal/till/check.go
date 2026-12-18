@@ -27,7 +27,7 @@ func CheckPlans(ctx context.Context, cfg Config, out io.Writer) error {
 			}
 		}
 	}
-	if len(prices) == 0 {
+	if len(prices) == 0 || !cfg.Stripe.Enabled() {
 		return nil
 	}
 	client, err := stripe.New(stripe.Config{

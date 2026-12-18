@@ -7,6 +7,27 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- Alipay and WeChat Pay, next to Stripe, for payments in CNY. Flows `alipay_page` (alipay.trade.page.pay) and `alipay_wap` (alipay.trade.wap.pay), signed with RSA2, in public-key or certificate mode; `wechat_native`, `wechat_h5` and `wechat_jsapi` of WeChat Pay's API v3, signed with WECHATPAY2-SHA256-RSA2048 and verified with its platform certificates or public key. Trades are queried, closed when canceled or expired after `payments.trade_timeout`, and refunded, with their refunds queried, under till's IDs. Their notifications, at `alipay.notify_path` and `wechatpay.notify_path`, are verified, WeChat Pay's resources decrypted with the APIv3 key, and only tell till to read the trade from the provider. Payments post to `alipay:CNY` and `wechatpay:CNY`.
+- `[alipay]` and `[wechatpay]`, each optional; `payments.trade_timeout`, `2h` by default.
+- The daily reconciliation reads back the day's Alipay and WeChat Pay trades, settles those whose notification was lost and reports `status_mismatch` and `amount_mismatch`.
+- Errors `TILL_PROVIDER_UNAVAILABLE`, `TILL_PROVIDER_REJECTED` and `TILL_UNSUPPORTED`; the metric `till.provider.notifications`.
+- Fakes of Alipay and WeChat Pay for the tests, `internal/alipay/alipaytest` and `internal/wechatpay/wechatpaytest`.
+- Credit lots: every top-up, pack and grant is a lot, and spends and holds take from what expires first, then granted, then purchased credit, oldest first. `GetBalance` splits what is available into `granted` and `purchased` and tells what expires next.
+- Grants that expire, with `expire_time`: every minute what is left of them is posted to `expired:<CUR>` as an `expiry` entry. Grants of `purchased` credit, posted from `opening:<CUR>`, for balances moved from another system.
+- Credit packs, `apps[].packs`: `ListPacks`, and `CreatePayment` with `pack`, which credits the pack's credit, in the price's currency or the app's own such as `PTS`, posted from `packs:<CUR>`. A refund of a pack's payment takes back its share of the credit. Payments, refunds and the `payment.*` events carry the pack and its credit.
+- `ListEntries` gives each entry's description: the spend's, the grant's reason or the pack's name.
+- `WECHAT_H5` for users behind a gateway: till takes `client_ip` from the signed `Identity-Client-Ip` the gateway forwards, not from the request, since a browser does not know its public address and a client could name any. Backends keep naming `client_ip`; users with an access token too.
+- `cmd/china-fake` and the image target `china-fake`: a fake of Alipay's gateway and WeChat Pay's API v3 for development and test platforms, with a cashier page, a page that lists and pays trades, a control API, and signed notifications posted to till. It keeps its keys in `-keys-dir` and writes the `[alipay]` and `[wechatpay]` sections that point till at it. `alipaytest` and `wechatpaytest` gain `Unstarted`, `Handler`, `UseKeys`, listings of their trades, and keep what each trade named.
+
+### Changed
+
+- `[stripe]` is optional: a till may take Alipay and WeChat Pay alone. Without Stripe, its flows and `SubscriptionService` fail with `TILL_UNSUPPORTED`, and apps may list no plans.
+- **Breaking:** `0001_init.sql` changed in place: payments and refunds have provider and pack columns, `stripe_events` is `provider_events`, and `credit_lots` and `credit_holds` keep the lots. Recreate the database.
+- **Breaking:** the ledger opens `opening`, `packs` and `expired` accounts per currency. `service.Service.Grant` takes a `GrantRequest`.
+- Requires the unreleased till/api with the new flows and fields.
+
 ## [0.7.0] - 2026-12-16
 
 Released as `v0.7.0`.

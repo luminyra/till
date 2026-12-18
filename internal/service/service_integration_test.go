@@ -117,6 +117,9 @@ func newEnv(t *testing.T) *env {
 			{ID: "team", Name: "Team", StripePrice: "price_team"},
 			{ID: "euro", Name: "Euro", StripePrice: "price_euro", UserSelectable: true},
 			{ID: "trial", Name: "Trial", StripePrice: "price_trial", TrialDays: 14, UserSelectable: true},
+		}, Packs: []domain.Pack{
+			{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true},
+			{ID: "pts-staff", Name: "Staff points", Amount: 100, Currency: "USD", Credit: 1000, CreditCurrency: "PTS"},
 		}}},
 	})
 	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
@@ -286,7 +289,7 @@ func TestAccess(t *testing.T) {
 	wantErr(t, "a user's refund", err, domain.ErrForbidden)
 	_, err = e.svc.Spend(e.ctx, alice, service.SpendRequest{ID: "s", Currency: "USD", Amount: 1})
 	wantErr(t, "a user's spend", err, domain.ErrForbidden)
-	_, err = e.svc.Grant(e.ctx, alice, "", "USD", 1, "g", "")
+	_, err = e.svc.Grant(e.ctx, alice, service.GrantRequest{Customer: "", Currency: "USD", Amount: 1, Key: "g", Reason: ""})
 	wantErr(t, "a user's grant", err, domain.ErrForbidden)
 	_, err = e.svc.Balance(e.ctx, alice, "bob", "USD")
 	wantErr(t, "another's balance", err, domain.ErrForbidden)
@@ -384,14 +387,14 @@ func TestTopUpCheckoutAndCredit(t *testing.T) {
 	wantErr(t, "a spend that is not", err, domain.ErrNotFound)
 
 	// A grant, once per key.
-	b, err = e.svc.Grant(e.ctx, backend, "alice", "USD", 500, "welcome", "welcome bonus")
+	b, err = e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "USD", Amount: 500, Key: "welcome", Reason: "welcome bonus"})
 	if err != nil || b.Balance != 10_000-1200-800+500 {
 		t.Fatalf("grant %+v, %v", b, err)
 	}
-	if _, err := e.svc.Grant(e.ctx, backend, "alice", "USD", 500, "welcome", "welcome bonus"); err != nil {
+	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "USD", Amount: 500, Key: "welcome", Reason: "welcome bonus"}); err != nil {
 		t.Fatalf("grant replay: %v", err)
 	}
-	_, err = e.svc.Grant(e.ctx, backend, "alice", "USD", 600, "welcome", "")
+	_, err = e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "USD", Amount: 600, Key: "welcome", Reason: ""})
 	wantErr(t, "another grant under the key", err, domain.ErrConflict)
 	want(t, "promotions", e.balance("promotions:USD"), 500)
 
@@ -736,7 +739,7 @@ func TestConcurrentCreate(t *testing.T) {
 	want(t, "Stripe keys", len(intents), 1)
 
 	// Concurrent spends never overdraw.
-	if _, err := e.svc.Grant(e.ctx, backend, "bob", "USD", 1000, "g", ""); err != nil {
+	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "bob", Currency: "USD", Amount: 1000, Key: "g", Reason: ""}); err != nil {
 		t.Fatal(err)
 	}
 	var ok atomic.Int32
