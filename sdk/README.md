@@ -21,9 +21,11 @@ p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
 // Give p.ClientSecret to Stripe.js, or send the customer to p.CheckoutUrl.
 ```
 
+With Alipay or WeChat Pay, in CNY, choose the flow: `FLOW_ALIPAY_PAGE` and `FLOW_ALIPAY_WAP` return `RedirectUrl`, Alipay's cashier; `FLOW_WECHAT_NATIVE` returns `CodeUrl` to show as a QR code; `FLOW_WECHAT_H5` returns `RedirectUrl` and needs `ClientIp`, the payer's address, which a backend passes on (a user's call through a gateway gets it from the gateway's signed identity); `FLOW_WECHAT_JSAPI` returns `Jsapi`, the parameters of `WeixinJSBridge`, and needs `PayerOpenid`.
+
 `Connect` takes the options of [trans/rpc](https://github.com/luminyra/trans) instead of gRPC dial options: with a discoverer, `Address` may be `disc:///till`, and [obs/oteltrans](https://github.com/luminyra/obs) `Client` adds tracing, a default deadline, retries of idempotent methods and a breaker.
 
-`client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit. `client.Subscriptions` lists the plans and subscribes customers to them:
+`client.Credits` reads, grants, spends, holds, captures and releases customers' prepaid credit; grants may expire, and spends use what expires first, then granted, then purchased credit. `client.Payments.ListPacks` lists the app's credit packs, which `CreatePaymentRequest.Pack` buys. `client.Subscriptions` lists the plans and subscribes customers to them:
 
 ```go
 sub, err := client.Subscriptions.CreateSubscription(ctx, &paymentv1.CreateSubscriptionRequest{

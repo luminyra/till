@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- `ExampleClient_china` and the README show payments with Alipay and WeChat Pay, through the flows, `redirect_url`, `code_url` and `jsapi` of till/api's `Payment`; requires the unreleased api module.
+- The README tells that a backend passes the payer's `ClientIp` for `FLOW_WECHAT_H5`, while till takes it from the gateway for users behind one.
+- `ExampleClient_packs` and an expiring grant in `ExampleClient_credit`; the README tells of packs and the order credit is spent in.
+
 ## [0.5.0] - 2026-12-16
 
 Released as `sdk/v0.5.0`.

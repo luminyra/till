@@ -4,10 +4,12 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	till "github.com/luminyra/till/sdk"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func ExampleDial() {
@@ -31,6 +33,27 @@ func ExampleDial() {
 	log.Print(p.GetId(), p.GetClientSecret())
 }
 
+func ExampleClient_china() {
+	client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: "till_sk_..."})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	ctx := context.Background()
+	// WeChat Pay's Native: show CodeUrl as a QR code. Alipay's cashier and
+	// WeChat Pay's H5 give RedirectUrl to open instead, and JSAPI gives
+	// Jsapi for WeixinJSBridge. Amounts are in fen.
+	p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
+		CustomerId: "user-42", Purpose: paymentv1.Purpose_PURPOSE_ORDER, Flow: paymentv1.Flow_FLOW_WECHAT_NATIVE,
+		Amount: 29900, Currency: "CNY", IdempotencyKey: "order-1002", Description: "Pro plan, one year",
+	})
+	if err != nil {
+		log.Print(err) // TILL_UNSUPPORTED when this till is not configured with WeChat Pay
+		return
+	}
+	log.Print(p.GetId(), p.GetCodeUrl(), p.GetExpireTime().AsTime())
+}
+
 func ExampleClient_credit() {
 	client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: "till_sk_..."})
 	if err != nil {
@@ -48,6 +71,41 @@ func ExampleClient_credit() {
 	if _, err := client.Credits.CaptureSpend(ctx, &paymentv1.CaptureSpendRequest{Id: "job-7", Amount: 320}); err != nil {
 		log.Print(err)
 	}
+	// A gift that expires in thirty days; spends use it before what the
+	// customer bought.
+	if _, err := client.Credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{
+		CustomerId: "user-42", Currency: "USD", Amount: 200, IdempotencyKey: "welcome-user-42",
+		Reason: "welcome", ExpireTime: timestamppb.New(time.Now().AddDate(0, 0, 30)),
+	}); err != nil {
+		log.Print(err)
+	}
+}
+
+func ExampleClient_packs() {
+	client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: "till_sk_..."})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	ctx := context.Background()
+	packs, err := client.Payments.ListPacks(ctx, &paymentv1.ListPacksRequest{})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	for _, p := range packs.GetPacks() {
+		log.Printf("%s: %d %s for %d %s", p.GetName(), p.GetCredit(), p.GetCreditCurrency(), p.GetAmount(), p.GetCurrency())
+	}
+	// Buy a pack with WeChat Pay's QR code: the payment's amount and
+	// currency are the pack's, and it credits the pack's credit once paid.
+	p, err := client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
+		CustomerId: "user-42", Pack: "points-100", Flow: paymentv1.Flow_FLOW_WECHAT_NATIVE, IdempotencyKey: "pack-order-7",
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	log.Print(p.GetCodeUrl())
 }
 
 func ExampleClient_subscriptions() {
