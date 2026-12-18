@@ -7,6 +7,10 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+Released as `v0.8.0`.
+
 ### Added
 
 - Alipay and WeChat Pay, next to Stripe, for payments in CNY. Flows `alipay_page` (alipay.trade.page.pay) and `alipay_wap` (alipay.trade.wap.pay), signed with RSA2, in public-key or certificate mode; `wechat_native`, `wechat_h5` and `wechat_jsapi` of WeChat Pay's API v3, signed with WECHATPAY2-SHA256-RSA2048 and verified with its platform certificates or public key. Trades are queried, closed when canceled or expired after `payments.trade_timeout`, and refunded, with their refunds queried, under till's IDs. Their notifications, at `alipay.notify_path` and `wechatpay.notify_path`, are verified, WeChat Pay's resources decrypted with the APIv3 key, and only tell till to read the trade from the provider. Payments post to `alipay:CNY` and `wechatpay:CNY`.
@@ -26,7 +30,8 @@ The `api` and `sdk` modules keep their own changelogs.
 - `[stripe]` is optional: a till may take Alipay and WeChat Pay alone. Without Stripe, its flows and `SubscriptionService` fail with `TILL_UNSUPPORTED`, and apps may list no plans.
 - **Breaking:** `0001_init.sql` changed in place: payments and refunds have provider and pack columns, `stripe_events` is `provider_events`, and `credit_lots` and `credit_holds` keep the lots. Recreate the database.
 - **Breaking:** the ledger opens `opening`, `packs` and `expired` accounts per currency. `service.Service.Grant` takes a `GrantRequest`.
-- Requires the unreleased till/api with the new flows and fields.
+- Requires api v0.4.0, ward api/v0.4.0, event/v0.2.0 and sdk/v0.8.0, srv v0.8.1, seal v0.9.0, hail v0.8.1, cask v0.6.0, book v0.2.0, trans v0.7.0 (the webhook client's guard is `trans/client`'s), trans/rpc v0.7.0, trans/rest v0.6.0 and obs/telemetry v0.8.0.
+- `till version` reports the VCS revision of a build without a module version, through `srv.Version`.
 
 ## [0.7.0] - 2026-12-16
 
