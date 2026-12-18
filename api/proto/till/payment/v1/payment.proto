@@ -9,7 +9,10 @@ import "trans/v1/access.proto";
 
 option go_package = "github.com/luminyra/till/api/gen/go/till/payment/v1;paymentv1";
 
-// PaymentService takes payments through Stripe for the apps till serves.
+// PaymentService takes payments through Stripe, Alipay and WeChat Pay for
+// the apps till serves. Which providers a till takes depends on its
+// configuration: a flow of a provider it is not configured with fails with
+// TILL_UNSUPPORTED.
 //
 // An app's backend calls it with one of the app's till keys, as
 // Authorization: Bearer <key>, and acts for any customer of the app. A
@@ -19,9 +22,12 @@ option go_package = "github.com/luminyra/till/api/gen/go/till/payment/v1;payment
 // their own payments.
 service PaymentService {
   // CreatePayment starts a payment and returns what the client needs to
-  // pay: a PaymentIntent's client_secret for Stripe Elements, or the URL
-  // of a Stripe Checkout page. Creating a payment again with the same
-  // idempotency_key returns the first one.
+  // pay: a PaymentIntent's client_secret for Stripe Elements, the URL of a
+  // Stripe Checkout page, the redirect_url of Alipay's cashier or WeChat
+  // Pay's H5 page, the code_url of WeChat Pay's Native QR code, or the
+  // jsapi parameters of WeChat Pay's JSAPI. Creating a payment again with
+  // the same idempotency_key returns the first one, with what to pay with
+  // made afresh when the provider's lasts a short time.
   rpc CreatePayment(CreatePaymentRequest) returns (Payment) {
     option (google.api.http) = {
       post: "/v1/payments"
@@ -68,6 +74,13 @@ service PaymentService {
     option (google.api.http) = {get: "/v1/payments/{payment_id}/refunds"};
     option (trans.v1.access) = {};
   }
+
+  // ListPacks lists the credit packs of the caller's app, and the flows
+  // this till takes. Users see the packs they may buy themselves.
+  rpc ListPacks(ListPacksRequest) returns (ListPacksResponse) {
+    option (google.api.http) = {get: "/v1/packs"};
+    option (trans.v1.access) = {};
+  }
 }
 
 // CreditService keeps customers' prepaid credit, in a double-entry ledger.
@@ -88,7 +101,9 @@ service CreditService {
   }
 
   // GrantCredit adds credit that nobody paid for, such as a promotion or a
-  // goodwill gesture. Only an app's backend grants.
+  // goodwill gesture, which may expire; or, with purchased, credit the
+  // customer paid for outside till, such as a balance carried over from
+  // another system. Only an app's backend grants.
   rpc GrantCredit(GrantCreditRequest) returns (Balance) {
     option (google.api.http) = {
       post: "/v1/customers/{customer_id}/balances/{currency}:grant"
@@ -100,7 +115,9 @@ service CreditService {
   // SpendCredit takes credit, at once or, with hold, by reserving it until
   // CaptureSpend or ReleaseSpend. It fails with TILL_INSUFFICIENT_CREDIT
   // when less is available. Only an app's backend spends. Spending again
-  // with the same id returns the first spend.
+  // with the same id returns the first spend. Credit is used in a fixed
+  // order: what expires first, then granted credit, then purchased
+  // credit, each oldest first.
   rpc SpendCredit(SpendCreditRequest) returns (Spend) {
     option (google.api.http) = {
       post: "/v1/customers/{customer_id}/balances/{currency}:spend"
@@ -140,6 +157,8 @@ service CreditService {
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
+// Subscriptions are Stripe's alone: a till without Stripe fails every call
+// with TILL_UNSUPPORTED.
 service SubscriptionService {
   // ListPlans lists the plans of the caller's app.
   rpc ListPlans(ListPlansRequest) returns (ListPlansResponse) {
@@ -222,7 +241,7 @@ enum Purpose {
   PURPOSE_SUBSCRIPTION = 3;
 }
 
-// Flow says how the customer pays.
+// Flow says how the customer pays, and so with which provider.
 enum Flow {
   // A PaymentIntent, confirmed by the client with Stripe.js or a mobile
   // SDK using client_secret.
@@ -230,18 +249,56 @@ enum Flow {
   FLOW_PAYMENT_INTENT = 1;
   // A Stripe Checkout page, at checkout_url.
   FLOW_CHECKOUT = 2;
+  // Alipay's cashier for computers, alipay.trade.page.pay: open
+  // redirect_url. CNY only.
+  FLOW_ALIPAY_PAGE = 3;
+  // Alipay's cashier for phones' browsers, alipay.trade.wap.pay: open
+  // redirect_url. CNY only.
+  FLOW_ALIPAY_WAP = 4;
+  // WeChat Pay's Native: show code_url as a QR code for WeChat to scan.
+  // CNY only.
+  FLOW_WECHAT_NATIVE = 5;
+  // WeChat Pay's H5, from a phone's browser outside WeChat: open
+  // redirect_url. Needs client_ip, which till takes from the gateway for
+  // users behind one. CNY only.
+  FLOW_WECHAT_H5 = 6;
+  // WeChat Pay's JSAPI, inside WeChat: pass jsapi to
+  // WeixinJSBridge.invoke("getBrandWCPayRequest") or wx.chooseWXPay.
+  // Needs payer_openid. CNY only.
+  FLOW_WECHAT_JSAPI = 7;
+}
+
+// Provider is who takes the money of a payment.
+enum Provider {
+  PROVIDER_UNSPECIFIED = 0;
+  PROVIDER_STRIPE = 1;
+  PROVIDER_ALIPAY = 2;
+  PROVIDER_WECHATPAY = 3;
+}
+
+// WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI, signed by
+// till, named as WeixinJSBridge takes them.
+message WeChatJSAPIParams {
+  string app_id = 1;
+  string time_stamp = 2;
+  string nonce_str = 3;
+  // package is prepay_id=...
+  string package = 4;
+  string sign_type = 5;
+  string pay_sign = 6;
 }
 
 // PaymentStatus is where a payment stands.
 enum PaymentStatus {
   PAYMENT_STATUS_UNSPECIFIED = 0;
-  // Recorded, but Stripe has not been reached yet; till keeps trying.
+  // Recorded, but the provider has not been reached yet; till keeps trying.
   PAYMENT_STATUS_PENDING = 1;
   // Waiting for the customer to pay, or to pay again after a failure.
   PAYMENT_STATUS_REQUIRES_PAYMENT = 2;
   // Waiting for the customer to authenticate, such as with 3-D Secure.
   PAYMENT_STATUS_REQUIRES_ACTION = 3;
-  // Paid, and Stripe is confirming it, as with bank debits.
+  // Paid, and the provider is confirming it, as with bank debits or a
+  // WeChat payer entering their password.
   PAYMENT_STATUS_PROCESSING = 4;
   // Paid. Only a succeeded payment is refunded.
   PAYMENT_STATUS_SUCCEEDED = 5;
@@ -284,6 +341,31 @@ message Payment {
   google.protobuf.Timestamp create_time = 20;
   google.protobuf.Timestamp update_time = 21;
   google.protobuf.Timestamp succeed_time = 22;
+  // provider takes the money; the flow decides it.
+  Provider provider = 23;
+  // provider_trade_id is the trade of Alipay, trade_no, or WeChat Pay,
+  // transaction_id, once the customer paid. Their trades' out_trade_no is
+  // the payment's id.
+  string provider_trade_id = 24;
+  // redirect_url is the page the customer opens: Alipay's cashier, or
+  // WeChat Pay's H5 page, which lasts five minutes: call CreatePayment
+  // again with the same idempotency_key for a fresh one.
+  string redirect_url = 25;
+  // code_url is WeChat Pay's Native URL, weixin://..., to show as a QR
+  // code.
+  string code_url = 26;
+  // jsapi are the parameters of WeChat Pay's JSAPI. Like client_secret,
+  // they are given to the customer who pays, and to nobody else.
+  WeChatJSAPIParams jsapi = 27;
+  // expire_time is when an Alipay or WeChat Pay trade can no longer be
+  // paid; till closes it then.
+  google.protobuf.Timestamp expire_time = 28;
+  // pack is the credit pack the payment buys; empty for other payments.
+  string pack = 29;
+  // credit is what the pack credits, in credit_currency, once the payment
+  // succeeds.
+  int64 credit = 30;
+  string credit_currency = 31;
 }
 
 message CreatePaymentRequest {
@@ -301,11 +383,51 @@ message CreatePaymentRequest {
   // retry returns the first payment. It is required.
   string idempotency_key = 9;
   // success_url and cancel_url are where Stripe Checkout sends the
-  // customer back, for the checkout flow.
+  // customer back, for the checkout flow. For Alipay, success_url is its
+  // return_url, and cancel_url the quit_url of its cashier for phones;
+  // empty takes till's configured return_url.
   string success_url = 10;
   string cancel_url = 11;
   // receipt_email, when set, gets Stripe's receipt.
   string receipt_email = 12;
+  // client_ip is the payer's IP address, which WeChat Pay's H5 requires.
+  // Backends name it. For a user who calls through a gateway that signs
+  // the identity, till takes the address the gateway signed and ignores
+  // this field.
+  string client_ip = 13;
+  // payer_openid is the payer's openid in the official account of
+  // till's wechatpay.jsapi_app_id, which WeChat Pay's JSAPI requires.
+  string payer_openid = 14;
+  // pack buys one of the app's credit packs: the payment is a top-up of
+  // the pack's amount and currency, which may be left out, and credits the
+  // pack's credit in its credit_currency. Users buy the packs they may
+  // select; purpose may be left unspecified.
+  string pack = 15;
+}
+
+// Pack is a fixed amount of credit an app sells for a fixed price, as
+// configured in till. Its credit may be in a currency of the app's own,
+// such as points, that nobody pays in.
+message Pack {
+  // id is the app's name for the pack, as configured.
+  string id = 1;
+  string name = 2;
+  // amount is the price, in currency's smallest unit.
+  int64 amount = 3;
+  string currency = 4;
+  // credit is what the pack credits, in credit_currency.
+  int64 credit = 5;
+  string credit_currency = 6;
+  // user_selectable is true when users may buy it themselves.
+  bool user_selectable = 7;
+}
+
+message ListPacksRequest {}
+
+message ListPacksResponse {
+  repeated Pack packs = 1;
+  // flows are the flows this till takes payments with.
+  repeated Flow flows = 2;
 }
 
 message GetPaymentRequest {
@@ -335,7 +457,7 @@ message CancelPaymentRequest {
 // RefundStatus is where a refund stands.
 enum RefundStatus {
   REFUND_STATUS_UNSPECIFIED = 0;
-  // Asked of Stripe, not yet confirmed.
+  // Asked of the provider, not yet confirmed.
   REFUND_STATUS_PENDING = 1;
   REFUND_STATUS_SUCCEEDED = 2;
   REFUND_STATUS_FAILED = 3;
@@ -354,6 +476,13 @@ message Refund {
   string stripe_refund_id = 8;
   google.protobuf.Timestamp create_time = 9;
   google.protobuf.Timestamp update_time = 10;
+  // provider_refund_id is WeChat Pay's refund_id or Alipay's trade_no,
+  // once the provider accepted the refund. Their refunds' out_refund_no
+  // and out_request_no are the refund's id.
+  string provider_refund_id = 11;
+  // credit is what the refund of a pack takes back of the pack's credit,
+  // in the pack's credit_currency: its share of what the pack credited.
+  int64 credit = 12;
 }
 
 message RefundPaymentRequest {
@@ -383,6 +512,14 @@ message Balance {
   int64 balance = 3;
   int64 available = 4;
   int64 held = 5;
+  // granted and purchased split available: what grants gave, and what
+  // top-ups, packs and purchased grants bought.
+  int64 granted = 6;
+  int64 purchased = 7;
+  // expiring is what of available expires first, at next_expire_time;
+  // zero when nothing expires.
+  int64 expiring = 8;
+  google.protobuf.Timestamp next_expire_time = 9;
 }
 
 message GetBalanceRequest {
@@ -393,15 +530,19 @@ message GetBalanceRequest {
 // Entry is one change of a customer's credit.
 message Entry {
   int64 seq = 1;
-  // kind is top_up, refund, grant or spend.
+  // kind is top_up, refund, grant, spend or expiry.
   string kind = 2;
   // amount is the change, negative when credit was taken.
   int64 amount = 3;
   // balance is the credit after it.
   int64 balance = 4;
-  // reference is the payment, refund, grant or spend that made it.
+  // reference is the payment, refund, grant or spend that made it; for an
+  // expiry, the grant that expired.
   string reference = 5;
   google.protobuf.Timestamp create_time = 6;
+  // description is the spend's description, the grant's reason or the
+  // pack's name.
+  string description = 7;
 }
 
 message ListEntriesRequest {
@@ -424,6 +565,14 @@ message GrantCreditRequest {
   // idempotency_key names the grant, so that a retry grants once.
   string idempotency_key = 4;
   string reason = 5;
+  // expire_time, when set, is when what is left of the grant expires. It
+  // is in the future, within ten years.
+  google.protobuf.Timestamp expire_time = 6;
+  // purchased marks credit the customer paid for outside till, such as an
+  // opening balance moved from another system: it is used after granted
+  // credit, counts as purchased and never expires. It is posted from the
+  // opening account instead of promotions.
+  bool purchased = 7;
 }
 
 // SpendStatus is where a spend stands.
@@ -519,7 +668,7 @@ message ListPlansResponse {
 // SubscriptionStatus is where a subscription stands, as Stripe says.
 enum SubscriptionStatus {
   SUBSCRIPTION_STATUS_UNSPECIFIED = 0;
-  // Recorded, but Stripe has not been reached yet; till keeps trying.
+  // Recorded, but the provider has not been reached yet; till keeps trying.
   SUBSCRIPTION_STATUS_PENDING = 1;
   // Waiting for the first invoice to be paid.
   SUBSCRIPTION_STATUS_INCOMPLETE = 2;

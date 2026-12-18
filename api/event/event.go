@@ -167,9 +167,19 @@ type Payment struct {
 	FailureMessage string            `json:"failure_message,omitempty"`
 	Disputed       bool              `json:"disputed"`
 	// StripePaymentIntentID is the PaymentIntent that paid it.
-	StripePaymentIntentID string    `json:"stripe_payment_intent_id,omitempty"`
-	CreatedAt             time.Time `json:"created_at"`
-	SucceededAt           time.Time `json:"succeeded_at,omitzero"`
+	StripePaymentIntentID string `json:"stripe_payment_intent_id,omitempty"`
+	// Provider is stripe, alipay or wechatpay.
+	Provider string `json:"provider,omitempty"`
+	// ProviderTradeID is the trade of Alipay, trade_no, or WeChat Pay,
+	// transaction_id, that paid it.
+	ProviderTradeID string `json:"provider_trade_id,omitempty"`
+	// Pack is the credit pack the payment buys, which credits Credit in
+	// CreditCurrency.
+	Pack           string    `json:"pack,omitempty"`
+	Credit         int64     `json:"credit,omitempty"`
+	CreditCurrency string    `json:"credit_currency,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	SucceededAt    time.Time `json:"succeeded_at,omitzero"`
 }
 
 // Refund is a refund as an event tells of it.
@@ -179,11 +189,13 @@ type Refund struct {
 	Amount    int64  `json:"amount"`
 	Currency  string `json:"currency"`
 	// Status is pending, succeeded, failed or canceled.
-	Status         string    `json:"status"`
-	Reason         string    `json:"reason,omitempty"`
-	FailureReason  string    `json:"failure_reason,omitempty"`
-	StripeRefundID string    `json:"stripe_refund_id,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	Status         string `json:"status"`
+	Reason         string `json:"reason,omitempty"`
+	FailureReason  string `json:"failure_reason,omitempty"`
+	StripeRefundID string `json:"stripe_refund_id,omitempty"`
+	// ProviderRefundID is WeChat Pay's refund_id or Alipay's trade_no.
+	ProviderRefundID string    `json:"provider_refund_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // Subscription is a subscription as an event tells of it.

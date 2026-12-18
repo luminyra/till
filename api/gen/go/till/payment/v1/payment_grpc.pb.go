@@ -25,13 +25,17 @@ const (
 	PaymentService_CancelPayment_FullMethodName = "/till.payment.v1.PaymentService/CancelPayment"
 	PaymentService_RefundPayment_FullMethodName = "/till.payment.v1.PaymentService/RefundPayment"
 	PaymentService_ListRefunds_FullMethodName   = "/till.payment.v1.PaymentService/ListRefunds"
+	PaymentService_ListPacks_FullMethodName     = "/till.payment.v1.PaymentService/ListPacks"
 )
 
 // PaymentServiceClient is the client API for PaymentService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// PaymentService takes payments through Stripe for the apps till serves.
+// PaymentService takes payments through Stripe, Alipay and WeChat Pay for
+// the apps till serves. Which providers a till takes depends on its
+// configuration: a flow of a provider it is not configured with fails with
+// TILL_UNSUPPORTED.
 //
 // An app's backend calls it with one of the app's till keys, as
 // Authorization: Bearer <key>, and acts for any customer of the app. A
@@ -41,9 +45,12 @@ const (
 // their own payments.
 type PaymentServiceClient interface {
 	// CreatePayment starts a payment and returns what the client needs to
-	// pay: a PaymentIntent's client_secret for Stripe Elements, or the URL
-	// of a Stripe Checkout page. Creating a payment again with the same
-	// idempotency_key returns the first one.
+	// pay: a PaymentIntent's client_secret for Stripe Elements, the URL of a
+	// Stripe Checkout page, the redirect_url of Alipay's cashier or WeChat
+	// Pay's H5 page, the code_url of WeChat Pay's Native QR code, or the
+	// jsapi parameters of WeChat Pay's JSAPI. Creating a payment again with
+	// the same idempotency_key returns the first one, with what to pay with
+	// made afresh when the provider's lasts a short time.
 	CreatePayment(ctx context.Context, in *CreatePaymentRequest, opts ...grpc.CallOption) (*Payment, error)
 	// GetPayment returns a payment.
 	GetPayment(ctx context.Context, in *GetPaymentRequest, opts ...grpc.CallOption) (*Payment, error)
@@ -58,6 +65,9 @@ type PaymentServiceClient interface {
 	RefundPayment(ctx context.Context, in *RefundPaymentRequest, opts ...grpc.CallOption) (*Refund, error)
 	// ListRefunds lists the refunds of a payment, oldest first.
 	ListRefunds(ctx context.Context, in *ListRefundsRequest, opts ...grpc.CallOption) (*ListRefundsResponse, error)
+	// ListPacks lists the credit packs of the caller's app, and the flows
+	// this till takes. Users see the packs they may buy themselves.
+	ListPacks(ctx context.Context, in *ListPacksRequest, opts ...grpc.CallOption) (*ListPacksResponse, error)
 }
 
 type paymentServiceClient struct {
@@ -128,11 +138,24 @@ func (c *paymentServiceClient) ListRefunds(ctx context.Context, in *ListRefundsR
 	return out, nil
 }
 
+func (c *paymentServiceClient) ListPacks(ctx context.Context, in *ListPacksRequest, opts ...grpc.CallOption) (*ListPacksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPacksResponse)
+	err := c.cc.Invoke(ctx, PaymentService_ListPacks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PaymentServiceServer is the server API for PaymentService service.
 // All implementations must embed UnimplementedPaymentServiceServer
 // for forward compatibility.
 //
-// PaymentService takes payments through Stripe for the apps till serves.
+// PaymentService takes payments through Stripe, Alipay and WeChat Pay for
+// the apps till serves. Which providers a till takes depends on its
+// configuration: a flow of a provider it is not configured with fails with
+// TILL_UNSUPPORTED.
 //
 // An app's backend calls it with one of the app's till keys, as
 // Authorization: Bearer <key>, and acts for any customer of the app. A
@@ -142,9 +165,12 @@ func (c *paymentServiceClient) ListRefunds(ctx context.Context, in *ListRefundsR
 // their own payments.
 type PaymentServiceServer interface {
 	// CreatePayment starts a payment and returns what the client needs to
-	// pay: a PaymentIntent's client_secret for Stripe Elements, or the URL
-	// of a Stripe Checkout page. Creating a payment again with the same
-	// idempotency_key returns the first one.
+	// pay: a PaymentIntent's client_secret for Stripe Elements, the URL of a
+	// Stripe Checkout page, the redirect_url of Alipay's cashier or WeChat
+	// Pay's H5 page, the code_url of WeChat Pay's Native QR code, or the
+	// jsapi parameters of WeChat Pay's JSAPI. Creating a payment again with
+	// the same idempotency_key returns the first one, with what to pay with
+	// made afresh when the provider's lasts a short time.
 	CreatePayment(context.Context, *CreatePaymentRequest) (*Payment, error)
 	// GetPayment returns a payment.
 	GetPayment(context.Context, *GetPaymentRequest) (*Payment, error)
@@ -159,6 +185,9 @@ type PaymentServiceServer interface {
 	RefundPayment(context.Context, *RefundPaymentRequest) (*Refund, error)
 	// ListRefunds lists the refunds of a payment, oldest first.
 	ListRefunds(context.Context, *ListRefundsRequest) (*ListRefundsResponse, error)
+	// ListPacks lists the credit packs of the caller's app, and the flows
+	// this till takes. Users see the packs they may buy themselves.
+	ListPacks(context.Context, *ListPacksRequest) (*ListPacksResponse, error)
 	mustEmbedUnimplementedPaymentServiceServer()
 }
 
@@ -186,6 +215,9 @@ func (UnimplementedPaymentServiceServer) RefundPayment(context.Context, *RefundP
 }
 func (UnimplementedPaymentServiceServer) ListRefunds(context.Context, *ListRefundsRequest) (*ListRefundsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListRefunds not implemented")
+}
+func (UnimplementedPaymentServiceServer) ListPacks(context.Context, *ListPacksRequest) (*ListPacksResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListPacks not implemented")
 }
 func (UnimplementedPaymentServiceServer) mustEmbedUnimplementedPaymentServiceServer() {}
 func (UnimplementedPaymentServiceServer) testEmbeddedByValue()                        {}
@@ -316,6 +348,24 @@ func _PaymentService_ListRefunds_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PaymentService_ListPacks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPacksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).ListPacks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_ListPacks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).ListPacks(ctx, req.(*ListPacksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PaymentService_ServiceDesc is the grpc.ServiceDesc for PaymentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -347,6 +397,10 @@ var PaymentService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListRefunds",
 			Handler:    _PaymentService_ListRefunds_Handler,
 		},
+		{
+			MethodName: "ListPacks",
+			Handler:    _PaymentService_ListPacks_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "till/payment/v1/payment.proto",
@@ -376,12 +430,16 @@ type CreditServiceClient interface {
 	// ListEntries lists the changes of a customer's credit, newest first.
 	ListEntries(ctx context.Context, in *ListEntriesRequest, opts ...grpc.CallOption) (*ListEntriesResponse, error)
 	// GrantCredit adds credit that nobody paid for, such as a promotion or a
-	// goodwill gesture. Only an app's backend grants.
+	// goodwill gesture, which may expire; or, with purchased, credit the
+	// customer paid for outside till, such as a balance carried over from
+	// another system. Only an app's backend grants.
 	GrantCredit(ctx context.Context, in *GrantCreditRequest, opts ...grpc.CallOption) (*Balance, error)
 	// SpendCredit takes credit, at once or, with hold, by reserving it until
 	// CaptureSpend or ReleaseSpend. It fails with TILL_INSUFFICIENT_CREDIT
 	// when less is available. Only an app's backend spends. Spending again
-	// with the same id returns the first spend.
+	// with the same id returns the first spend. Credit is used in a fixed
+	// order: what expires first, then granted credit, then purchased
+	// credit, each oldest first.
 	SpendCredit(ctx context.Context, in *SpendCreditRequest, opts ...grpc.CallOption) (*Spend, error)
 	// GetSpend returns a spend.
 	GetSpend(ctx context.Context, in *GetSpendRequest, opts ...grpc.CallOption) (*Spend, error)
@@ -483,12 +541,16 @@ type CreditServiceServer interface {
 	// ListEntries lists the changes of a customer's credit, newest first.
 	ListEntries(context.Context, *ListEntriesRequest) (*ListEntriesResponse, error)
 	// GrantCredit adds credit that nobody paid for, such as a promotion or a
-	// goodwill gesture. Only an app's backend grants.
+	// goodwill gesture, which may expire; or, with purchased, credit the
+	// customer paid for outside till, such as a balance carried over from
+	// another system. Only an app's backend grants.
 	GrantCredit(context.Context, *GrantCreditRequest) (*Balance, error)
 	// SpendCredit takes credit, at once or, with hold, by reserving it until
 	// CaptureSpend or ReleaseSpend. It fails with TILL_INSUFFICIENT_CREDIT
 	// when less is available. Only an app's backend spends. Spending again
-	// with the same id returns the first spend.
+	// with the same id returns the first spend. Credit is used in a fixed
+	// order: what expires first, then granted credit, then purchased
+	// credit, each oldest first.
 	SpendCredit(context.Context, *SpendCreditRequest) (*Spend, error)
 	// GetSpend returns a spend.
 	GetSpend(context.Context, *GetSpendRequest) (*Spend, error)
@@ -735,6 +797,8 @@ const (
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
+// Subscriptions are Stripe's alone: a till without Stripe fails every call
+// with TILL_UNSUPPORTED.
 type SubscriptionServiceClient interface {
 	// ListPlans lists the plans of the caller's app.
 	ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error)
@@ -749,7 +813,8 @@ type SubscriptionServiceClient interface {
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(ctx context.Context, in *ListSubscriptionsRequest, opts ...grpc.CallOption) (*ListSubscriptionsResponse, error)
 	// ChangeSubscription moves a subscription to another plan of the same
-	// currency and interval kind, prorated as Stripe prorates.
+	// currency, prorated as Stripe prorates. Changing again with the same
+	// idempotency_key returns the subscription without changing it twice.
 	ChangeSubscription(ctx context.Context, in *ChangeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.
@@ -859,6 +924,8 @@ func (c *subscriptionServiceClient) ListInvoices(ctx context.Context, in *ListIn
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
+// Subscriptions are Stripe's alone: a till without Stripe fails every call
+// with TILL_UNSUPPORTED.
 type SubscriptionServiceServer interface {
 	// ListPlans lists the plans of the caller's app.
 	ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error)
@@ -873,7 +940,8 @@ type SubscriptionServiceServer interface {
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsResponse, error)
 	// ChangeSubscription moves a subscription to another plan of the same
-	// currency and interval kind, prorated as Stripe prorates.
+	// currency, prorated as Stripe prorates. Changing again with the same
+	// idempotency_key returns the subscription without changing it twice.
 	ChangeSubscription(context.Context, *ChangeSubscriptionRequest) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.

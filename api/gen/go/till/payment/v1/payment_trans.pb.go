@@ -25,6 +25,7 @@ func RegisterPaymentServiceTrans(gw *rest.Gateway, impl PaymentServiceServer) er
 			rest.Unary("POST /v1/payments/{id}:cancel", client.CancelPayment, rest.Body("*")),
 			rest.Unary("POST /v1/payments/{payment_id}/refunds", client.RefundPayment, rest.Body("*")),
 			rest.Unary("GET /v1/payments/{payment_id}/refunds", client.ListRefunds),
+			rest.Unary("GET /v1/packs", client.ListPacks),
 		},
 	})
 }

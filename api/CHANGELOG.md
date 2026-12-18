@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Flow`: `FLOW_ALIPAY_PAGE`, `FLOW_ALIPAY_WAP`, `FLOW_WECHAT_NATIVE`, `FLOW_WECHAT_H5` and `FLOW_WECHAT_JSAPI`, for payments with Alipay and WeChat Pay in CNY.
+- `Provider` and `WeChatJSAPIParams`.
+- `Payment`: `provider`, `provider_trade_id`, `redirect_url`, `code_url`, `jsapi` and `expire_time`. `CreatePaymentRequest`: `client_ip`, for WeChat Pay's H5, and `payer_openid`, for its JSAPI. `Refund`: `provider_refund_id`.
+- `event`: `Payment.Provider`, `Payment.ProviderTradeID` and `Refund.ProviderRefundID`.
+- `ListPacks`, `Pack`; `CreatePaymentRequest.pack`; `Payment.pack`, `credit` and `credit_currency`; `Refund.credit`. `event`: `Payment.Pack`, `Credit` and `CreditCurrency`.
+- `CreatePaymentRequest.client_ip` and `FLOW_WECHAT_H5` document that till takes a gateway user's address from the signed identity instead; comments only.
+- `GrantCreditRequest.expire_time` and `purchased`; `Balance.granted`, `purchased`, `expiring` and `next_expire_time`; `Entry.description`, and the entry kind `expiry`.
+
 ## [0.3.0] - 2026-12-16
 
 Released as `api/v0.3.0`.
