@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+Released as `api/v0.4.0`.
+
 ### Added
 
 - `Flow`: `FLOW_ALIPAY_PAGE`, `FLOW_ALIPAY_WAP`, `FLOW_WECHAT_NATIVE`, `FLOW_WECHAT_H5` and `FLOW_WECHAT_JSAPI`, for payments with Alipay and WeChat Pay in CNY.
@@ -11,6 +15,10 @@
 - `ListPacks`, `Pack`; `CreatePaymentRequest.pack`; `Payment.pack`, `credit` and `credit_currency`; `Refund.credit`. `event`: `Payment.Pack`, `Credit` and `CreditCurrency`.
 - `CreatePaymentRequest.client_ip` and `FLOW_WECHAT_H5` document that till takes a gateway user's address from the signed identity instead; comments only.
 - `GrantCreditRequest.expire_time` and `purchased`; `Balance.granted`, `purchased`, `expiring` and `next_expire_time`; `Entry.description`, and the entry kind `expiry`.
+
+### Changed
+
+- Requires trans/rest v0.6.0 and trans/proto v0.3.4.
 
 ## [0.3.0] - 2026-12-16
 
