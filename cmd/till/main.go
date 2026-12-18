@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 
 	"github.com/luminyra/srv"
 	"github.com/luminyra/till/internal/rpc"
@@ -39,10 +38,10 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		_, err := fmt.Fprintln(stdout, newKey())
 		return err
 	case "version":
-		_, err := fmt.Fprintln(stdout, version())
+		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err
 	}
-	return till.Run(ctx, args, till.Options{Version: version(), Lookup: lookup})
+	return till.Run(ctx, args, till.Options{Version: srv.Version(), Lookup: lookup})
 }
 
 func check(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
@@ -62,10 +61,3 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 
 // newKey returns a till key: the prefix and 32 random characters.
 func newKey() string { return rpc.KeyPrefix + rand.Text() }
-
-func version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
-}

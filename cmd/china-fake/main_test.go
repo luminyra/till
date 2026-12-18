@@ -35,6 +35,15 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	keysDir = filepath.Join(dir, "keys")
+	// The keys are the process's from the first fake that signs, so set
+	// them before any test, in whatever order the tests run.
+	ks, err := loadKeys(keysDir)
+	if err == nil {
+		err = useKeys(ks)
+	}
+	if err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

@@ -48,7 +48,7 @@ import (
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/stripe"
-	"github.com/luminyra/trans"
+	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
@@ -202,7 +202,10 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		// within its own timeout.
 		life.WithdrawTimeout = cmp.Or(cfg.Discovery.Announce.Timeout, 5*time.Second)
 	}
-	lifecycle := srv.New(life)
+	lifecycle, err := srv.New(life)
+	if err != nil {
+		return srv.UsageError(fmt.Errorf("lifecycle: %w", err))
+	}
 	lifecycle.Check("postgres", db.Ping)
 	addrs := map[string]func() net.Addr{}
 	if !cfg.Internal.Disabled {
@@ -590,7 +593,7 @@ func webhookClient(private bool) (*http.Client, error) {
 	if private {
 		return &http.Client{Transport: base, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 	}
-	guard, err := trans.NewGuard(trans.GuardConfig{MaxRedirects: -1})
+	guard, err := transclient.NewGuard(transclient.GuardConfig{MaxRedirects: -1})
 	if err != nil {
 		return nil, err
 	}
