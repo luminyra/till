@@ -8,3 +8,4 @@
 *.out
 *.test
 bin/
+!internal/provider/testdata/*.pem
