@@ -133,8 +133,8 @@ type Plan struct {
 // Webhooks are.
 type AppWebhook struct {
 	URL string `toml:"url"`
-	// Secrets sign the requests, whsec_ and base64; the first signs, all
-	// are sent while a secret rotates.
+	// Secrets sign the requests, whsec_ and base64 of at least 16 bytes;
+	// the first signs, all are sent while a secret rotates.
 	Secrets []string `toml:"secrets" secret:"true"`
 	// Types, when not empty, are the event types sent: exact, or a prefix
 	// ending in *, such as payment.*.
@@ -367,7 +367,7 @@ func (c *Config) Validate() error {
 			}
 			for j, s := range a.Webhook.Secrets {
 				if _, err := hail.ParseSecret(s); err != nil {
-					p.add(at(field+".webhook.secrets", j), "must be a webhook secret, whsec_ and base64")
+					p.add(at(field+".webhook.secrets", j), "must be a webhook secret, whsec_ and base64 of at least 16 bytes")
 				}
 			}
 			for j, pattern := range a.Webhook.Types {

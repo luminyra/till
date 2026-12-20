@@ -177,6 +177,8 @@ With `push.enabled`, till tells a customer's connected devices at once when thei
 | `service<<16 \| 2` | `PaymentPush` | A payment changed. |
 | `service<<16 \| 3` | `SubscriptionPush` | A subscription changed. |
 
+till opens pier's routes bucket read-only and never creates it: until a pier node has created it, pushes are dropped and the SDK binds again later, so till's NATS user needs only to read the bucket and publish to the node inboxes.
+
 `service` is `push.service`, 16 by default, which pier must not route to a backend. Client secrets are left out. Pushes are sent after commit, at most once and best effort: one that cannot be delivered is dropped, and a client reads the state again when it reconnects.
 
 ## Events

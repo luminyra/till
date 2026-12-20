@@ -8,7 +8,7 @@ top_up = { currencies = ["usd"], min = 500, max = 50000 }
 
 [apps.webhook]
 url = "https://shop.example.com/hooks/till"
-secrets = ["whsec_replace_with_a_base64_secret"]
+secrets = ["whsec_replace_with_a_base64_secret"]  # at least 16 bytes: whsec_$(openssl rand -base64 32)
 types = ["payment.*", "refund.*", "subscription.*", "invoice.*"]
 
 # Plans: a recurring Stripe Price each, priced from Stripe.

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
+Released as `sdk/v0.6.1`.
+
+### Changed
+
+- Dependencies are updated to their latest releases. With hail v0.9.1 and later, `Webhook.Handler` refuses a secret that decodes to fewer than 16 bytes (`hail.ErrSecretTooShort`) instead of verifying with it.
+- Requires till/api v0.4.1.
+
 ## [0.6.0] - 2026-12-18
 
 Released as `sdk/v0.6.0`.
