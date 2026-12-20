@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-21
+
+Released as `api/v0.4.1`.
+
+### Changed
+
+- Requires trans/rest v0.6.1.
+
 ## [0.4.0] - 2026-12-18
 
 Released as `api/v0.4.0`.
