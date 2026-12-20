@@ -152,7 +152,7 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p *domain.
 		}
 		p.SettleRefund(rf, status, reason, s.now())
 	} else {
-		if err := s.postRefund(ctx, *rf, *p); err != nil {
+		if err := s.postRefund(ctx, rf, *p); err != nil {
 			return err
 		}
 		p.SettleRefund(rf, status, reason, s.now())
@@ -171,8 +171,9 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p *domain.
 }
 
 // postRefund posts a refund that succeeded: an order's or a subscription's
-// reduces income, a top-up's takes back the credit it bought.
-func (s *Service) postRefund(ctx context.Context, rf domain.Refund, p domain.Payment) error {
+// reduces income, a top-up's takes back the credit it bought. For a pack
+// refunded in Stripe's dashboard it sets rf.Credit to the credit taken back.
+func (s *Service) postRefund(ctx context.Context, rf *domain.Refund, p domain.Payment) error {
 	stripeAccount := domain.BalanceAccount(p.Provider, rf.Currency)
 	meta := map[string]string{"payment": p.ID(), "refund": rf.ID}
 	if p.Purpose != domain.TopUp || p.Pack != "" {
@@ -235,8 +236,10 @@ func lotsForRefund(lots []domain.Lot, p domain.Payment) []domain.Lot {
 
 // takeRefundCredit takes back the credit of a refund that succeeded: what
 // its hold reserved, or, for one made in Stripe's dashboard, what is still
-// there, writing off a top-up's refund whose credit was spent.
-func (s *Service) takeRefundCredit(ctx context.Context, rf domain.Refund, p domain.Payment, id, to string, meta map[string]string) error {
+// there, writing off a top-up's refund whose credit was spent. A pack's
+// dashboard refund takes its share net of what the payment's other refunds
+// took or hold, and records it in rf.Credit.
+func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p domain.Payment, id, to string, meta map[string]string) error {
 	currency := creditCurrency(p)
 	account, err := s.ledger.Open(ctx, domain.CreditAccount(p.App, p.Customer, currency))
 	if err != nil {
@@ -258,7 +261,12 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf domain.Refund, p doma
 	// there, and write the refund off if it was spent.
 	amount := rf.Amount
 	if p.Pack != "" {
-		amount = domain.RefundCredit(p, rf.Amount, 0, 0)
+		refunds, err := s.store.Refunds(ctx, p.ID())
+		if err != nil {
+			return err
+		}
+		pending, taken := refundCredits(refunds, rf.ID)
+		amount = domain.RefundCredit(p, rf.Amount, pending, taken)
 		if amount == 0 {
 			return nil
 		}
@@ -280,8 +288,30 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf domain.Refund, p doma
 	} else if err := s.takeLots(ctx, account.ID, lotsForRefund(lots, p), amount, ""); err != nil {
 		return err
 	}
-	_, err = s.ledger.Post(ctx, book.Transfer{ID: id, Debit: from, Credit: to, Amount: amount, Code: code, Metadata: meta})
-	return err
+	if _, err = s.ledger.Post(ctx, book.Transfer{ID: id, Debit: from, Credit: to, Amount: amount, Code: code, Metadata: meta}); err != nil {
+		return err
+	}
+	if p.Pack != "" {
+		rf.Credit = amount
+	}
+	return nil
+}
+
+// refundCredits sums, over a payment's refunds other than skip, the amount
+// still pending and the credit taken back by those pending or succeeded.
+func refundCredits(refunds []domain.Refund, skip string) (pending, taken int64) {
+	for _, other := range refunds {
+		if other.ID == skip {
+			continue
+		}
+		if other.Status == domain.RefundPending {
+			pending += other.Amount
+		}
+		if other.Status == domain.RefundPending || other.Status == domain.RefundSucceeded {
+			taken += other.Credit
+		}
+	}
+	return pending, taken
 }
 
 // Refunds lists the refunds of a payment the caller may see.

@@ -527,6 +527,26 @@ func (s *Server) Pay(piID, method string) {
 	s.pay(pi, method)
 }
 
+// NewIntent makes an intent outside till, as another integration of the
+// account or someone with its key can, and returns its ID.
+func (s *Server) NewIntent(amount int64, currency string, meta map[string]string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.newIntent(amount, currency, meta).ID
+}
+
+// SetAmount changes what an intent not yet paid asks for, as an update
+// through Stripe's API does.
+func (s *Server) SetAmount(piID string, amount int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pi, ok := s.intents[piID]
+	if !ok {
+		panic("stripetest: no intent " + piID)
+	}
+	pi.Amount = amount
+}
+
 // Intent returns an intent as Stripe shows it.
 func (s *Server) Intent(piID string) stripe.PaymentIntent {
 	s.mu.Lock()

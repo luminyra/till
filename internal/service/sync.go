@@ -31,7 +31,8 @@ func statusOf(pi stripe.PaymentIntent) domain.Status {
 // intentState returns what Stripe says of a PaymentIntent, as the
 // payment takes it.
 func intentState(pi stripe.PaymentIntent) domain.IntentState {
-	st := domain.IntentState{ID: pi.ID, Status: statusOf(pi), ClientSecret: pi.ClientSecret}
+	st := domain.IntentState{ID: pi.ID, Status: statusOf(pi), ClientSecret: pi.ClientSecret,
+		AmountReceived: pi.AmountReceived, Currency: strings.ToUpper(pi.Currency)}
 	if ch := pi.LatestCharge; ch != nil && ch.ID != "" {
 		st.Charge, st.Disputed = ch.ID, ch.Disputed
 		if bt := ch.BalanceTransaction; bt != nil {

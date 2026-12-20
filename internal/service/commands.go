@@ -132,13 +132,16 @@ func (s *Service) buildCommands(d Deps) {
 }
 
 // backendOnly refuses a use case to a user: only the app's backend may do
-// what. The input names the caller by embedding Caller.
+// what. The input names the caller by embedding Caller; an input that does
+// not is refused, so that a command missing it fails closed.
 func backendOnly(what string) writ.Middleware {
 	return func(ctx context.Context, call writ.Call, next func(context.Context) error) error {
-		if in, ok := call.Input.(interface{ caller() Caller }); ok {
-			if err := in.caller().backendOnly(what); err != nil {
-				return err
-			}
+		in, ok := call.Input.(interface{ caller() Caller })
+		if !ok {
+			return domain.Fail(domain.ErrForbidden, "", "%s: input %T names no caller", what, call.Input)
+		}
+		if err := in.caller().backendOnly(what); err != nil {
+			return err
 		}
 		return next(ctx)
 	}

@@ -64,7 +64,7 @@ func (s *Store) InsertRefund(ctx context.Context, r domain.Refund) error {
 func (s *Store) UpdateRefund(ctx context.Context, r domain.Refund) error {
 	_, err := s.db.Exec(ctx, `UPDATE refunds SET status = @status, failure_reason = @failure_reason,
 		stripe_refund = @stripe_refund, provider_refund = @provider_refund, updated_at = @updated_at,
-		checked_at = @checked_at WHERE id = @id`, refundArgs(r))
+		checked_at = @checked_at, credit = @credit WHERE id = @id`, refundArgs(r))
 	return err
 }
 

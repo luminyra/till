@@ -7,6 +7,21 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-20
+
+Released as `v0.9.3`.
+
+### Fixed
+
+- A pack refunded in Stripe's dashboard no longer takes back its credit twice. Its share is now reckoned net of what the payment's other refunds took or hold, and recorded as the refund's `credit`, so a later refund through till, or a dashboard refund of the rest, takes only what is left. Before, a dashboard refund of the rest took back the pack's whole credit, and its credit was not counted by later refunds.
+- A Stripe PaymentIntent that succeeded posts its payment only when it received the payment's amount in its currency; one that did not is logged and refused with `TILL_PROVIDER_REJECTED`, as Alipay and WeChat Pay trades already were. An intent whose `till_payment` metadata names a payment that has another PaymentIntent no longer takes it over.
+- A database error reading the rows a payment or subscription update affected is returned as such, not as a retryable version conflict.
+- A backend-only command whose input names no caller is refused instead of allowed.
+
+### Changed
+
+- Checkout sessions are created with `adaptive_pricing[enabled]=false`, so the PaymentIntent collects the payment's own amount and currency.
+
 ## [0.9.2] - 2026-12-20
 
 Released as `v0.9.2`.

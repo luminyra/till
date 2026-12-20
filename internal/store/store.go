@@ -187,7 +187,11 @@ func (s *Store) SavePayment(ctx context.Context, p *domain.Payment) error {
 	if err != nil {
 		return errs.Wrap(err, "till: write payment")
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return errs.Wrap(err, "till: write payment")
+	}
+	if n == 0 {
 		return writ.Conflict("payment", p.ID(), p.Version())
 	}
 	writ.Track(ctx, p)

@@ -605,6 +605,33 @@ func TestDashboardRefund(t *testing.T) {
 	want(t, "credit taken back", e.balance("credit:shop:alice:USD"), 0)
 }
 
+// An intent posts a payment only for the amount and currency it asked for,
+// and only when it is the payment's own intent.
+func TestIntentMustMatchPayment(t *testing.T) {
+	e := newEnv(t)
+
+	// Another intent naming the payment in its metadata does not take it.
+	p := e.order(backend, "order-1", 3000)
+	other := e.fake.NewIntent(1, "usd", map[string]string{"till_payment": p.ID()})
+	e.fake.Pay(other, stripetest.CardVisa)
+	e.deliver("payment_intent.succeeded", other)
+	got := e.payment(p.ID())
+	want(t, "intent kept", got.StripePaymentIntent, p.StripePaymentIntent)
+	want(t, "status", got.Status, domain.RequiresPayment)
+	want(t, "sales", e.balance("sales:USD"), 0)
+
+	// Its own intent, paid for another amount, is refused and posts nothing.
+	e.fake.SetAmount(p.StripePaymentIntent, 1)
+	e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
+	ev, err := stripe.ParseEvent(e.fake.Event("payment_intent.succeeded", p.StripePaymentIntent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, "intent of another amount", e.svc.HandleEvent(e.ctx, ev), domain.ErrProviderRejected)
+	want(t, "status after mismatch", e.payment(p.ID()).Status, domain.RequiresPayment)
+	want(t, "sales after mismatch", e.balance("sales:USD"), 0)
+}
+
 func TestDeclinedAndCanceled(t *testing.T) {
 	e := newEnv(t)
 	p := e.order(backend, "order-1", 1000)

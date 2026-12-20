@@ -253,3 +253,56 @@ func TestTopUpRefundTakesItsOwnLot(t *testing.T) {
 		t.Fatalf("after refund %+v, %v", b, err)
 	}
 }
+
+// A pack refunded partly by till and partly in Stripe's dashboard takes back
+// its credit once, whichever comes first.
+func TestPackDashboardRefundTakesCreditOnce(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "PTS", Amount: 200, Key: "g"}); err != nil {
+		t.Fatal(err)
+	}
+	buy := func(key string) domain.Payment {
+		t.Helper()
+		p, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Pack: "pts-100", IdempotencyKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
+		e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
+		return e.payment(p.ID())
+	}
+	credits := func(p domain.Payment) []int64 {
+		t.Helper()
+		refunds, err := e.svc.Refunds(e.ctx, backend, p.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int64
+		for _, r := range refunds {
+			out = append(out, r.Credit)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	// Half through till, then the rest in the dashboard.
+	p1 := buy("k1")
+	if r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p1.ID(), Amount: 495, IdempotencyKey: "r1"}); err != nil || r.Credit != 50 {
+		t.Fatalf("refund %+v, %v", r, err)
+	}
+	e.deliver("refund.created", e.fake.RefundDashboard(p1.StripePaymentIntent, 495))
+	want(t, "points after the first pack's refunds", e.pts().Balance, int64(200))
+	want(t, "first pack's refund credits", slices.Equal(credits(p1), []int64{50, 50}), true)
+
+	// Half in the dashboard, then the rest through till.
+	p2 := buy("k2")
+	e.deliver("refund.created", e.fake.RefundDashboard(p2.StripePaymentIntent, 495))
+	want(t, "points after the dashboard refund", e.pts().Balance, int64(250))
+	if r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID(), IdempotencyKey: "r2"}); err != nil || r.Credit != 50 {
+		t.Fatalf("refund %+v, %v", r, err)
+	}
+	want(t, "points after the second pack's refunds", e.pts().Balance, int64(200))
+	want(t, "second pack's refund credits", slices.Equal(credits(p2), []int64{50, 50}), true)
+	want(t, "packs", e.balance("packs:PTS"), 0)
+	e.lotsAddUp()
+}

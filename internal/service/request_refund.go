@@ -29,15 +29,7 @@ func (h requestRefund) Handle(ctx context.Context, in RequestRefund) (domain.Ref
 	if err != nil {
 		return domain.Refund{}, err
 	}
-	var pending, taken int64
-	for _, other := range refunds {
-		if other.Status == domain.RefundPending {
-			pending += other.Amount
-		}
-		if other.Status == domain.RefundPending || other.Status == domain.RefundSucceeded {
-			taken += other.Credit
-		}
-	}
+	pending, taken := refundCredits(refunds, "")
 	left := p.Refundable(pending)
 	amount := cmp.Or(r.Amount, left)
 	if amount <= 0 || amount > left {

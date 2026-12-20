@@ -53,6 +53,18 @@ func TestLayers(t *testing.T) {
 	}
 }
 
+// A backend-only command whose input names no caller fails closed.
+func TestBackendOnlyWithoutCaller(t *testing.T) {
+	ran := false
+	cmd := writ.NewCommand("test.NoCaller", writ.Func[RefundRequest, string](func(context.Context, RefundRequest) (string, error) {
+		ran = true
+		return "", nil
+	}), backendOnly("refund"))
+	if _, err := cmd.Handle(t.Context(), RefundRequest{}); !errors.Is(err, domain.ErrForbidden) || ran {
+		t.Fatalf("ran %v, err %v; want ErrForbidden before running", ran, err)
+	}
+}
+
 func TestInputs(t *testing.T) {
 	backend := Caller{App: "shop", Backend: true}
 	for name, v := range map[string]interface{ Validate() error }{

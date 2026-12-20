@@ -130,7 +130,11 @@ func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) 
 	if err != nil {
 		return errs.Wrap(err, "till: write subscription")
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return errs.Wrap(err, "till: write subscription")
+	}
+	if n == 0 {
 		return writ.Conflict("subscription", sub.ID(), sub.Version())
 	}
 	writ.Track(ctx, sub)

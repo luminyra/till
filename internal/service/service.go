@@ -285,6 +285,9 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 			Set("client_reference_id", p.ID()).Set("customer_email", p.ReceiptEmail).
 			Set("payment_intent_data[description]", p.Description).
 			Set("payment_intent_data[receipt_email]", p.ReceiptEmail).
+			// The intent must collect the payment's own amount and
+			// currency, which till checks, not a converted one.
+			Set("adaptive_pricing[enabled]", "false").
 			Metadata("metadata", metadata(p)).Metadata("payment_intent_data[metadata]", metadata(p))
 		session, err := s.stripe.CreateCheckoutSession(ctx, params, stripeKey(p.ID(), "create"))
 		if err != nil {

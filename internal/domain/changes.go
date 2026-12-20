@@ -34,6 +34,9 @@ type IntentState struct {
 	ID           string
 	Status       Status
 	ClientSecret string
+	// AmountReceived and Currency are what the intent collected.
+	AmountReceived int64
+	Currency       string
 	// Charge is the intent's latest charge, if any, with whether it is
 	// disputed and the fee of its balance transaction.
 	Charge      string
