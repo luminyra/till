@@ -25,7 +25,7 @@ Released as `v0.9.4`.
 - Ledger: postings validate code and metadata limits and hold expiries to microseconds (book v0.2.1).
 - Access tokens: a JWKS fetch that runs out of time reports the keys as unavailable (503), and a duplicate `kid` sets aside only that key (seal v0.9.1).
 - Webhook deliveries retry a misconfigured endpoint again, as documented (hail v0.9.2).
-- The overload shedder counts CPU against the container's quota (resil v0.7.1); a service component starts at most once (srv v0.8.2).
+- A service component starts at most once (srv v0.8.2).
 
 ## [0.9.3] - 2026-12-20
 
