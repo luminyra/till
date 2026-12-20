@@ -7,6 +7,14 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-20
+
+Released as `v0.9.2`.
+
+### Changed
+
+- Requires writ v0.3.0 and writ/writsql v0.3.0, whose mappers take the command's context. Events, their headers, webhooks and the ledger's postings are unchanged.
+
 ## [0.9.1] - 2026-12-20
 
 Released as `v0.9.1`.
