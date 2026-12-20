@@ -102,7 +102,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(db)
+	st := store.New(db).Strict()
 	events := service.Events{Outbox: box, Publish: true, Prefix: event.DefaultSubjectPrefix,
 		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }}
 	fake.AddPrice("price_pro", 1500, "usd", "month", 1)
@@ -276,14 +276,18 @@ func TestVersions(t *testing.T) {
 	if p.Version() != 2 {
 		t.Fatalf("version %d after create and submit", p.Version())
 	}
+	// The env's store is strict; this one saves outside a command.
+	loose := store.New(e.db)
+	err := e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.SavePayment(ctx, new(e.payment(p.ID()))) })
+	want(t, "strict save outside a command", err != nil, true)
 	stale, fresh := e.payment(p.ID()), e.payment(p.ID())
 	fresh.Tell(event.PaymentFailed, e.clock.Now())
-	if err := e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.SavePayment(ctx, &fresh) }); err != nil {
+	if err := e.db.Tx(e.ctx, func(ctx context.Context) error { return loose.SavePayment(ctx, &fresh) }); err != nil {
 		t.Fatal(err)
 	}
 	stale.Status = domain.Canceled
 	stale.Tell(event.PaymentCanceled, e.clock.Now())
-	err := e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.SavePayment(ctx, &stale) })
+	err = e.db.Tx(e.ctx, func(ctx context.Context) error { return loose.SavePayment(ctx, &stale) })
 	if !errors.Is(err, writ.ErrConflict) {
 		t.Fatalf("stale write %v", err)
 	}

@@ -56,7 +56,7 @@ func newChina(t *testing.T) *china {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(db)
+	st := store.New(db).Strict()
 	events := service.Events{Outbox: box, Publish: true, Prefix: event.DefaultSubjectPrefix,
 		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }}
 	acfg := ali.Config()

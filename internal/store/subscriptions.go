@@ -106,6 +106,9 @@ func subscriptionArgs(s domain.Subscription) cask.Args {
 // updated only at the version it was loaded at, and its events go to the
 // command of ctx.
 func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) error {
+	if err := s.collecting(ctx, "subscription "+sub.ID()); err != nil {
+		return err
+	}
 	if sub.Version() == 0 {
 		if _, err := s.db.Exec(ctx, `INSERT INTO subscriptions (`+subscriptionColumns+`) VALUES (@id, @app, @customer, @plan,
 			@flow, @status, @reference, @metadata, @idempotency_key, @request_hash, @success_url, @cancel_url, @trial_days,

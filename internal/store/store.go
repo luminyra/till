@@ -7,19 +7,40 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"github.com/luminyra/writ"
 	"time"
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/errs"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/writ"
 )
 
 // Store reads and writes till's tables.
-type Store struct{ db *cask.DB }
+type Store struct {
+	db     *cask.DB
+	strict bool
+}
 
 // New returns a store on db.
 func New(db *cask.DB) *Store { return &Store{db: db} }
+
+// Strict makes the store refuse to save a payment or a subscription
+// outside a command that collects its events, whose events writ.Track
+// would otherwise drop. Tests use it to catch a change that saves outside
+// the commands' layers.
+func (s *Store) Strict() *Store {
+	s.strict = true
+	return s
+}
+
+// collecting fails a save outside a command that collects events, for a
+// strict store.
+func (s *Store) collecting(ctx context.Context, what string) error {
+	if s.strict && !writ.Collecting(ctx) {
+		return errors.New("till: " + what + " saved outside a command that collects its events")
+	}
+	return nil
+}
 
 // DB returns the database.
 func (s *Store) DB() *cask.DB { return s.db }
@@ -140,6 +161,9 @@ func ptr(t time.Time) *time.Time {
 // writ.ErrConflict. Once written, the payment's version moves on and the
 // events it recorded go to the command of ctx, with writ.Track.
 func (s *Store) SavePayment(ctx context.Context, p *domain.Payment) error {
+	if err := s.collecting(ctx, "payment "+p.ID()); err != nil {
+		return err
+	}
 	if p.Version() == 0 {
 		if _, err := s.db.Exec(ctx, `INSERT INTO payments (`+paymentColumns+`) VALUES (@id, @app, @customer, @purpose, @flow,
 			@amount, @currency, @status, @description, @reference, @metadata, @idempotency_key, @request_hash, @success_url,
