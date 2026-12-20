@@ -81,6 +81,8 @@ till: payment succeeded → ledger transfer → event (outbox → NATS, hail →
 
 A payment is `pending` until its provider has it, then `requires_payment`, `requires_action`, `processing`, and finally `succeeded` or `canceled`. A failed attempt leaves it `requires_payment` with `failure_code`, and the customer may try again.
 
+Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. Those that apps and providers call, such as `CreatePayment` or a Stripe webhook, talk to the provider outside any transaction: what till asks a provider for is recorded first, under till's ID, so that a retry asks for the same thing. What the provider says then runs as a change, such as `payments.ApplyIntent` or `refunds.SettleRefund`, in one transaction: it locks the payment or subscription, applies the change, whose rules are the aggregate's (a payment only moves forward, one that succeeded stays so, a subscription that ended never comes back), posts to the ledger what the change asks for, and writes the row only at the version it read, so that a webhook and a user's call that race cannot both win. The events the change records are queued for the webhook and staged in the outbox in that same transaction, by `writsql.Commit`: an event goes out if and only if its change commits. Every command is traced and measured (`writ.call.duration`) and logged once, refusals at info.
+
 ## Payments
 
 - **Purpose.** `ORDER` is income of the app; only backends create orders. `TOP_UP` credits the customer; users may top up themselves in the currencies and bounds of `apps[].top_up`. `SUBSCRIPTION` payments are made by till alone, one per paid invoice.
@@ -192,7 +194,7 @@ With `push.enabled`, till tells a customer's connected devices at once when thei
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
-Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`. Webhooks go to `apps[].webhook.url`, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
+Each event is staged in the transaction of the change it tells of, and carries the payment or subscription as that change left it. Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`, with dove's `Dove-Id`, the event's `id`, and `Dove-Key`, the payment's ID (the subscription's for subscription and invoice events), which keeps one payment's events in order, and the headers `Till-Event-Type` and `Till-App-Id`. Webhooks go to `apps[].webhook.url`, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
 
 ## Reconciliation
 
@@ -289,8 +291,8 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 ## Operating till
 
 - **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay and WeChat Pay on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
-- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick and the outbox.
-- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
+- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
+- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
 - **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both. WeChat Pay's platform certificates and public key may be set together while moving from one to the other.
 
 ## Limitations
@@ -311,6 +313,8 @@ make check         # formatting, tidy, vet, go fix, tests and coverage
 make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
 make generate      # the API's Go bindings, with buf
 ```
+
+The use cases are in `internal/service`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/notify` turns the events into webhooks and outbox messages.
 
 The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/alipay/alipaytest`) and WeChat Pay (`internal/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted.
 

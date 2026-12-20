@@ -7,6 +7,14 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Changed
+
+- till's use cases run as [writ](https://github.com/luminyra/writ) commands, one per file in `internal/service`, behind one chain of layers: otelwrit's trace and `writ.call.duration`, `writ.Log`, which logs till's refusals at info, the caller's checks and the input's validation. The changes that providers' answers lead to, such as `payments.ApplyIntent`, `payments.ApplyTrade`, `refunds.SettleRefund` or `subscriptions.ApplySubscription`, each run in one transaction through `writsql.Commit`.
+- Payments and subscriptions are versioned writ aggregates. Their rules (a payment only moves forward, a subscription that ended never comes back) and the events they tell of are theirs, in `internal/domain`, and a write updates the row only at the version it read; a lost race fails with `WRIT_CONFLICT` instead of overwriting.
+- The events are recorded by the aggregates and staged by `writsql.Commit`, in the outbox, and queued for the webhooks, in the transaction of their change, replacing the hand-written staging. Subjects, bodies, message IDs, keys and the `Till-Event-Type` and `Till-App-Id` headers are as before; the relay leaves out the `writ-*` headers that writsql adds. The ledger's postings are unchanged.
+- **Breaking:** `0001_init.sql` changed in place: `payments` and `subscriptions` have a `version` column. Recreate the database.
+- Requires writ v0.1.0, writ/writsql v0.1.0 and writ/otelwrit v0.1.0.
+
 ## [0.8.0] - 2026-12-18
 
 Released as `v0.8.0`.
