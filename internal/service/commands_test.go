@@ -18,7 +18,7 @@ func TestLayers(t *testing.T) {
 	var fail error
 	cmd := writ.NewCommand("test.Refund", writ.Func[RefundPayment, string](func(context.Context, RefundPayment) (string, error) {
 		return "re_1", fail
-	}), logRefusals(writ.Log(logger)), backendOnly("refund"), writ.Validate())
+	}), writ.Log(logger, writ.RefusedWhen(refused)), backendOnly("refund"), writ.Validate())
 	ctx := t.Context()
 	valid := RefundRequest{PaymentID: "pay_1", IdempotencyKey: "k1"}
 
@@ -30,9 +30,6 @@ func TestLayers(t *testing.T) {
 	_, err = cmd.Handle(ctx, RefundPayment{App: "shop", Backend: true, PaymentID: "pay_1"})
 	if !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("invalid %v", err)
-	}
-	if _, ok := err.(refusal); ok {
-		t.Fatal("the refusal mark leaked")
 	}
 	if !strings.Contains(log.String(), "level=INFO") || strings.Contains(log.String(), "level=ERROR") {
 		t.Fatalf("refusals logged as %s", log.String())

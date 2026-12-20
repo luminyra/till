@@ -1,8 +1,9 @@
 // Package notify tells apps' backends what happened to their payments and
 // subscriptions. The aggregates record till's events as domain.Event; in
-// the transaction of the command that saved them, Webhooks queues them for
-// the apps' webhooks and Mapper turns them into the messages that
-// writsql.Commit stages in the outbox, which the relay publishes to NATS.
+// the transaction of the command that saved them, writsql.CommitTo hands
+// them to two sinks: Webhooks queues them for the apps' webhooks, and
+// writsql.Outbox stages the messages Mapper makes of them in the outbox,
+// which the relay publishes to NATS.
 // An event is sent once the change commits, and never for a change rolled
 // back.
 package notify
@@ -21,7 +22,7 @@ import (
 	"github.com/luminyra/writ/writsql"
 )
 
-// Mapper returns the mapper of writsql.Commit: the message that publishes
+// Mapper returns the mapper of the outbox's sink: the message that publishes
 // an event to NATS, on prefix, the app and the type, keyed by its payment's
 // or subscription's ID, with till's headers. With publish false, as when
 // till's events are not published, it stages none.
@@ -43,21 +44,18 @@ func Mapper(prefix string, publish bool) writsql.Mapper {
 	}
 }
 
-// Webhooks returns the layer of a command that queues the events it
-// raised for the webhooks of their apps, in its transaction: run it
-// within writsql.Commit, which then stages the same events in the outbox.
-// hasWebhook reports whether an app has a webhook that takes events of a
-// type. A nil queue queues nothing.
-func Webhooks(queue *hail.Queue, hasWebhook func(app string, t event.Type) bool) writ.Middleware {
-	return func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		var c writ.Collector
-		if err := next(writ.Collect(ctx, &c)); err != nil {
-			return err
+// Webhooks returns the sink of writsql.CommitTo that queues a command's
+// events for the webhooks of their apps, in its transaction, beside the
+// outbox's sink. hasWebhook reports whether an app has a webhook that
+// takes events of a type. A nil queue queues nothing.
+func Webhooks(queue *hail.Queue, hasWebhook func(app string, t event.Type) bool) writsql.Sink {
+	return func(ctx context.Context, events []writ.Event) error {
+		if queue == nil || hasWebhook == nil {
+			return nil
 		}
-		events := c.Take()
 		for _, e := range events {
 			ev, ok := e.(*domain.Event)
-			if !ok || queue == nil || hasWebhook == nil || !hasWebhook(ev.App, ev.Type()) {
+			if !ok || !hasWebhook(ev.App, ev.Type()) {
 				continue
 			}
 			body, err := Body(ev)
@@ -68,8 +66,6 @@ func Webhooks(queue *hail.Queue, hasWebhook func(app string, t event.Type) bool)
 				return errs.Wrap(err, "till: queue webhook")
 			}
 		}
-		// Pass them on to the outbox.
-		writ.Raise(ctx, events...)
 		return nil
 	}
 }

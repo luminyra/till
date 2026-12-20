@@ -19,7 +19,8 @@ import (
 // HandleStripeEvent, talk to the providers and so run in no transaction:
 // a request to Stripe must not hold a lock, and what the provider was
 // asked for must be recorded before it is asked. Their layers are the
-// Layers of Deps, such as otelwrit's, then writ.Log, then the checks of
+// Layers of Deps, such as otelwrit's, then writ.Log, which logs what till
+// refuses at info level, then the checks of
 // the caller and the input.
 //
 // The changes, such as ApplyIntent or SettleRefund, change a payment or a
@@ -27,9 +28,10 @@ import (
 // the aggregate, apply the change, whose rules are the aggregate's, post
 // to the ledger what the change asks for and save the aggregate, which
 // writes only at the version it read. Their layers are the Layers of Deps,
-// then writsql.Commit, which runs the rest in a transaction and stages the
-// events the aggregates recorded in the outbox, then notify.Webhooks,
-// which queues them for the apps' webhooks in the same transaction.
+// then writsql.CommitTo, which runs the rest in a transaction and hands the
+// events the aggregates recorded to two sinks in it: notify.Webhooks queues
+// them for the apps' webhooks, and the outbox stages them for NATS, with
+// till's headers only.
 //
 // Reads stay plain methods of Service: they change nothing, and their
 // callers check the caller.
@@ -72,18 +74,18 @@ type commands struct {
 
 // buildCommands builds the commands once, with their layers.
 func (s *Service) buildCommands(d Deps) {
-	commit := writ.Transaction(s.db)
+	sinks := []writsql.Sink{notify.Webhooks(d.Events.Webhooks, d.Events.HasWebhook)}
 	if d.Events.Outbox != nil {
-		commit = writsql.Commit(s.db, d.Events.Outbox, notify.Mapper(d.Events.Prefix, d.Events.Publish))
+		sinks = append(sinks, writsql.Outbox(s.db, d.Events.Outbox, notify.Mapper(d.Events.Prefix, d.Events.Publish), writsql.WithoutHeaders()))
 	}
-	webhooks := notify.Webhooks(d.Events.Webhooks, d.Events.HasWebhook)
+	commit := writsql.CommitTo(s.db, sinks...)
+	log := writ.Log(s.log, writ.RefusedWhen(refused))
 	useCase := func(extra ...writ.Layer) []writ.Layer {
-		l := slices.Clone(d.Layers)
-		l = append(l, logRefusals(writ.Log(s.log)))
+		l := append(slices.Clone(d.Layers), log)
 		return append(l, extra...)
 	}
 	change := func() []writ.Layer {
-		return append(slices.Clone(d.Layers), commit, webhooks)
+		return append(slices.Clone(d.Layers), commit)
 	}
 	validate := writ.Validate()
 	billing := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
@@ -142,28 +144,11 @@ func backendOnly(what string) writ.Middleware {
 	}
 }
 
-// logRefusals runs log, writ.Log's middleware, so that it logs what till
-// refuses, such as an invalid request or a payment that cannot be
-// refunded, as a refusal rather than a failure, and returns the error
-// unchanged.
-func logRefusals(log writ.Middleware) writ.Middleware {
-	return func(ctx context.Context, call writ.Call, next func(context.Context) error) error {
-		err := log(ctx, call, func(ctx context.Context) error {
-			err := next(ctx)
-			if code, ok := errs.Code.Outer(err); ok && strings.HasPrefix(code, "TILL_") && !strings.HasSuffix(code, "_UNAVAILABLE") {
-				return refusal{err}
-			}
-			return err
-		})
-		if r, ok := err.(refusal); ok {
-			return r.error
-		}
-		return err
-	}
+// refused reports whether err is one that till refuses, such as an invalid
+// request or a payment that cannot be refunded, rather than a failure, for
+// writ.Log: a till error whose code does not say that a provider is
+// unavailable.
+func refused(err error) bool {
+	code, ok := errs.Code.Outer(err)
+	return ok && strings.HasPrefix(code, "TILL_") && !strings.HasSuffix(code, "_UNAVAILABLE")
 }
-
-// refusal marks an error as the caller's, for writ.Log.
-type refusal struct{ error }
-
-func (r refusal) Unwrap() error   { return r.error }
-func (r refusal) HTTPStatus() int { return 400 }

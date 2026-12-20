@@ -7,6 +7,11 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Changed
+
+- The changes run through `writsql.CommitTo` with two sinks, one that queues the events for the webhooks and writsql's outbox, which stages them `WithoutHeaders`, instead of a layer that collected the events and raised them again and a relay that removed the `writ-*` headers. `writ.Log` tells till's refusals by `RefusedWhen`. Events, their headers, webhooks and the ledger's postings are unchanged.
+- Requires writ v0.2.0 and writ/writsql v0.2.0.
+
 ## [0.9.0] - 2026-12-20
 
 Released as `v0.9.0`.

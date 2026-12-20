@@ -1,7 +1,6 @@
 package notify_test
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/notify"
 	"github.com/luminyra/writ"
-	"github.com/luminyra/writ/writtest"
 )
 
 var at = time.Date(2026, 12, 20, 9, 0, 0, 0, time.FixedZone("CST", 8*3600))
@@ -97,17 +95,9 @@ func expected(t *testing.T, e *domain.Event) []byte {
 	return body
 }
 
-func TestWebhooksPassesEventsOn(t *testing.T) {
-	var rec writtest.Recorder
-	all := events(t)
-	cmd := writ.NewCommand("test.Tell", writ.Func[int, int](func(ctx context.Context, n int) (int, error) {
-		writ.Raise(ctx, all...)
-		return n, nil
-	}), rec.Middleware(), notify.Webhooks(nil, nil))
-	if _, err := cmd.Handle(t.Context(), 1); err != nil {
+func TestWebhooksWithoutQueue(t *testing.T) {
+	sink := notify.Webhooks(nil, func(string, event.Type) bool { return true })
+	if err := sink(t.Context(), events(t)); err != nil {
 		t.Fatal(err)
-	}
-	if got := rec.Take(); len(got) != len(all) {
-		t.Fatalf("passed on %d of %d", len(got), len(all))
 	}
 }
