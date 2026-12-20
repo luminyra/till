@@ -33,6 +33,12 @@ type Entry struct {
 }
 
 func (s *Service) creditAccount(c Caller, customer, currency string) (string, string, error) {
+	return creditAccount(c, customer, currency)
+}
+
+// creditAccount returns the customer and the currency of the credit a
+// call is about.
+func creditAccount(c Caller, customer, currency string) (string, string, error) {
 	customer, err := c.customer(customer)
 	if err != nil {
 		return "", "", err
@@ -135,63 +141,7 @@ const maxExpiry = 10 * 366 * 24 * time.Hour
 
 // Grant adds credit nobody paid for, once per idempotency key.
 func (s *Service) Grant(ctx context.Context, c Caller, r GrantRequest) (Balance, error) {
-	if err := c.backendOnly("grant credit"); err != nil {
-		return Balance{}, err
-	}
-	customer, currency, err := s.creditAccount(c, r.Customer, r.Currency)
-	if err != nil {
-		return Balance{}, err
-	}
-	now := s.now()
-	switch {
-	case r.Amount <= 0:
-		return Balance{}, domain.Fail(domain.ErrInvalid, "amount must be positive.", "grant of %d", r.Amount)
-	case !domain.ValidKey(r.Key):
-		return Balance{}, domain.Fail(domain.ErrInvalid, "idempotency_key is required: 1 to 128 letters, digits and ._:@/+=-", "grant key %q", r.Key)
-	case len(r.Reason) > 500:
-		return Balance{}, domain.Fail(domain.ErrInvalid, "reason must be at most 500 bytes.", "grant reason")
-	case !r.ExpiresAt.IsZero() && (!r.ExpiresAt.After(now) || r.ExpiresAt.Sub(now) > maxExpiry):
-		return Balance{}, domain.Fail(domain.ErrInvalid, "expire_time must be in the future, within ten years.", "grant expiring %s", r.ExpiresAt)
-	case !r.ExpiresAt.IsZero() && r.Purchased:
-		return Balance{}, domain.Fail(domain.ErrInvalid, "Purchased credit does not expire.", "purchased grant expiring %s", r.ExpiresAt)
-	}
-	if err := s.openCurrency(ctx, currency); err != nil {
-		return Balance{}, err
-	}
-	account, err := s.ledger.Open(ctx, domain.CreditAccount(c.App, customer, currency))
-	if err != nil {
-		return Balance{}, err
-	}
-	meta := map[string]string{"customer": customer}
-	if r.Reason != "" {
-		meta["reason"] = r.Reason
-	}
-	from, kind := "promotions", domain.LotGranted
-	if r.Purchased {
-		from, kind = "opening", domain.LotPurchased
-		meta["purchased"] = "true"
-	}
-	expires := r.ExpiresAt.UTC().Truncate(time.Second)
-	if !expires.IsZero() {
-		meta["expires"] = expires.Format(time.RFC3339)
-	}
-	transfer := "grant:" + c.App + ":" + r.Key
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		if err := s.addLot(ctx, account.ID, transfer, kind, r.Amount, expires); err != nil {
-			return err
-		}
-		_, err := s.ledger.Post(ctx, book.Transfer{ID: transfer, Debit: domain.Account(from, currency),
-			Credit: account.ID, Amount: r.Amount, Code: domain.CodeGrant, Metadata: meta})
-		return err
-	})
-	if errors.Is(err, book.ErrConflict) {
-		return Balance{}, domain.Fail(domain.ErrConflict, "", "grant %s", r.Key)
-	}
-	if err != nil {
-		return Balance{}, err
-	}
-	s.pushBalance(ctx, c.App, customer, currency, transfer)
-	return s.Balance(ctx, c, customer, currency)
+	return s.cmd.grant.Handle(ctx, Grant{Caller: c, GrantRequest: r})
 }
 
 // SpendRequest asks to take a customer's credit.
@@ -205,72 +155,7 @@ type SpendRequest struct {
 
 // Spend takes credit, or holds it, once per spend ID.
 func (s *Service) Spend(ctx context.Context, c Caller, r SpendRequest) (domain.Spend, error) {
-	if err := c.backendOnly("spend credit"); err != nil {
-		return domain.Spend{}, err
-	}
-	customer, currency, err := s.creditAccount(c, r.Customer, r.Currency)
-	if err != nil {
-		return domain.Spend{}, err
-	}
-	switch {
-	case !domain.ValidKey(r.ID):
-		return domain.Spend{}, domain.Fail(domain.ErrInvalid, "id is required: 1 to 128 letters, digits and ._:@/+=-", "spend %q", r.ID)
-	case r.Amount <= 0:
-		return domain.Spend{}, domain.Fail(domain.ErrInvalid, "amount must be positive.", "spend of %d", r.Amount)
-	case r.HoldTimeout < 0 || r.HoldTimeout > 30*24*time.Hour || r.HoldTimeout != 0 && !r.Hold:
-		return domain.Spend{}, domain.Fail(domain.ErrInvalid, "hold_timeout is up to 30 days, for a hold.", "hold timeout %s", r.HoldTimeout)
-	case len(r.Description) > 500:
-		return domain.Spend{}, domain.Fail(domain.ErrInvalid, "description must be at most 500 bytes.", "spend description")
-	}
-	if err := s.openCurrency(ctx, currency); err != nil {
-		return domain.Spend{}, err
-	}
-	account, err := s.ledger.Open(ctx, domain.CreditAccount(c.App, customer, currency))
-	if err != nil {
-		return domain.Spend{}, err
-	}
-	t := book.Transfer{ID: domain.SpendTransfer(c.App, r.ID), Debit: account.ID, Credit: domain.Account("usage", currency),
-		Amount: r.Amount, Hold: r.Hold, Code: domain.CodeSpend, Metadata: map[string]string{"customer": customer}}
-	if r.Description != "" {
-		t.Metadata["description"] = r.Description
-	}
-	if r.Hold {
-		t.Timeout = r.HoldTimeout
-		if t.Timeout == 0 {
-			t.Timeout = s.cfg.HoldTimeout
-		}
-	}
-	var out []book.Transfer
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		lots, err := s.lockLots(ctx, account.ID)
-		if err != nil {
-			return err
-		}
-		if _, err := s.ledger.Transfer(ctx, t.ID); errors.Is(err, book.ErrNotFound) {
-			hold := ""
-			if r.Hold {
-				hold = t.ID
-			}
-			if err := s.takeLots(ctx, account.ID, lots, r.Amount, hold); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
-		// A spend recorded under the ID is returned, or conflicts.
-		out, err = s.ledger.Post(ctx, t)
-		return err
-	})
-	switch {
-	case errors.Is(err, book.ErrInsufficientFunds):
-		return domain.Spend{}, domain.Fail(domain.ErrInsufficientCredit, "", "spend %s of %d %s", r.ID, r.Amount, currency)
-	case errors.Is(err, book.ErrConflict):
-		return domain.Spend{}, domain.Fail(domain.ErrConflict, "", "spend %s", r.ID)
-	case err != nil:
-		return domain.Spend{}, err
-	}
-	s.pushBalance(ctx, c.App, customer, currency, t.ID)
-	return domain.SpendOf(c.App, r.ID, out[0]), nil
+	return s.cmd.spend.Handle(ctx, Spend{Caller: c, SpendRequest: r})
 }
 
 // GetSpend returns a spend of the caller's app.
@@ -290,50 +175,12 @@ func (s *Service) GetSpend(ctx context.Context, c Caller, id string) (domain.Spe
 
 // CaptureSpend takes all or part of a held spend.
 func (s *Service) CaptureSpend(ctx context.Context, c Caller, id string, amount int64) (domain.Spend, error) {
-	sp, err := s.GetSpend(ctx, c, id)
-	if err != nil {
-		return domain.Spend{}, err
-	}
-	capture := "spend-capture:" + c.App + ":" + id
-	account := domain.CreditAccount(c.App, sp.Customer, sp.Currency).ID
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		if err := s.store.LockCredit(ctx, account); err != nil {
-			return err
-		}
-		if _, err := s.ledger.Capture(ctx, book.Capture{ID: capture, HoldID: domain.SpendTransfer(c.App, id), Amount: amount}); err != nil {
-			return err
-		}
-		return s.settleHolds(ctx, account)
-	})
-	if err := spendError(id, err); err != nil {
-		return domain.Spend{}, err
-	}
-	s.pushBalance(ctx, c.App, sp.Customer, sp.Currency, capture)
-	return s.GetSpend(ctx, c, id)
+	return s.cmd.captureSpend.Handle(ctx, CaptureSpend{Caller: c, Spend: id, Amount: amount})
 }
 
 // ReleaseSpend returns a held spend.
 func (s *Service) ReleaseSpend(ctx context.Context, c Caller, id string) (domain.Spend, error) {
-	sp, err := s.GetSpend(ctx, c, id)
-	if err != nil {
-		return domain.Spend{}, err
-	}
-	account := domain.CreditAccount(c.App, sp.Customer, sp.Currency).ID
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		if err := s.store.LockCredit(ctx, account); err != nil {
-			return err
-		}
-		if _, err := s.ledger.Release(ctx, domain.SpendTransfer(c.App, id)); err != nil {
-			return err
-		}
-		_, err := s.lockLots(ctx, account)
-		return err
-	})
-	if err := spendError(id, err); err != nil {
-		return domain.Spend{}, err
-	}
-	s.pushBalance(ctx, c.App, sp.Customer, sp.Currency, "")
-	return s.GetSpend(ctx, c, id)
+	return s.cmd.releaseSpend.Handle(ctx, ReleaseSpend{Caller: c, Spend: id})
 }
 
 func spendError(id string, err error) error {

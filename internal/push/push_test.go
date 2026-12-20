@@ -3,6 +3,7 @@ package push_test
 import (
 	"context"
 	"errors"
+	"github.com/luminyra/writ"
 	"log/slog"
 	"sync"
 	"testing"
@@ -81,9 +82,9 @@ func TestPushes(t *testing.T) {
 	}
 	p := start(t, push.Config{Router: func(context.Context) (push.Router, error) { return r, nil }, Credit: credit})
 	p.Balance("shop", "alice", "USD", "grant:shop:g1")
-	p.Payment(domain.Payment{ID: "pay_1", App: "shop", Customer: "alice", Purpose: domain.Order, Status: domain.RequiresPayment,
+	p.Payment(domain.Payment{Root: writ.NewRoot("pay_1"), App: "shop", Customer: "alice", Purpose: domain.Order, Status: domain.RequiresPayment,
 		Amount: 100, Currency: "USD", ClientSecret: "pi_secret"})
-	p.Subscription(domain.Subscription{ID: "sub_1", App: "shop", Customer: "a:b", Plan: "pro", Status: domain.SubIncomplete,
+	p.Subscription(domain.Subscription{Root: writ.NewRoot("sub_1"), App: "shop", Customer: "a:b", Plan: "pro", Status: domain.SubIncomplete,
 		ClientSecret: "pi_secret"})
 	p.Balance("shop", "broke", "USD", "")
 	stop(t, p)
@@ -128,9 +129,9 @@ func TestPushFailures(t *testing.T) {
 		calls++
 		return nil, errors.New("no NATS")
 	}})
-	p.Payment(domain.Payment{ID: "pay_1", App: "shop", Customer: "alice"})
-	p.Payment(domain.Payment{ID: "pay_2", App: "shop", Customer: "alice"})
-	p.Payment(domain.Payment{ID: "pay_3", App: "shop", Customer: "alice"})
+	p.Payment(domain.Payment{Root: writ.NewRoot("pay_1"), App: "shop", Customer: "alice"})
+	p.Payment(domain.Payment{Root: writ.NewRoot("pay_2"), App: "shop", Customer: "alice"})
+	p.Payment(domain.Payment{Root: writ.NewRoot("pay_3"), App: "shop", Customer: "alice"})
 	p.Balance("shop", "alice", "USD", "")
 	stop(t, p)
 	if calls != 1 {
@@ -138,7 +139,7 @@ func TestPushFailures(t *testing.T) {
 	}
 	r := &router{fail: errors.New("down")}
 	q := start(t, push.Config{Router: func(context.Context) (push.Router, error) { return r, nil }})
-	q.Subscription(domain.Subscription{ID: "sub_1", App: "shop", Customer: "alice"})
+	q.Subscription(domain.Subscription{Root: writ.NewRoot("sub_1"), App: "shop", Customer: "alice"})
 	stop(t, q)
 	// Shutting down one never started returns at once.
 	idle, _ := push.New(push.Config{Router: func(context.Context) (push.Router, error) { return r, nil }})

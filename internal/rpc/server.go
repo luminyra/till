@@ -90,7 +90,7 @@ func (s *Payments) ListPayments(ctx context.Context, r *paymentv1.ListPaymentsRe
 	}
 	if len(payments) == q.Limit {
 		last := payments[len(payments)-1]
-		out.NextPageToken = encodePaymentToken(last.CreatedAt, last.ID)
+		out.NextPageToken = encodePaymentToken(last.CreatedAt, last.ID())
 	}
 	return out, nil
 }
@@ -308,7 +308,7 @@ func timestamp(t time.Time) *timestamppb.Timestamp {
 // PaymentProto returns the wire form of a payment.
 func PaymentProto(p domain.Payment) *paymentv1.Payment {
 	return &paymentv1.Payment{
-		Id: p.ID, CustomerId: p.Customer, Purpose: purposeProto(p.Purpose), Flow: flowProto(p.Flow),
+		Id: p.ID(), CustomerId: p.Customer, Purpose: purposeProto(p.Purpose), Flow: flowProto(p.Flow),
 		Amount: p.Amount, Currency: p.Currency, Status: statusProto(p.Status), Description: p.Description,
 		Reference: p.Reference, Metadata: p.Metadata, ClientSecret: p.ClientSecret, CheckoutUrl: p.CheckoutURL,
 		StripePaymentIntentId: p.StripePaymentIntent, StripeCheckoutSessionId: p.StripeCheckoutSession,

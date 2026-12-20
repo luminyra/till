@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/luminyra/writ"
 )
 
 // SubscriptionPurpose is the purpose of the payment of a subscription's
@@ -69,16 +71,18 @@ const (
 // Final reports whether a subscription in s has ended for good.
 func (s SubscriptionStatus) Final() bool { return s == SubCanceled || s == SubIncompleteExpired }
 
-// Subscription bills an app's customer for a plan, again and again.
+// Subscription bills an app's customer for a plan, again and again. It is
+// an aggregate, as a Payment is; its invoices change with it.
 type Subscription struct {
-	ID, App, Customer, Plan string
-	Flow                    Flow
-	Status                  SubscriptionStatus
-	Reference               string
-	Metadata                map[string]string
-	IdempotencyKey          string
-	RequestHash             string
-	SuccessURL, CancelURL   string
+	writ.Root
+	App, Customer, Plan   string
+	Flow                  Flow
+	Status                SubscriptionStatus
+	Reference             string
+	Metadata              map[string]string
+	IdempotencyKey        string
+	RequestHash           string
+	SuccessURL, CancelURL string
 	// TrialDays is the trial asked for: zero takes the plan's, a negative
 	// number none.
 	TrialDays int
@@ -154,7 +158,7 @@ func (r SubscriptionRequest) Hash() string {
 // NewSubscription returns a pending subscription of the request.
 func NewSubscription(app string, r SubscriptionRequest, now time.Time) Subscription {
 	return Subscription{
-		ID: NewID("sub_"), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
+		Root: writ.NewRoot(NewID("sub_")), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
 		Reference: r.Reference, Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, CreatedAt: now, UpdatedAt: now,
 	}
@@ -217,3 +221,10 @@ type Invoice struct {
 	PaidAt         time.Time
 	CheckedAt      time.Time
 }
+
+// ID returns the subscription's ID, as Root does, on a value too.
+func (s Subscription) ID() string { return s.Root.ID() }
+
+// Version returns the version the subscription was loaded at, as Root does,
+// on a value too.
+func (s Subscription) Version() int64 { return s.Root.Version() }

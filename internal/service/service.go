@@ -19,12 +19,14 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/cask"
+	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/notify"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/writ"
 )
 
 // App is what till allows an app.
@@ -81,15 +83,32 @@ type Service struct {
 	// stripe is nil without a Stripe account.
 	stripe   *stripe.Client
 	channels map[domain.Provider]provider.Channel
-	notify   *notify.Stager
 	cfg      Config
 	now      func() time.Time
 	log      *slog.Logger
 	metrics  Metrics
 	push     Pusher
 
+	cmd commands
+
 	opened sync.Map // currencies whose merchant accounts are open
 	prices sync.Map // Stripe prices of the plans, by ID
+}
+
+// Events says how the changes tell apps of them: each change stages its
+// events, in its transaction, in the outbox and the webhooks' queue.
+type Events struct {
+	// Outbox stages the events that its relay publishes to NATS; nil
+	// stages none, and runs the changes in a transaction of the database.
+	Outbox *outbox.Outbox
+	// Publish says whether the events go to NATS, on Prefix, the app and
+	// the type.
+	Publish bool
+	Prefix  string
+	// Webhooks queues the events of the apps whose webhook takes them, as
+	// HasWebhook says; nil queues none.
+	Webhooks   *hail.Queue
+	HasWebhook func(app string, t event.Type) bool
 }
 
 // Deps are what the service uses.
@@ -102,10 +121,13 @@ type Deps struct {
 	// Channels take the payments of the other providers' flows, one per
 	// provider.
 	Channels []provider.Channel
-	Notify   *notify.Stager
-	Now      func() time.Time
-	Logger   *slog.Logger
-	Metrics  Metrics
+	Events   Events
+	// Layers are the outermost layers of every command, such as otelwrit's
+	// middleware.
+	Layers  []writ.Layer
+	Now     func() time.Time
+	Logger  *slog.Logger
+	Metrics Metrics
 	// Push, when set, tells customers' devices of changes.
 	Push Pusher
 }
@@ -132,8 +154,10 @@ func New(d Deps, cfg Config) *Service {
 	for _, ch := range d.Channels {
 		channels[ch.Provider()] = ch
 	}
-	return &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, notify: d.Notify, cfg: cfg,
+	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push}
+	s.buildCommands(d)
+	return s
 }
 
 type noMetrics struct{}
@@ -158,6 +182,8 @@ type Caller struct {
 	// request names, which the user could choose.
 	ClientIP string
 }
+
+func (c Caller) caller() Caller { return c }
 
 // customer returns the customer a call acts for: any the backend names,
 // or the user themselves.
@@ -205,67 +231,7 @@ func (s *Service) openCurrency(ctx context.Context, currency string) error {
 // CreatePayment starts a payment, or returns the one the idempotency key
 // started.
 func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentRequest) (domain.Payment, error) {
-	r.Normalize()
-	customer, err := c.customer(r.Customer)
-	if err != nil {
-		return domain.Payment{}, err
-	}
-	r.Customer = customer
-	if !c.Backend && r.Flow == domain.WeChatH5 && c.ClientIP != "" {
-		// Only H5 needs the address, and a user's own word for it is not
-		// taken when the gateway signed one.
-		r.ClientIP = c.ClientIP
-	}
-	if r.Pack != "" {
-		if err := s.applyPack(ctx, c, &r); err != nil {
-			return domain.Payment{}, err
-		}
-	}
-	if err := r.Validate(); err != nil {
-		return domain.Payment{}, err
-	}
-	if len(s.cfg.Currencies) > 0 && !slices.Contains(s.cfg.Currencies, r.Currency) {
-		return domain.Payment{}, domain.Fail(domain.ErrInvalid, "till does not take payments in "+r.Currency+".", "currency %s", r.Currency)
-	}
-	if err := s.available(r.Flow); err != nil {
-		return domain.Payment{}, err
-	}
-	if !c.Backend {
-		if err := s.checkTopUp(c.App, r); err != nil {
-			return domain.Payment{}, err
-		}
-	}
-	p, err := s.store.PaymentByKey(ctx, c.App, r.IdempotencyKey, false)
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		p = domain.NewPayment(c.App, r, s.now())
-		if trades(p) {
-			// Whole seconds, as the providers take them, so that the trade
-			// asked for again is the same.
-			p.ExpiresAt = p.CreatedAt.Add(s.cfg.TradeTimeout).Truncate(time.Second)
-		}
-		if err = s.store.InsertPayment(ctx, p); errors.Is(err, cask.ErrConflict) {
-			// Another request with the key won the race.
-			p, err = s.store.PaymentByKey(ctx, c.App, r.IdempotencyKey, false)
-		} else if err == nil {
-			s.metrics.PaymentCreated(ctx, c.App, p.Purpose)
-		}
-		if err != nil {
-			return domain.Payment{}, err
-		}
-	case err != nil:
-		return domain.Payment{}, err
-	}
-	if p.RequestHash != r.Hash() {
-		return domain.Payment{}, domain.Fail(domain.ErrConflict, "", "payment %s under key %s", p.ID, r.IdempotencyKey)
-	}
-	if p.Status == domain.Pending {
-		return s.submit(ctx, p)
-	}
-	if trades(p) {
-		return s.refreshTradeCheckout(ctx, p)
-	}
-	return p, nil
+	return s.cmd.createPayment.Handle(ctx, CreatePayment{Caller: c, Request: r})
 }
 
 func (s *Service) checkTopUp(app string, r domain.PaymentRequest) error {
@@ -290,7 +256,7 @@ func stripeKey(parts ...string) string { return "till:" + strings.Join(parts, ":
 // metadata returns the Stripe metadata of a payment: the app's, and till's
 // own keys, by which webhooks find the payment.
 func metadata(p domain.Payment) map[string]string {
-	m := map[string]string{"till_payment": p.ID, "till_app": p.App, "till_customer": p.Customer, "till_purpose": string(p.Purpose)}
+	m := map[string]string{"till_payment": p.ID(), "till_app": p.App, "till_customer": p.Customer, "till_purpose": string(p.Purpose)}
 	maps.Copy(m, p.Metadata)
 	if p.Reference != "" {
 		m["till_reference"] = p.Reference
@@ -316,11 +282,11 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 			Set("line_items[0][price_data][product_data][name]", cmp.Or(p.Description, "Payment")).
 			Int("line_items[0][quantity]", 1).
 			Set("success_url", p.SuccessURL).Set("cancel_url", p.CancelURL).
-			Set("client_reference_id", p.ID).Set("customer_email", p.ReceiptEmail).
+			Set("client_reference_id", p.ID()).Set("customer_email", p.ReceiptEmail).
 			Set("payment_intent_data[description]", p.Description).
 			Set("payment_intent_data[receipt_email]", p.ReceiptEmail).
 			Metadata("metadata", metadata(p)).Metadata("payment_intent_data[metadata]", metadata(p))
-		session, err := s.stripe.CreateCheckoutSession(ctx, params, stripeKey(p.ID, "create"))
+		session, err := s.stripe.CreateCheckoutSession(ctx, params, stripeKey(p.ID(), "create"))
 		if err != nil {
 			return s.submitFailed(ctx, p, err)
 		}
@@ -330,7 +296,7 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 			Set("automatic_payment_methods[enabled]", "true").
 			Set("description", p.Description).Set("receipt_email", p.ReceiptEmail).
 			Metadata("metadata", metadata(p))
-		pi, err := s.stripe.CreatePaymentIntent(ctx, params, stripeKey(p.ID, "create"))
+		pi, err := s.stripe.CreatePaymentIntent(ctx, params, stripeKey(p.ID(), "create"))
 		if err != nil {
 			return s.submitFailed(ctx, p, err)
 		}
@@ -344,28 +310,15 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 func (s *Service) submitFailed(ctx context.Context, p domain.Payment, err error) (domain.Payment, error) {
 	var se *stripe.Error
 	if !errors.As(err, &se) || se.Temporary() {
-		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("payment", p.ID), slog.Any("error", err))
-		return p, domain.Fail(domain.ErrStripeUnavailable, "", "payment %s: %v", p.ID, err)
+		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("payment", p.ID()), slog.Any("error", err))
+		return p, domain.Fail(domain.ErrStripeUnavailable, "", "payment %s: %v", p.ID(), err)
 	}
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		locked, err := s.store.Payment(ctx, p.ID, true)
-		if err != nil || locked.Status != domain.Pending {
-			p = locked
-			return err
-		}
-		locked.Status, locked.FailureCode, locked.FailureMessage = domain.Canceled, cmp.Or(se.Code, se.Type), se.Message
-		locked.UpdatedAt, locked.CheckedAt = s.now(), s.now()
-		p = locked
-		if err := s.store.UpdatePayment(ctx, locked); err != nil {
-			return err
-		}
-		s.pushPayment(ctx, locked)
-		return s.notify.Payment(ctx, event.PaymentCanceled, locked)
-	})
+	rejected, err := s.cmd.rejectPayment.Handle(ctx, RejectPayment{Payment: p.ID(), Code: cmp.Or(se.Code, se.Type), Message: se.Message})
 	if err != nil {
 		return p, err
 	}
-	return p, domain.Fail(domain.ErrStripeRejected, "Stripe refused the payment: "+se.Message, "payment %s: %v", p.ID, se)
+	p = rejected
+	return p, domain.Fail(domain.ErrStripeRejected, "Stripe refused the payment: "+se.Message, "payment %s: %v", p.ID(), se)
 }
 
 // Payment returns a payment the caller may see.
@@ -394,11 +347,7 @@ func (s *Service) ListPayments(ctx context.Context, c Caller, q store.PaymentQue
 
 // CancelPayment cancels a payment that has not succeeded.
 func (s *Service) CancelPayment(ctx context.Context, c Caller, id string) (domain.Payment, error) {
-	p, err := s.Payment(ctx, c, id)
-	if err != nil {
-		return domain.Payment{}, err
-	}
-	return s.cancel(ctx, p)
+	return s.cmd.cancelPayment.Handle(ctx, CancelPayment{Caller: c, Payment: id})
 }
 
 func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment, error) {
@@ -406,7 +355,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 	case p.Status == domain.Canceled:
 		return p, nil
 	case p.Status == domain.Succeeded:
-		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID)
+		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID())
 	case trades(p) && p.Status != domain.Pending:
 		ch, err := s.channel(p)
 		if err != nil {
@@ -416,45 +365,31 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 	case (p.StripePaymentIntent != "" || p.StripeCheckoutSession != "") && s.stripe == nil:
 		return p, s.stripeOff(p)
 	case p.StripePaymentIntent != "" && p.Flow == domain.IntentFlow:
-		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, stripeKey(p.ID, "cancel"))
+		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, stripeKey(p.ID(), "cancel"))
 		if err != nil {
 			// The intent may have moved on, as when the customer just paid:
 			// what Stripe says now decides.
 			if pi, err = s.stripe.PaymentIntent(ctx, p.StripePaymentIntent); err != nil {
-				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID, err)
+				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
 			}
 		}
 		return s.cancelOutcome(s.applyIntent(ctx, pi))
 	case p.StripeCheckoutSession != "":
-		session, err := s.stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, stripeKey(p.ID, "expire"))
+		session, err := s.stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, stripeKey(p.ID(), "expire"))
 		if err != nil {
 			if session, err = s.stripe.CheckoutSession(ctx, p.StripeCheckoutSession); err != nil {
-				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID, err)
+				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
 			}
 		}
 		return s.cancelOutcome(s.applySession(ctx, session))
 	}
 	// Not at the provider yet: cancel it here. A submit that races this
 	// one finds it canceled and cancels what it made.
-	err := s.db.Tx(ctx, func(ctx context.Context) error {
-		locked, err := s.store.Payment(ctx, p.ID, true)
-		if err != nil {
-			return err
-		}
-		p = locked
-		if locked.Status != domain.Pending {
-			return nil
-		}
-		p.Status, p.UpdatedAt = domain.Canceled, s.now()
-		if err := s.store.UpdatePayment(ctx, p); err != nil {
-			return err
-		}
-		s.pushPayment(ctx, p)
-		return s.notify.Payment(ctx, event.PaymentCanceled, p)
-	})
+	canceled, err := s.cmd.cancelPending.Handle(ctx, CancelPending{Payment: p.ID()})
 	if err != nil {
 		return p, err
 	}
+	p = canceled
 	if !p.Status.Final() {
 		// Submitted meanwhile: cancel it at the provider.
 		return s.cancel(ctx, p)
@@ -464,7 +399,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 
 func (s *Service) cancelOutcome(p domain.Payment, err error) (domain.Payment, error) {
 	if err == nil && p.Status == domain.Succeeded {
-		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID)
+		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID())
 	}
 	return p, err
 }

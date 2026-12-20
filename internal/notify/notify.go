@@ -1,100 +1,108 @@
 // Package notify tells apps' backends what happened to their payments and
-// subscriptions: it
-// stages each event in the transaction of the change it tells of, in the
-// outbox that the relay publishes to NATS and in the queue of the app's
-// webhook, so that an event is sent once the change commits and never for
-// a change rolled back.
+// subscriptions. The aggregates record till's events as domain.Event; in
+// the transaction of the command that saved them, Webhooks queues them for
+// the apps' webhooks and Mapper turns them into the messages that
+// writsql.Commit stages in the outbox, which the relay publishes to NATS.
+// An event is sent once the change commits, and never for a change rolled
+// back.
 package notify
 
 import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"time"
-	"uuid"
 
-	"github.com/luminyra/cask"
 	"github.com/luminyra/dove"
 	"github.com/luminyra/errs"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/writ"
+	"github.com/luminyra/writ/writsql"
 )
 
-// Stager stages events. A nil Outbox or Webhooks leaves that way out.
-type Stager struct {
-	DB *cask.DB
-	// Outbox stages the events published to NATS, in the transaction of the
-	// context; Wake wakes its relay after the commit.
-	Outbox dove.Publisher
-	Wake   func()
-	// Prefix comes before the app and the type in the NATS subject.
-	Prefix string
-	// Webhooks queues the events of the apps with a webhook.
-	Webhooks *hail.Queue
-	// HasWebhook reports whether an app has a webhook that takes events
-	// of a type.
-	HasWebhook func(app string, t event.Type) bool
-	Now        func() time.Time
-}
-
-// Payment stages an event about a payment.
-func (s *Stager) Payment(ctx context.Context, t event.Type, p domain.Payment) error {
-	return s.stage(ctx, t, p.App, p.ID, event.PaymentData{Payment: Payment(p)})
-}
-
-// Refund stages an event about a refund.
-func (s *Stager) Refund(ctx context.Context, t event.Type, r domain.Refund, p domain.Payment) error {
-	return s.stage(ctx, t, p.App, p.ID, event.RefundData{Refund: Refund(r), Payment: Payment(p)})
-}
-
-// Subscription stages an event about a subscription.
-func (s *Stager) Subscription(ctx context.Context, t event.Type, sub domain.Subscription) error {
-	return s.stage(ctx, t, sub.App, sub.ID, event.SubscriptionData{Subscription: Subscription(sub)})
-}
-
-// Invoice stages an event about an invoice of a subscription, with the
-// payment that paid it when p is not nil.
-func (s *Stager) Invoice(ctx context.Context, t event.Type, inv domain.Invoice, sub domain.Subscription, p *domain.Payment) error {
-	data := event.InvoiceData{Invoice: Invoice(inv), Subscription: Subscription(sub)}
-	if p != nil {
-		payment := Payment(*p)
-		data.Payment = &payment
+// Mapper returns the mapper of writsql.Commit: the message that publishes
+// an event to NATS, on prefix, the app and the type, keyed by its payment's
+// or subscription's ID, with till's headers. With publish false, as when
+// till's events are not published, it stages none.
+func Mapper(prefix string, publish bool) writsql.Mapper {
+	return func(e writ.Event) ([]dove.Message, error) {
+		ev, ok := e.(*domain.Event)
+		if !ok || !publish {
+			return nil, nil
+		}
+		body, err := Body(ev)
+		if err != nil {
+			return nil, err
+		}
+		t := ev.Type()
+		return []dove.Message{{
+			ID: ev.ID, Topic: event.Subject(prefix, ev.App, t), Key: ev.Aggregate, Payload: body, Time: ev.At,
+			Headers: map[string]string{event.HeaderType: string(t), event.HeaderApp: ev.App},
+		}}, nil
 	}
-	return s.stage(ctx, t, sub.App, sub.ID, data)
 }
 
-func (s *Stager) stage(ctx context.Context, t event.Type, app, key string, data any) error {
-	if s == nil {
+// Webhooks returns the layer of a command that queues the events it
+// raised for the webhooks of their apps, in its transaction: run it
+// within writsql.Commit, which then stages the same events in the outbox.
+// hasWebhook reports whether an app has a webhook that takes events of a
+// type. A nil queue queues nothing.
+func Webhooks(queue *hail.Queue, hasWebhook func(app string, t event.Type) bool) writ.Middleware {
+	return func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
+		var c writ.Collector
+		if err := next(writ.Collect(ctx, &c)); err != nil {
+			return err
+		}
+		events := c.Take()
+		for _, e := range events {
+			ev, ok := e.(*domain.Event)
+			if !ok || queue == nil || hasWebhook == nil || !hasWebhook(ev.App, ev.Type()) {
+				continue
+			}
+			body, err := Body(ev)
+			if err != nil {
+				return err
+			}
+			if err := queue.Enqueue(ctx, nil, hail.Event{ID: ev.ID, Tenant: ev.App, Key: ev.Aggregate, Type: ev.Name, Payload: body}); err != nil {
+				return errs.Wrap(err, "till: queue webhook")
+			}
+		}
+		// Pass them on to the outbox.
+		writ.Raise(ctx, events...)
 		return nil
 	}
-	id := uuid.NewV7().String()
-	body, err := json.Marshal(event.Message[any]{ID: id, Type: t, App: app, Time: s.Now().UTC(), Data: data})
+}
+
+// Body returns the body of an event, the same on NATS and in a webhook.
+func Body(e *domain.Event) ([]byte, error) {
+	var data any
+	switch {
+	case e.Invoice != nil:
+		d := event.InvoiceData{Invoice: Invoice(*e.Invoice), Subscription: Subscription(*e.Subscription)}
+		if e.Payment != nil {
+			p := Payment(*e.Payment)
+			d.Payment = &p
+		}
+		data = d
+	case e.Refund != nil:
+		data = event.RefundData{Refund: Refund(*e.Refund), Payment: Payment(*e.Payment)}
+	case e.Subscription != nil:
+		data = event.SubscriptionData{Subscription: Subscription(*e.Subscription)}
+	default:
+		data = event.PaymentData{Payment: Payment(*e.Payment)}
+	}
+	body, err := json.Marshal(event.Message[any]{ID: e.ID, Type: e.Type(), App: e.App, Time: e.At.UTC(), Data: data})
 	if err != nil {
-		return errs.Wrap(err, "till: encode event")
+		return nil, errs.Wrap(err, "till: encode event")
 	}
-	if s.Outbox != nil {
-		msg := dove.Message{ID: id, Topic: event.Subject(s.Prefix, app, t), Key: key, Payload: body,
-			Headers: map[string]string{event.HeaderType: string(t), event.HeaderApp: app}}
-		if err := s.Outbox.Publish(ctx, msg); err != nil {
-			return errs.Wrap(err, "till: stage event")
-		}
-		if s.Wake != nil {
-			s.DB.AfterCommit(ctx, func(context.Context) { s.Wake() })
-		}
-	}
-	if s.Webhooks != nil && s.HasWebhook != nil && s.HasWebhook(app, t) {
-		if err := s.Webhooks.Enqueue(ctx, nil, hail.Event{ID: id, Tenant: app, Key: key, Type: string(t), Payload: body}); err != nil {
-			return errs.Wrap(err, "till: queue webhook")
-		}
-	}
-	return nil
+	return body, nil
 }
 
 // Payment returns a payment as events tell of it.
 func Payment(p domain.Payment) event.Payment {
 	return event.Payment{
-		ID: p.ID, CustomerID: p.Customer, Purpose: string(p.Purpose), Amount: p.Amount, Currency: p.Currency,
+		ID: p.ID(), CustomerID: p.Customer, Purpose: string(p.Purpose), Amount: p.Amount, Currency: p.Currency,
 		Status: string(p.Status), Description: p.Description, Reference: p.Reference, Metadata: p.Metadata,
 		AmountRefunded: p.AmountRefunded, Fee: p.Fee, FailureCode: p.FailureCode, FailureMessage: p.FailureMessage,
 		Disputed: p.Disputed, StripePaymentIntentID: p.StripePaymentIntent, Provider: string(cmp.Or(p.Provider, domain.Stripe)),
@@ -115,7 +123,7 @@ func Refund(r domain.Refund) event.Refund {
 // Subscription returns a subscription as events tell of it.
 func Subscription(s domain.Subscription) event.Subscription {
 	return event.Subscription{
-		ID: s.ID, CustomerID: s.Customer, PlanID: s.Plan, Status: string(s.Status), Reference: s.Reference,
+		ID: s.ID(), CustomerID: s.Customer, PlanID: s.Plan, Status: string(s.Status), Reference: s.Reference,
 		Metadata: s.Metadata, CurrentPeriodStart: s.CurrentPeriodStart, CurrentPeriodEnd: s.CurrentPeriodEnd,
 		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CanceledAt: s.CanceledAt,
 		StripeSubscriptionID: s.StripeSubscription, CreatedAt: s.CreatedAt,

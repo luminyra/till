@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/luminyra/writ"
 	"log/slog"
 	"maps"
 	"strings"
@@ -45,22 +46,6 @@ func unix(t int64) time.Time {
 	return time.Unix(t, 0).UTC()
 }
 
-// updated reports whether a subscription changed in a way that its
-// subscription.updated event tells of.
-func updated(a, b domain.Subscription) bool {
-	return a.Status != b.Status || a.Plan != b.Plan || !a.CurrentPeriodStart.Equal(b.CurrentPeriodStart) ||
-		!a.CurrentPeriodEnd.Equal(b.CurrentPeriodEnd) || !a.TrialEnd.Equal(b.TrialEnd) ||
-		a.CancelAtPeriodEnd != b.CancelAtPeriodEnd || !a.CanceledAt.Equal(b.CanceledAt)
-}
-
-// subscriptionChanged reports whether anything but the time of the last
-// look changed.
-func subscriptionChanged(a, b domain.Subscription) bool {
-	return updated(a, b) || a.StripeSubscription != b.StripeSubscription || a.StripeCheckoutSession != b.StripeCheckoutSession ||
-		a.CheckoutURL != b.CheckoutURL || a.ClientSecret != b.ClientSecret || a.LatestInvoice != b.LatestInvoice ||
-		a.StripePrice != b.StripePrice || a.StripeItem != b.StripeItem || a.StripeCustomer != b.StripeCustomer
-}
-
 // invoiceIntent reads the PaymentIntent that paid an invoice, with its
 // charge and the charge's balance transaction, when the invoice was paid.
 func (s *Service) invoiceIntent(ctx context.Context, inv *stripe.Invoice) (*stripe.PaymentIntent, error) {
@@ -88,103 +73,66 @@ func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription)
 			return domain.Subscription{}, err
 		}
 	}
-	var sub domain.Subscription
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		var err error
-		sub, err = s.store.SubscriptionByStripe(ctx, ss.ID, true)
-		if errors.Is(err, domain.ErrNotFound) && ss.Metadata["till_subscription"] != "" {
-			sub, err = s.store.Subscription(ctx, ss.Metadata["till_subscription"], true)
-		}
-		if err != nil {
-			return err
-		}
-		return s.applySubscriptionLocked(ctx, &sub, ss, pi)
-	})
+	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi})
 	if err == nil && sub.Status.Final() && ss.Status != stripe.SubCanceled && ss.Status != stripe.SubIncompleteExpired {
 		// Ended here while it was being made at Stripe.
 		if _, cerr := s.stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
-			s.log.WarnContext(ctx, "Stripe subscription of an ended one not canceled", slog.String("subscription", sub.ID), slog.Any("error", cerr))
+			s.log.WarnContext(ctx, "Stripe subscription of an ended one not canceled", slog.String("subscription", sub.ID()), slog.Any("error", cerr))
 		}
 	}
 	return sub, err
 }
 
+// applySubscriptionLocked brings a subscription, locked in the transaction
+// of ctx, up to what Stripe says of it, records its latest invoice, with
+// the payment that paid it, and saves it. The subscription records the
+// events of both.
 func (s *Service) applySubscriptionLocked(ctx context.Context, sub *domain.Subscription, ss stripe.Subscription, pi *stripe.PaymentIntent) error {
-	old := *sub
 	now := s.now()
-	sub.StripeSubscription = ss.ID
-	sub.StripeCustomer = cmp.Or(ss.Customer, sub.StripeCustomer)
-	sub.StripeItem = cmp.Or(ss.Item, sub.StripeItem)
+	st := domain.SubscriptionState{
+		ID: ss.ID, Customer: ss.Customer, Item: ss.Item, Price: ss.Price, Status: subscriptionStatusOf(ss.Status),
+		CurrentPeriodStart: unix(ss.CurrentPeriodStart), CurrentPeriodEnd: unix(ss.CurrentPeriodEnd),
+		TrialEnd: unix(ss.TrialEnd), CanceledAt: unix(ss.CanceledAt), CancelAtPeriodEnd: ss.CancelAtPeriodEnd,
+	}
 	if ss.Price != "" {
-		sub.StripePrice = ss.Price
-		sub.Plan = cmp.Or(s.planOfPrice(sub.App, ss.Price), sub.Plan)
-	}
-	if !sub.Status.Final() {
-		sub.Status = subscriptionStatusOf(ss.Status)
-	}
-	if ss.CurrentPeriodEnd > 0 {
-		sub.CurrentPeriodStart, sub.CurrentPeriodEnd = unix(ss.CurrentPeriodStart), unix(ss.CurrentPeriodEnd)
-	}
-	sub.TrialEnd = unix(ss.TrialEnd)
-	sub.CancelAtPeriodEnd = ss.CancelAtPeriodEnd && !sub.Status.Final()
-	sub.CanceledAt = cmp.Or(unix(ss.CanceledAt), sub.CanceledAt)
-	if sub.Status != domain.SubIncomplete {
-		sub.CheckoutURL = ""
+		st.Plan = s.planOfPrice(sub.App, ss.Price)
 	}
 	var (
 		inv      domain.Invoice
 		payment  *domain.Payment
 		invoiced []event.Type
+		invoice  func(domain.Subscription) (*domain.LatestInvoice, error)
 	)
 	if latest := ss.LatestInvoice; latest != nil && latest.Status != "" && latest.Status != stripe.InvoiceDraft {
-		var err error
-		if inv, payment, invoiced, err = s.applyInvoiceLocked(ctx, *sub, *latest, pi); err != nil {
-			return err
-		}
-		sub.LatestInvoice = inv.ID
-		awaiting := sub.Status == domain.SubIncomplete || sub.Status == domain.SubPastDue || sub.Status == domain.SubUnpaid
-		if inv.Status == domain.InvoiceOpen && awaiting {
-			sub.ClientSecret = cmp.Or(latest.ClientSecret, sub.ClientSecret)
-		} else {
-			sub.ClientSecret = ""
+		invoice = func(applied domain.Subscription) (*domain.LatestInvoice, error) {
+			var err error
+			if inv, payment, invoiced, err = s.applyInvoiceLocked(ctx, applied, *latest, pi); err != nil {
+				return nil, err
+			}
+			return &domain.LatestInvoice{ID: inv.ID, Open: inv.Status == domain.InvoiceOpen, ClientSecret: latest.ClientSecret}, nil
 		}
 	}
-	if sub.Status.Final() {
-		sub.ClientSecret = ""
-	}
-	sub.CheckedAt = now
-	if subscriptionChanged(old, *sub) {
-		sub.UpdatedAt = now
-		s.pushSubscription(ctx, *sub)
-	}
-	if err := s.store.UpdateSubscription(ctx, *sub); err != nil {
+	changed, err := sub.Apply(st, now, invoice)
+	if err != nil {
 		return err
 	}
-	var events []event.Type
-	switch {
-	case old.StripeSubscription == "" && !old.Status.Final():
-		events = append(events, event.SubscriptionCreated)
-	case updated(old, *sub) && !(sub.Status.Final() && !old.Status.Final()):
-		events = append(events, event.SubscriptionUpdated)
+	if changed {
+		s.pushSubscription(ctx, *sub)
 	}
-	if sub.Status.Final() && !old.Status.Final() {
-		events = append(events, event.SubscriptionCanceled)
-	}
+	tellInvoice(sub, inv, payment, invoiced, now)
+	return s.store.SaveSubscription(ctx, sub)
+}
+
+// tellInvoice records the events of an invoice on its subscription: the
+// payment that paid it goes with invoice.paid.
+func tellInvoice(sub *domain.Subscription, inv domain.Invoice, payment *domain.Payment, events []event.Type, now time.Time) {
 	for _, t := range events {
-		if err := s.notify.Subscription(ctx, t, *sub); err != nil {
-			return err
-		}
-	}
-	for _, t := range invoiced {
 		var p *domain.Payment
 		if t == event.InvoicePaid {
 			p = payment
 		}
-		if err := s.notify.Invoice(ctx, t, inv, *sub, p); err != nil {
-			return err
-		}
+		sub.TellInvoice(t, inv, p, now)
 	}
-	return nil
 }
 
 // invoiceStatusOf maps a Stripe invoice's status to an invoice's; a draft
@@ -212,12 +160,12 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 	isNew := errors.Is(err, domain.ErrNotFound)
 	switch {
 	case isNew:
-		inv = domain.Invoice{ID: domain.NewID("inv_"), App: sub.App, SubscriptionID: sub.ID, StripeInvoice: si.ID,
+		inv = domain.Invoice{ID: domain.NewID("inv_"), App: sub.App, SubscriptionID: sub.ID(), StripeInvoice: si.ID,
 			CreatedAt: cmp.Or(unix(si.Created), now)}
 	case err != nil:
 		return inv, nil, nil, err
-	case inv.SubscriptionID != sub.ID:
-		return inv, nil, nil, domain.Fail(domain.ErrNotFound, "", "invoice %s is of %s, not %s", si.ID, inv.SubscriptionID, sub.ID)
+	case inv.SubscriptionID != sub.ID():
+		return inv, nil, nil, domain.Fail(domain.ErrNotFound, "", "invoice %s is of %s, not %s", si.ID, inv.SubscriptionID, sub.ID())
 	}
 	old := inv
 	inv.Status = old.Status.Next(invoiceStatusOf(si.Status))
@@ -242,7 +190,7 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 			if err != nil {
 				return inv, nil, nil, err
 			}
-			inv.PaymentID, payment = p.ID, &p
+			inv.PaymentID, payment = p.ID(), &p
 		}
 		events = append(events, event.InvoicePaid)
 	}
@@ -275,9 +223,9 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 		description = plan.Name
 	}
 	p := domain.Payment{
-		ID: domain.NewID("pay_"), App: sub.App, Customer: sub.Customer, Purpose: domain.SubscriptionPurpose, Flow: sub.Flow,
+		Root: writ.NewRoot(domain.NewID("pay_")), App: sub.App, Customer: sub.Customer, Purpose: domain.SubscriptionPurpose, Flow: sub.Flow,
 		Amount: inv.AmountPaid, Currency: inv.Currency, Status: domain.Succeeded, Description: description,
-		Reference: sub.ID, Metadata: maps.Clone(sub.Metadata), IdempotencyKey: key, RequestHash: key,
+		Reference: sub.ID(), Metadata: maps.Clone(sub.Metadata), IdempotencyKey: key, RequestHash: key,
 		CreatedAt: now, UpdatedAt: now, SucceededAt: now, CheckedAt: now,
 	}
 	var bt *stripe.BalanceTransaction
@@ -290,7 +238,7 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 	if bt != nil && bt.Fee > 0 && strings.EqualFold(bt.Currency, p.Currency) {
 		p.Fee = bt.Fee
 	}
-	if err := s.store.InsertPayment(ctx, p); err != nil {
+	if err := s.store.SavePayment(ctx, &p); err != nil {
 		return p, err
 	}
 	if err := s.postPayment(ctx, p); err != nil {
@@ -334,76 +282,27 @@ func (s *Service) handleInvoice(ctx context.Context, id string) error {
 	if err := s.openCurrency(ctx, strings.ToUpper(si.Currency)); err != nil {
 		return err
 	}
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		locked, err := s.store.Subscription(ctx, sub.ID, true)
-		if err != nil {
-			return err
-		}
-		inv, payment, events, err := s.applyInvoiceLocked(ctx, locked, si, pi)
-		if err != nil {
-			return err
-		}
-		for _, t := range events {
-			var p *domain.Payment
-			if t == event.InvoicePaid {
-				p = payment
-			}
-			if err := s.notify.Invoice(ctx, t, inv, locked, p); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	_, err = s.cmd.applyInvoice.Handle(ctx, ApplyInvoice{Subscription: sub.ID(), Invoice: si, Intent: pi})
+	return err
 }
 
 // applySubscriptionSession brings a subscription of the checkout flow up to
 // what Stripe says of its Checkout Session, and of the subscription it made
 // once there is one.
 func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.CheckoutSession) (domain.Subscription, error) {
-	var sub domain.Subscription
-	err := s.db.Tx(ctx, func(ctx context.Context) error {
-		var err error
-		sub, err = s.store.SubscriptionBySession(ctx, cs.ID, true)
-		if errors.Is(err, domain.ErrNotFound) && cs.ClientReferenceID != "" {
-			sub, err = s.store.Subscription(ctx, cs.ClientReferenceID, true)
-		}
-		if err != nil {
-			return err
-		}
-		old := sub
-		now := s.now()
-		sub.StripeCheckoutSession = cs.ID
-		switch {
-		case sub.Status.Final():
-		case cs.Status == "expired" && sub.StripeSubscription == "":
-			return s.endLocked(ctx, &sub, domain.SubIncompleteExpired)
-		case sub.Status == domain.SubPending:
-			sub.Status = domain.SubIncomplete
-		}
-		if cs.Status == "open" && sub.Status == domain.SubIncomplete {
-			sub.CheckoutURL = cmp.Or(cs.URL, sub.CheckoutURL)
-		} else {
-			sub.CheckoutURL = ""
-		}
-		sub.CheckedAt = now
-		if subscriptionChanged(old, sub) {
-			sub.UpdatedAt = now
-			s.pushSubscription(ctx, sub)
-		}
-		return s.store.UpdateSubscription(ctx, sub)
-	})
+	sub, err := s.cmd.applySubSess.Handle(ctx, ApplySubscriptionSession{Session: sessionState(cs), Subscription: cs.ClientReferenceID})
 	if err != nil {
 		return sub, err
 	}
 	if sub.Status.Final() && cs.Status == "open" {
-		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, stripeKey(sub.ID, "expire")); err != nil {
-			s.log.WarnContext(ctx, "session of an ended subscription not expired", slog.String("subscription", sub.ID), slog.Any("error", err))
+		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, stripeKey(sub.ID(), "expire")); err != nil {
+			s.log.WarnContext(ctx, "session of an ended subscription not expired", slog.String("subscription", sub.ID()), slog.Any("error", err))
 		}
 	}
 	if cs.Subscription != "" {
 		ss, err := s.stripe.Subscription(ctx, cs.Subscription)
 		if err != nil {
-			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %v", sub.ID, err)
+			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %v", sub.ID(), err)
 		}
 		return s.applySubscription(ctx, ss)
 	}
@@ -486,7 +385,6 @@ func (s *Service) trialEnding(ctx context.Context, stripeID string) error {
 	if sub.Status != domain.SubTrialing || !sub.TrialEnd.After(s.now()) {
 		return nil
 	}
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		return s.notify.Subscription(ctx, event.SubscriptionTrialEnding, sub)
-	})
+	_, err = s.cmd.warnTrialEnds.Handle(ctx, WarnTrialEnding{Subscription: sub})
+	return err
 }

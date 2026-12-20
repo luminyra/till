@@ -1,0 +1,79 @@
+package service
+
+import (
+	"context"
+	"strings"
+
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/stripe"
+)
+
+// ChangeSubscription moves a subscription to another plan of the same
+// currency, once per idempotency key, prorated as Stripe prorates.
+type ChangeSubscription struct {
+	Caller
+	Subscription, Plan, IdempotencyKey string
+}
+
+// Validate checks the request.
+func (c ChangeSubscription) Validate() error {
+	switch {
+	case !domain.ValidKey(c.IdempotencyKey):
+		return domain.Fail(domain.ErrInvalid, "idempotency_key is required: 1 to 128 letters, digits and ._:@/+=-", "change key %q", c.IdempotencyKey)
+	case !domain.ValidPlanID(c.Plan):
+		return domain.Fail(domain.ErrInvalid, "plan_id must name one of the app's plans", "plan %q", c.Plan)
+	}
+	return nil
+}
+
+type changeSubscription struct{ s *Service }
+
+func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (domain.Subscription, error) {
+	s, c, planID, key := h.s, in.Caller, in.Plan, in.IdempotencyKey
+	sub, err := s.Subscription(ctx, c, in.Subscription)
+	if err != nil {
+		return sub, err
+	}
+	plan, ok := s.plan(c.App, planID)
+	switch {
+	case !ok:
+		return sub, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", planID, c.App)
+	case !c.Backend && !plan.UserSelectable:
+		return sub, domain.Fail(domain.ErrForbidden, "Users may not subscribe themselves to this plan.", "user plan %s", plan.ID)
+	}
+	recordedSub, recordedPlan, err := s.store.RecordChange(ctx, c.App, key, sub.ID(), planID, s.now())
+	if err != nil {
+		return sub, err
+	}
+	if recordedSub != sub.ID() || recordedPlan != planID {
+		return sub, domain.Fail(domain.ErrConflict, "", "change of %s under key %s", recordedSub, key)
+	}
+	switch {
+	case sub.Status.Final():
+		return sub, domain.Fail(domain.ErrSubscriptionEnded, "", "change %s", sub.ID())
+	case sub.Plan == planID:
+		return sub, nil
+	case sub.Status == domain.SubPending:
+		return sub, domain.Fail(domain.ErrStripeUnavailable, "", "change of %s before it reached Stripe", sub.ID())
+	case sub.StripeSubscription == "" || sub.StripeItem == "":
+		return sub, domain.Fail(domain.ErrInvalid, "The subscription's checkout is not complete yet.", "change of %s in checkout", sub.ID())
+	}
+	from, err := s.price(ctx, sub.StripePrice)
+	if err != nil {
+		return sub, stripeOutcome(sub, "price of", err)
+	}
+	to, err := s.price(ctx, plan.StripePrice)
+	if err != nil {
+		return sub, stripeOutcome(sub, "price of", err)
+	}
+	if !strings.EqualFold(from.Currency, to.Currency) {
+		return sub, domain.Fail(domain.ErrInvalid, "A subscription changes only to a plan of the same currency.",
+			"change of %s from %s to %s", sub.ID(), from.Currency, to.Currency)
+	}
+	ss, err := s.stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().
+		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice), stripeKey(sub.ID(), "change", key))
+	if err != nil {
+		return sub, stripeOutcome(sub, "change", err)
+	}
+	return s.applySubscription(ctx, ss)
+}

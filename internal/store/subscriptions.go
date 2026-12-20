@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/luminyra/writ"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -62,16 +63,17 @@ type subscriptionRow struct {
 	CreatedAt             time.Time                    `db:"created_at"`
 	UpdatedAt             time.Time                    `db:"updated_at"`
 	CheckedAt             *time.Time                   `db:"checked_at"`
+	Version               int64                        `db:"version"`
 }
 
 const subscriptionColumns = `id, app, customer, plan, flow, status, reference, metadata, idempotency_key, request_hash,
 	success_url, cancel_url, trial_days, stripe_customer, stripe_subscription, stripe_item, stripe_price,
 	stripe_checkout_session, checkout_url, client_secret, latest_invoice, current_period_start, current_period_end,
-	trial_end, cancel_at_period_end, canceled_at, created_at, updated_at, checked_at`
+	trial_end, cancel_at_period_end, canceled_at, created_at, updated_at, checked_at, version`
 
 func (r subscriptionRow) subscription() domain.Subscription {
 	return domain.Subscription{
-		ID: r.ID, App: r.App, Customer: r.Customer, Plan: r.Plan, Flow: domain.Flow(r.Flow),
+		Root: writ.LoadRoot(r.ID, r.Version), App: r.App, Customer: r.Customer, Plan: r.Plan, Flow: domain.Flow(r.Flow),
 		Status: domain.SubscriptionStatus(r.Status), Reference: r.Reference, Metadata: r.Metadata.V,
 		IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash, SuccessURL: r.SuccessURL, CancelURL: r.CancelURL,
 		TrialDays: r.TrialDays, StripeCustomer: r.StripeCustomer, StripeSubscription: r.StripeSubscription,
@@ -85,7 +87,7 @@ func (r subscriptionRow) subscription() domain.Subscription {
 
 func subscriptionArgs(s domain.Subscription) cask.Args {
 	return cask.Args{
-		"id": s.ID, "app": s.App, "customer": s.Customer, "plan": s.Plan, "flow": string(s.Flow),
+		"id": s.ID(), "app": s.App, "customer": s.Customer, "plan": s.Plan, "flow": string(s.Flow),
 		"status": string(s.Status), "reference": s.Reference, "metadata": cask.JSON[map[string]string]{V: orEmpty(s.Metadata)},
 		"idempotency_key": s.IdempotencyKey, "request_hash": s.RequestHash, "success_url": s.SuccessURL,
 		"cancel_url": s.CancelURL, "trial_days": s.TrialDays, "stripe_customer": s.StripeCustomer,
@@ -95,29 +97,41 @@ func subscriptionArgs(s domain.Subscription) cask.Args {
 		"current_period_start": ptr(s.CurrentPeriodStart), "current_period_end": ptr(s.CurrentPeriodEnd),
 		"trial_end": ptr(s.TrialEnd), "cancel_at_period_end": s.CancelAtPeriodEnd, "canceled_at": ptr(s.CanceledAt),
 		"created_at": s.CreatedAt, "updated_at": s.UpdatedAt, "checked_at": ptr(s.CheckedAt),
+		"version": s.Version(), "next": s.Next(),
 	}
 }
 
-// InsertSubscription records a new subscription. One of the app under the
-// same idempotency key fails with cask.ErrConflict.
-func (s *Store) InsertSubscription(ctx context.Context, sub domain.Subscription) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO subscriptions (`+subscriptionColumns+`) VALUES (@id, @app, @customer, @plan,
-		@flow, @status, @reference, @metadata, @idempotency_key, @request_hash, @success_url, @cancel_url, @trial_days,
-		@stripe_customer, @stripe_subscription, @stripe_item, @stripe_price, @stripe_checkout_session, @checkout_url,
-		@client_secret, @latest_invoice, @current_period_start, @current_period_end, @trial_end, @cancel_at_period_end,
-		@canceled_at, @created_at, @updated_at, @checked_at)`, subscriptionArgs(sub))
-	return err
-}
-
-// UpdateSubscription writes a subscription's changes.
-func (s *Store) UpdateSubscription(ctx context.Context, sub domain.Subscription) error {
-	_, err := s.db.Exec(ctx, `UPDATE subscriptions SET plan = @plan, status = @status, stripe_customer = @stripe_customer,
+// SaveSubscription writes a subscription in the transaction of ctx, as
+// SavePayment writes a payment: a new one is inserted, one loaded is
+// updated only at the version it was loaded at, and its events go to the
+// command of ctx.
+func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) error {
+	if sub.Version() == 0 {
+		if _, err := s.db.Exec(ctx, `INSERT INTO subscriptions (`+subscriptionColumns+`) VALUES (@id, @app, @customer, @plan,
+			@flow, @status, @reference, @metadata, @idempotency_key, @request_hash, @success_url, @cancel_url, @trial_days,
+			@stripe_customer, @stripe_subscription, @stripe_item, @stripe_price, @stripe_checkout_session, @checkout_url,
+			@client_secret, @latest_invoice, @current_period_start, @current_period_end, @trial_end, @cancel_at_period_end,
+			@canceled_at, @created_at, @updated_at, @checked_at, @next)`, subscriptionArgs(*sub)); err != nil {
+			return err
+		}
+		writ.Track(ctx, sub)
+		return nil
+	}
+	res, err := s.db.Exec(ctx, `UPDATE subscriptions SET plan = @plan, status = @status, stripe_customer = @stripe_customer,
 		stripe_subscription = @stripe_subscription, stripe_item = @stripe_item, stripe_price = @stripe_price,
 		stripe_checkout_session = @stripe_checkout_session, checkout_url = @checkout_url, client_secret = @client_secret,
 		latest_invoice = @latest_invoice, current_period_start = @current_period_start,
 		current_period_end = @current_period_end, trial_end = @trial_end, cancel_at_period_end = @cancel_at_period_end,
-		canceled_at = @canceled_at, updated_at = @updated_at, checked_at = @checked_at WHERE id = @id`, subscriptionArgs(sub))
-	return err
+		canceled_at = @canceled_at, updated_at = @updated_at, checked_at = @checked_at, version = @next
+		WHERE id = @id AND version = @version`, subscriptionArgs(*sub))
+	if err != nil {
+		return errs.Wrap(err, "till: write subscription")
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return writ.Conflict("subscription", sub.ID(), sub.Version())
+	}
+	writ.Track(ctx, sub)
+	return nil
 }
 
 func (s *Store) oneSubscription(ctx context.Context, where string, args cask.Args, lock bool) (domain.Subscription, error) {

@@ -185,10 +185,10 @@ func TestPacks(t *testing.T) {
 		}
 		e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
 		e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
-		return e.payment(p.ID)
+		return e.payment(p.ID())
 	}
 	p1 := buy("k1")
-	if again, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Pack: "pts-100", IdempotencyKey: "k1"}); err != nil || again.ID != p1.ID {
+	if again, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Pack: "pts-100", IdempotencyKey: "k1"}); err != nil || again.ID() != p1.ID() {
 		t.Fatalf("replay %+v, %v", again, err)
 	}
 	p2 := buy("k2")
@@ -204,7 +204,7 @@ func TestPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Half of the second pack's money takes back half of its points.
-	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID, Amount: 495, IdempotencyKey: "r1"})
+	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID(), Amount: 495, IdempotencyKey: "r1"})
 	if err != nil || r.Status != domain.RefundSucceeded || r.Credit != 50 {
 		t.Fatalf("refund %+v, %v", r, err)
 	}
@@ -212,7 +212,7 @@ func TestPacks(t *testing.T) {
 		t.Fatalf("after refund %+v", b)
 	}
 	// The rest would take back the other 50 points, of which 30 are left.
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID, IdempotencyKey: "r2"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID(), IdempotencyKey: "r2"})
 	wantErr(t, "refund of spent points", err, domain.ErrInsufficientCredit)
 	want(t, "refunds", e.balance("refunds:USD"), 495)
 	e.lotsAddUp()
@@ -223,7 +223,7 @@ func TestPacks(t *testing.T) {
 	if last := entries[0]; last.Kind != domain.CodeRefund || last.Amount != -50 || last.Reference != r.ID {
 		t.Fatalf("refund entry %+v", last)
 	}
-	if first := entries[len(entries)-1]; first.Kind != domain.CodeTopUp || first.Reference != p1.ID || first.Description != "100 points" {
+	if first := entries[len(entries)-1]; first.Kind != domain.CodeTopUp || first.Reference != p1.ID() || first.Description != "100 points" {
 		t.Fatalf("pack entry %+v", first)
 	}
 }
@@ -245,7 +245,7 @@ func TestTopUpRefundTakesItsOwnLot(t *testing.T) {
 	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "USD", Amount: 500, Key: "g"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID, IdempotencyKey: "r"}); err != nil {
+	if _, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p2.ID(), IdempotencyKey: "r"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := e.svc.Balance(e.ctx, backend, "alice", "USD")

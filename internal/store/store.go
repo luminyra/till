@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/luminyra/writ"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -65,17 +66,18 @@ type paymentRow struct {
 	UpdatedAt             time.Time                      `db:"updated_at"`
 	SucceededAt           *time.Time                     `db:"succeeded_at"`
 	CheckedAt             *time.Time                     `db:"checked_at"`
+	Version               int64                          `db:"version"`
 }
 
 const paymentColumns = `id, app, customer, purpose, flow, amount, currency, status, description, reference, metadata,
 	idempotency_key, request_hash, success_url, cancel_url, receipt_email, client_secret, checkout_url,
 	stripe_payment_intent, stripe_checkout_session, stripe_charge, amount_refunded, fee, failure_code,
 	failure_message, disputed, created_at, updated_at, succeeded_at, checked_at, provider, provider_trade,
-	redirect_url, code_url, jsapi, client_ip, payer_openid, expires_at, pack, credit, credit_currency`
+	redirect_url, code_url, jsapi, client_ip, payer_openid, expires_at, pack, credit, credit_currency, version`
 
 func (r paymentRow) payment() domain.Payment {
 	return domain.Payment{
-		ID: r.ID, App: r.App, Customer: r.Customer, Purpose: domain.Purpose(r.Purpose), Flow: domain.Flow(r.Flow),
+		Root: writ.LoadRoot(r.ID, r.Version), App: r.App, Customer: r.Customer, Purpose: domain.Purpose(r.Purpose), Flow: domain.Flow(r.Flow),
 		Amount: r.Amount, Currency: r.Currency, Status: domain.Status(r.Status), Description: r.Description,
 		Reference: r.Reference, Metadata: r.Metadata.V, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, ReceiptEmail: r.ReceiptEmail, ClientSecret: r.ClientSecret,
@@ -91,7 +93,7 @@ func (r paymentRow) payment() domain.Payment {
 
 func paymentArgs(p domain.Payment) cask.Args {
 	return cask.Args{
-		"id": p.ID, "app": p.App, "customer": p.Customer, "purpose": string(p.Purpose), "flow": string(p.Flow),
+		"id": p.ID(), "app": p.App, "customer": p.Customer, "purpose": string(p.Purpose), "flow": string(p.Flow),
 		"amount": p.Amount, "currency": p.Currency, "status": string(p.Status), "description": p.Description,
 		"reference": p.Reference, "metadata": cask.JSON[map[string]string]{V: orEmpty(p.Metadata)},
 		"idempotency_key": p.IdempotencyKey, "request_hash": p.RequestHash, "success_url": p.SuccessURL,
@@ -105,6 +107,7 @@ func paymentArgs(p domain.Payment) cask.Args {
 		"redirect_url": p.RedirectURL, "code_url": p.CodeURL, "jsapi": cask.JSON[*domain.JSAPIParams]{V: p.JSAPI},
 		"client_ip": p.ClientIP, "payer_openid": p.PayerOpenID, "expires_at": ptr(p.ExpiresAt),
 		"pack": p.Pack, "credit": p.Credit, "credit_currency": p.CreditCurrency,
+		"version": p.Version(), "next": p.Next(),
 	}
 }
 
@@ -129,29 +132,42 @@ func ptr(t time.Time) *time.Time {
 	return &t
 }
 
-// InsertPayment records a new payment. A payment of the app under the same
-// idempotency key fails with cask.ErrConflict.
-func (s *Store) InsertPayment(ctx context.Context, p domain.Payment) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO payments (`+paymentColumns+`) VALUES (@id, @app, @customer, @purpose, @flow,
-		@amount, @currency, @status, @description, @reference, @metadata, @idempotency_key, @request_hash, @success_url,
-		@cancel_url, @receipt_email, @client_secret, @checkout_url, @stripe_payment_intent, @stripe_checkout_session,
-		@stripe_charge, @amount_refunded, @fee, @failure_code, @failure_message, @disputed, @created_at, @updated_at,
-		@succeeded_at, @checked_at, @provider, @provider_trade, @redirect_url, @code_url, @jsapi, @client_ip,
-		@payer_openid, @expires_at, @pack, @credit, @credit_currency)`, paymentArgs(p))
-	return err
-}
-
-// UpdatePayment writes a payment's changes.
-func (s *Store) UpdatePayment(ctx context.Context, p domain.Payment) error {
-	_, err := s.db.Exec(ctx, `UPDATE payments SET status = @status, client_secret = @client_secret,
+// SavePayment writes a payment in the transaction of ctx: a new one,
+// whose version is zero, is inserted at version 1; one loaded is updated
+// only where it still has the version it was loaded at, and moves to the
+// next. A new payment of the app under the same idempotency key fails with
+// cask.ErrConflict, and one changed since it was loaded with
+// writ.ErrConflict. Once written, the payment's version moves on and the
+// events it recorded go to the command of ctx, with writ.Track.
+func (s *Store) SavePayment(ctx context.Context, p *domain.Payment) error {
+	if p.Version() == 0 {
+		if _, err := s.db.Exec(ctx, `INSERT INTO payments (`+paymentColumns+`) VALUES (@id, @app, @customer, @purpose, @flow,
+			@amount, @currency, @status, @description, @reference, @metadata, @idempotency_key, @request_hash, @success_url,
+			@cancel_url, @receipt_email, @client_secret, @checkout_url, @stripe_payment_intent, @stripe_checkout_session,
+			@stripe_charge, @amount_refunded, @fee, @failure_code, @failure_message, @disputed, @created_at, @updated_at,
+			@succeeded_at, @checked_at, @provider, @provider_trade, @redirect_url, @code_url, @jsapi, @client_ip,
+			@payer_openid, @expires_at, @pack, @credit, @credit_currency, @next)`, paymentArgs(*p)); err != nil {
+			return err
+		}
+		writ.Track(ctx, p)
+		return nil
+	}
+	res, err := s.db.Exec(ctx, `UPDATE payments SET status = @status, client_secret = @client_secret,
 		checkout_url = @checkout_url, stripe_payment_intent = @stripe_payment_intent,
 		stripe_checkout_session = @stripe_checkout_session, stripe_charge = @stripe_charge,
 		amount_refunded = @amount_refunded, fee = @fee, failure_code = @failure_code,
 		failure_message = @failure_message, disputed = @disputed, updated_at = @updated_at,
 		succeeded_at = @succeeded_at, checked_at = @checked_at, provider_trade = @provider_trade,
-		redirect_url = @redirect_url, code_url = @code_url, jsapi = @jsapi, expires_at = @expires_at
-		WHERE id = @id`, paymentArgs(p))
-	return err
+		redirect_url = @redirect_url, code_url = @code_url, jsapi = @jsapi, expires_at = @expires_at, version = @next
+		WHERE id = @id AND version = @version`, paymentArgs(*p))
+	if err != nil {
+		return errs.Wrap(err, "till: write payment")
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return writ.Conflict("payment", p.ID(), p.Version())
+	}
+	writ.Track(ctx, p)
+	return nil
 }
 
 func (s *Store) onePayment(ctx context.Context, where string, args cask.Args, lock bool) (domain.Payment, error) {

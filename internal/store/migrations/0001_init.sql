@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS payments (
 	pack                    TEXT NOT NULL DEFAULT '',
 	credit                  BIGINT NOT NULL DEFAULT 0,
 	credit_currency         TEXT NOT NULL DEFAULT '',
+	-- The payment's version: each write moves it up by one, and only from
+	-- the version the writer read.
+	version                 BIGINT NOT NULL DEFAULT 1,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS payments_customer ON payments (app, customer, created_at DESC, id DESC);
@@ -127,6 +130,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	created_at              TIMESTAMPTZ NOT NULL,
 	updated_at              TIMESTAMPTZ NOT NULL,
 	checked_at              TIMESTAMPTZ NULL,
+	-- The subscription's version, as a payment's.
+	version                 BIGINT NOT NULL DEFAULT 1,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (app, customer, created_at DESC, id DESC);

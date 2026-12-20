@@ -360,6 +360,24 @@ func TestPaymentFlow(t *testing.T) {
 	if err := json.Unmarshal(msg.Data, &m); err != nil || m.Data.Payment.ID != p.Id || m.Data.Payment.Amount != 4200 || m.App != appID {
 		t.Fatalf("NATS event %+v, %v", m, err)
 	}
+	// The same event as the webhook's, with dove's envelope and till's
+	// headers alone: writ's headers stay in the outbox.
+	a.hooks.mu.Lock()
+	hook := a.hooks.events[len(a.hooks.events)-1]
+	a.hooks.mu.Unlock()
+	if hook.ID != m.ID || !hook.Time.Equal(m.Time) {
+		t.Fatalf("webhook %s at %s, NATS %s at %s", hook.ID, hook.Time, m.ID, m.Time)
+	}
+	hdr := msg.Header
+	if hdr.Get(event.HeaderType) != "payment.succeeded" || hdr.Get(event.HeaderApp) != appID ||
+		hdr.Get("Dove-Id") != m.ID || hdr.Get("Dove-Key") != p.Id || hdr.Get("Dove-Topic") != "till.events.shop.payment.succeeded" {
+		t.Fatalf("NATS headers %v", hdr)
+	}
+	for name := range hdr {
+		if strings.HasPrefix(strings.ToLower(name), "writ-") {
+			t.Fatalf("NATS header %s: %v", name, hdr)
+		}
+	}
 
 	// A refund over HTTP/JSON.
 	var refund map[string]any

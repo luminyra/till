@@ -3,15 +3,21 @@ package till
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"time"
 
 	"github.com/luminyra/dove"
+	"github.com/luminyra/writ/writsql"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 // streamPublisher makes sure that the stream exists before it publishes the
 // first message, and tries again on the next publication when it could not.
+// It publishes the messages without the headers that writsql.Commit adds,
+// which name the domain event, the aggregate and its version: till's
+// events carry their type and app in headers of their own, and are
+// published as they were before till staged them through writ.
 type streamPublisher struct {
 	next   dove.Publisher
 	ensure func(context.Context) error
@@ -30,7 +36,23 @@ func (p *streamPublisher) Publish(ctx context.Context, msgs ...dove.Message) err
 		p.ready = true
 	}
 	p.mu.Unlock()
-	return p.next.Publish(ctx, msgs...)
+	return p.next.Publish(ctx, withoutWritHeaders(msgs)...)
+}
+
+// withoutWritHeaders returns msgs without writsql's headers.
+func withoutWritHeaders(msgs []dove.Message) []dove.Message {
+	out := make([]dove.Message, len(msgs))
+	for i, m := range msgs {
+		if _, ok := m.Headers[writsql.HeaderEvent]; ok {
+			h := maps.Clone(m.Headers)
+			delete(h, writsql.HeaderEvent)
+			delete(h, writsql.HeaderAggregate)
+			delete(h, writsql.HeaderVersion)
+			m.Headers = h
+		}
+		out[i] = m
+	}
+	return out
 }
 
 // System returns "nats", for the telemetry of the relay.

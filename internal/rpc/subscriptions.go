@@ -83,7 +83,7 @@ func (s *Subscriptions) ListSubscriptions(ctx context.Context, r *paymentv1.List
 	}
 	if len(subs) == q.Limit {
 		last := subs[len(subs)-1]
-		out.NextPageToken = encodePaymentToken(last.CreatedAt, last.ID)
+		out.NextPageToken = encodePaymentToken(last.CreatedAt, last.ID())
 	}
 	return out, nil
 }
@@ -176,7 +176,7 @@ func intervalProto(i domain.Interval) paymentv1.Interval {
 // SubscriptionProto returns the wire form of a subscription.
 func SubscriptionProto(s domain.Subscription) *paymentv1.Subscription {
 	return &paymentv1.Subscription{
-		Id: s.ID, CustomerId: s.Customer, PlanId: s.Plan, Status: subscriptionStatusProto(s.Status),
+		Id: s.ID(), CustomerId: s.Customer, PlanId: s.Plan, Status: subscriptionStatusProto(s.Status),
 		Reference: s.Reference, Metadata: s.Metadata, CurrentPeriodStart: timestamp(s.CurrentPeriodStart),
 		CurrentPeriodEnd: timestamp(s.CurrentPeriodEnd), TrialEnd: timestamp(s.TrialEnd),
 		CancelAtPeriodEnd: s.CancelAtPeriodEnd, CancelTime: timestamp(s.CanceledAt), ClientSecret: s.ClientSecret,

@@ -16,7 +16,6 @@ import (
 	"github.com/luminyra/till/internal/alipay"
 	"github.com/luminyra/till/internal/alipay/alipaytest"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/notify"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
@@ -58,15 +57,15 @@ func newChina(t *testing.T) *china {
 		t.Fatal(err)
 	}
 	st := store.New(db)
-	stager := &notify.Stager{DB: db, Outbox: box.TxPublisher(db.TxOf), Wake: box.Wake, Prefix: event.DefaultSubjectPrefix,
-		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }, Now: clk.Now}
+	events := service.Events{Outbox: box, Publish: true, Prefix: event.DefaultSubjectPrefix,
+		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }}
 	acfg := ali.Config()
 	acfg.Now = clk.Now
 	wcfg := wx.Config()
 	wcfg.Now = clk.Now
 	ach, wch := mustChannel(alipay.New(acfg)), mustChannel(wechatpay.New(wcfg))
 	push := &pushes{}
-	svc := service.New(service.Deps{Store: st, Ledger: ledger, Channels: []provider.Channel{ach, wch}, Notify: stager, Now: clk.Now,
+	svc := service.New(service.Deps{Store: st, Ledger: ledger, Channels: []provider.Channel{ach, wch}, Events: events, Now: clk.Now,
 		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
 		Apps:       map[string]service.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000}},
 		Currencies: []string{"CNY"},
@@ -131,7 +130,7 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 	}
 	// The same key returns the same payment, and the same trade.
 	again := c.create(backend, domain.WeChatNative, "order-1", 29900, domain.Order)
-	if again.ID != p.ID || again.CodeURL != p.CodeURL {
+	if again.ID() != p.ID() || again.CodeURL != p.CodeURL {
 		t.Fatalf("again: %+v", again)
 	}
 	if _, err := c.svc.CreatePayment(c.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Flow: domain.WeChatNative,
@@ -139,22 +138,22 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 		t.Fatalf("conflict: %v", err)
 	}
 	// A forged notification is refused before till looks at it.
-	h, body := c.wechat.Notification(p.ID)
+	h, body := c.wechat.Notification(p.ID())
 	h.Set("Wechatpay-Signature", "AAAA")
 	if _, err := c.wch.ParseNotification(h, body); !errors.Is(err, provider.ErrInvalidNotification) {
 		t.Fatalf("forged: %v", err)
 	}
 	// A notification of a trade not paid moves nothing: the provider is
 	// the truth.
-	c.notifyWeChat(p.ID)
-	if got := c.payment(p.ID); got.Status != domain.RequiresPayment {
+	c.notifyWeChat(p.ID())
+	if got := c.payment(p.ID()); got.Status != domain.RequiresPayment {
 		t.Fatalf("unpaid: %s", got.Status)
 	}
-	if err := c.wechat.Pay(p.ID); err != nil {
+	if err := c.wechat.Pay(p.ID()); err != nil {
 		t.Fatal(err)
 	}
-	c.notifyWeChat(p.ID)
-	got := c.payment(p.ID)
+	c.notifyWeChat(p.ID())
+	got := c.payment(p.ID())
 	if got.Status != domain.Succeeded || got.ProviderTrade == "" || got.CodeURL != "" || got.SucceededAt.IsZero() {
 		t.Fatalf("paid: %+v", got)
 	}
@@ -162,7 +161,7 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 		t.Fatalf("ledger: wechatpay %d sales %d", c.balance("wechatpay:CNY"), c.balance("sales:CNY"))
 	}
 	// Told again, it is posted once.
-	c.notifyWeChat(p.ID)
+	c.notifyWeChat(p.ID())
 	if _, err := c.svc.Check(c.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -172,16 +171,16 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 	if events := c.events("shop"); !slices.Equal(events, []string{"payment.succeeded"}) {
 		t.Fatalf("events %v", events)
 	}
-	if _, err := c.svc.CancelPayment(c.ctx, backend, p.ID); !errors.Is(err, domain.ErrNotCancelable) {
+	if _, err := c.svc.CancelPayment(c.ctx, backend, p.ID()); !errors.Is(err, domain.ErrNotCancelable) {
 		t.Fatalf("cancel paid: %v", err)
 	}
 
 	// A partial refund, which WeChat Pay settles later.
-	rf, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 9900, IdempotencyKey: "r1", Reason: "requested_by_customer"})
+	rf, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 9900, IdempotencyKey: "r1", Reason: "requested_by_customer"})
 	if err != nil || rf.Status != domain.RefundPending || rf.ProviderRefund == "" {
 		t.Fatalf("refund: %+v %v", rf, err)
 	}
-	if again, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 9900, IdempotencyKey: "r1", Reason: "requested_by_customer"}); err != nil || again.ID != rf.ID {
+	if again, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 9900, IdempotencyKey: "r1", Reason: "requested_by_customer"}); err != nil || again.ID != rf.ID {
 		t.Fatalf("refund again: %+v %v", again, err)
 	}
 	c.wechat.SetRefundStatus(rf.ID, "SUCCESS")
@@ -196,11 +195,11 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 	if got, _ := c.store.Refund(c.ctx, rf.ID, false); got.Status != domain.RefundSucceeded {
 		t.Fatalf("refund settled: %+v", got)
 	}
-	if c.balance("wechatpay:CNY") != 20000 || c.balance("refunds:CNY") != 9900 || c.payment(p.ID).AmountRefunded != 9900 {
+	if c.balance("wechatpay:CNY") != 20000 || c.balance("refunds:CNY") != 9900 || c.payment(p.ID()).AmountRefunded != 9900 {
 		t.Fatalf("refund ledger: %d %d", c.balance("wechatpay:CNY"), c.balance("refunds:CNY"))
 	}
 	// A refund WeChat Pay closes fails.
-	rf2, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r2"})
+	rf2, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r2"})
 	if err != nil || rf2.Amount != 20000 {
 		t.Fatalf("refund the rest: %+v %v", rf2, err)
 	}
@@ -250,7 +249,7 @@ func TestChinaH5AndJSAPI(t *testing.T) {
 	if err != nil || userH5.ClientIP != "198.51.100.9" {
 		t.Fatalf("user h5: %+v %v", userH5, err)
 	}
-	if o, ok := c.wechat.Order(userH5.ID); !ok || o.PayerIP != "198.51.100.9" {
+	if o, ok := c.wechat.Order(userH5.ID()); !ok || o.PayerIP != "198.51.100.9" {
 		t.Fatalf("order of user h5: %+v", o)
 	}
 	// Other flows keep no address of the user.
@@ -286,21 +285,21 @@ func TestChinaAlipayTopUp(t *testing.T) {
 	if _, err := c.svc.Check(c.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.payment(p.ID); got.Status != domain.RequiresPayment {
+	if got := c.payment(p.ID()); got.Status != domain.RequiresPayment {
 		t.Fatalf("not opened: %s", got.Status)
 	}
 	if _, err := c.alipay.Pay(p.RedirectURL); err != nil {
 		t.Fatal(err)
 	}
-	c.notifyAlipay(p.ID)
-	if got := c.payment(p.ID); got.Status != domain.Succeeded || got.ProviderTrade == "" {
+	c.notifyAlipay(p.ID())
+	if got := c.payment(p.ID()); got.Status != domain.Succeeded || got.ProviderTrade == "" {
 		t.Fatalf("paid: %+v", got)
 	}
 	if c.balance("credit:shop:alice:CNY") != 5000 || c.balance("alipay:CNY") != 5000 {
 		t.Fatalf("credit %d alipay %d", c.balance("credit:shop:alice:CNY"), c.balance("alipay:CNY"))
 	}
 	// The same notification again is a duplicate.
-	body := c.alipay.Notification(p.ID)
+	body := c.alipay.Notification(p.ID())
 	n, _ := c.ach.ParseNotification(nil, body)
 	for range 2 {
 		if err := c.svc.HandleNotification(c.ctx, domain.Alipay, n); err != nil {
@@ -309,11 +308,11 @@ func TestChinaAlipayTopUp(t *testing.T) {
 	}
 	// A notification naming a payment of the other provider changes
 	// nothing.
-	if err := c.svc.HandleNotification(c.ctx, domain.WeChatPay, provider.Notification{ID: "x", OrderID: p.ID}); err != nil {
+	if err := c.svc.HandleNotification(c.ctx, domain.WeChatPay, provider.Notification{ID: "x", OrderID: p.ID()}); err != nil {
 		t.Fatal(err)
 	}
 	// Alipay refunds at once; a top-up's refund takes the credit back.
-	rf, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 2000, IdempotencyKey: "r1"})
+	rf, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 2000, IdempotencyKey: "r1"})
 	if err != nil || rf.Status != domain.RefundSucceeded {
 		t.Fatalf("refund: %+v %v", rf, err)
 	}
@@ -324,12 +323,12 @@ func TestChinaAlipayTopUp(t *testing.T) {
 	if _, err := c.svc.Spend(c.ctx, backend, service.SpendRequest{ID: "s1", Customer: "alice", Currency: "CNY", Amount: 2500}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r2"}); !errors.Is(err, domain.ErrInsufficientCredit) {
+	if _, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r2"}); !errors.Is(err, domain.ErrInsufficientCredit) {
 		t.Fatalf("spent: %v", err)
 	}
 	// Refused by Alipay, a refund fails and gives the credit back.
 	c.alipay.Fail("alipay.trade.refund", "ACQ.SELLER_BALANCE_NOT_ENOUGH", 1)
-	rf3, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 500, IdempotencyKey: "r3"})
+	rf3, err := c.svc.RefundPayment(c.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 500, IdempotencyKey: "r3"})
 	if err != nil || rf3.Status != domain.RefundFailed {
 		t.Fatalf("refused refund: %+v %v", rf3, err)
 	}
@@ -342,7 +341,7 @@ func TestChinaCancelAndExpire(t *testing.T) {
 	c := newChina(t)
 	// Canceled before it was opened: nothing at Alipay to close.
 	p := c.create(backend, domain.AlipayPage, "a1", 100, domain.Order)
-	got, err := c.svc.CancelPayment(c.ctx, backend, p.ID)
+	got, err := c.svc.CancelPayment(c.ctx, backend, p.ID())
 	if err != nil || got.Status != domain.Canceled {
 		t.Fatalf("cancel: %+v %v", got, err)
 	}
@@ -351,17 +350,20 @@ func TestChinaCancelAndExpire(t *testing.T) {
 	if _, err := c.alipay.Open(p2.RedirectURL); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.svc.CancelPayment(c.ctx, backend, p2.ID); err != nil || got.Status != domain.Canceled {
+	if got, err := c.svc.CancelPayment(c.ctx, backend, p2.ID()); err != nil || got.Status != domain.Canceled {
 		t.Fatalf("cancel opened: %+v %v", got, err)
 	}
-	if tr, _ := c.alipay.Trade(p2.ID); tr.Status != "TRADE_CLOSED" {
+	if tr, _ := c.alipay.Trade(p2.ID()); tr.Status != "TRADE_CLOSED" {
 		t.Fatalf("trade %+v", tr)
 	}
 	// Paid while it was being canceled: it succeeded.
 	p3 := c.create(backend, domain.WeChatNative, "w3", 100, domain.Order)
-	_ = c.wechat.Pay(p3.ID)
-	if got, err := c.svc.CancelPayment(c.ctx, backend, p3.ID); !errors.Is(err, domain.ErrNotCancelable) || got.Status != domain.Succeeded {
-		t.Fatalf("cancel paid: %+v %v", got, err)
+	_ = c.wechat.Pay(p3.ID())
+	if _, err := c.svc.CancelPayment(c.ctx, backend, p3.ID()); !errors.Is(err, domain.ErrNotCancelable) {
+		t.Fatalf("cancel paid: %v", err)
+	}
+	if got := c.payment(p3.ID()); got.Status != domain.Succeeded {
+		t.Fatalf("cancel paid: %+v", got)
 	}
 	// Not paid by its time_expire: the poller closes it.
 	p4 := c.create(backend, domain.WeChatNative, "w4", 100, domain.Order)
@@ -369,10 +371,10 @@ func TestChinaCancelAndExpire(t *testing.T) {
 	if _, err := c.svc.Check(c.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.payment(p4.ID); got.Status != domain.Canceled {
+	if got := c.payment(p4.ID()); got.Status != domain.Canceled {
 		t.Fatalf("expired: %s", got.Status)
 	}
-	if o, _ := c.wechat.Order(p4.ID); o.State != "CLOSED" {
+	if o, _ := c.wechat.Order(p4.ID()); o.State != "CLOSED" {
 		t.Fatalf("order %+v", o)
 	}
 	if events := c.events("shop"); !slices.Equal(events, []string{"payment.canceled", "payment.canceled", "payment.succeeded", "payment.canceled"}) {
@@ -397,7 +399,7 @@ func TestChinaProviderDown(t *testing.T) {
 	if _, err := c.svc.Check(c.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.payment(p.ID); got.Status != domain.RequiresPayment || got.CodeURL == "" {
+	if got := c.payment(p.ID()); got.Status != domain.RequiresPayment || got.CodeURL == "" {
 		t.Fatalf("submitted: %+v", got)
 	}
 	// Refused: canceled.
@@ -445,10 +447,10 @@ func TestChinaReconcile(t *testing.T) {
 	paid := c.create(backend, domain.WeChatNative, "paid", 300, domain.Order)
 	lost := c.create(backend, domain.WeChatNative, "lost", 200, domain.Order)
 	_ = c.create(backend, domain.WeChatNative, "open", 100, domain.Order)
-	_ = c.wechat.Pay(paid.ID)
-	c.notifyWeChat(paid.ID)
+	_ = c.wechat.Pay(paid.ID())
+	c.notifyWeChat(paid.ID())
 	// Paid, but its notification was lost.
-	_ = c.wechat.Pay(lost.ID)
+	_ = c.wechat.Pay(lost.ID())
 	r, err := c.svc.Reconcile(c.ctx, day)
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +458,7 @@ func TestChinaReconcile(t *testing.T) {
 	if r.Status != service.ReconciledOK || r.Transactions != 3 || r.Matched != 2 || r.Posted != 1 {
 		t.Fatalf("reconciliation %+v", r)
 	}
-	if got := c.payment(lost.ID); got.Status != domain.Succeeded {
+	if got := c.payment(lost.ID()); got.Status != domain.Succeeded {
 		t.Fatalf("lost: %s", got.Status)
 	}
 	// Run again, it posts nothing twice.
@@ -464,7 +466,7 @@ func TestChinaReconcile(t *testing.T) {
 		t.Fatalf("again %+v %v, %d", r, err, c.balance("wechatpay:CNY"))
 	}
 	// A trade the provider says otherwise of is reported.
-	c.wechat.SetState(paid.ID, "CLOSED")
+	c.wechat.SetState(paid.ID(), "CLOSED")
 	if r, err = c.svc.Reconcile(c.ctx, day); err != nil || r.Status != service.ReconciledProblems || r.Problems[0].Kind != "status_mismatch" {
 		t.Fatalf("mismatch %+v %v", r, err)
 	}

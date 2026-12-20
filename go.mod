@@ -35,6 +35,9 @@ require (
 	github.com/luminyra/trans/rpc v0.7.0
 	github.com/luminyra/veto v0.3.2
 	github.com/luminyra/ward/sdk v0.8.0
+	github.com/luminyra/writ v0.1.0
+	github.com/luminyra/writ/otelwrit v0.1.0
+	github.com/luminyra/writ/writsql v0.1.0
 	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel v1.48.0
@@ -61,7 +64,7 @@ require (
 	github.com/luminyra/conc v0.5.0 // indirect
 	github.com/luminyra/disc v0.5.1 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
-	github.com/luminyra/memo v0.7.0 // indirect
+	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/rx v0.3.0 // indirect

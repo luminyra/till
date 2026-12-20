@@ -92,7 +92,7 @@ func (s *Service) reconcileStripe(ctx context.Context, from, to time.Time, rp *s
 	}
 	for _, p := range paid {
 		if p.StripeCharge != "" && !seen[p.StripeCharge] {
-			r.Problems = append(r.Problems, store.Problem{Kind: "missing_balance_transaction", Object: p.StripeCharge, Payment: p.ID,
+			r.Problems = append(r.Problems, store.Problem{Kind: "missing_balance_transaction", Object: p.StripeCharge, Payment: p.ID(),
 				Detail: "the payment succeeded but Stripe's balance has no transaction of its charge that day"})
 		}
 	}
@@ -114,12 +114,12 @@ func (s *Service) reconcileTrades(ctx context.Context, from domain.Provider, sta
 			continue
 		}
 		r.Transactions++
-		t, err := ch.Query(ctx, p.ID)
+		t, err := ch.Query(ctx, p.ID())
 		if err != nil {
-			return fmt.Errorf("payment %s: %w", p.ID, err)
+			return fmt.Errorf("payment %s: %w", p.ID(), err)
 		}
 		report := func(kind, format string, args ...any) {
-			r.Problems = append(r.Problems, store.Problem{Kind: kind, Object: cmp.Or(t.ID, p.ID), Payment: p.ID, Detail: fmt.Sprintf(format, args...)})
+			r.Problems = append(r.Problems, store.Problem{Kind: kind, Object: cmp.Or(t.ID, p.ID()), Payment: p.ID(), Detail: fmt.Sprintf(format, args...)})
 		}
 		paid := t.Status == provider.TradePaid
 		switch {
@@ -128,9 +128,9 @@ func (s *Service) reconcileTrades(ctx context.Context, from domain.Provider, sta
 			continue
 		case paid && p.Status != domain.Succeeded:
 			// Paid, with no notification yet: settle the payment now.
-			settled, err := s.applyTrade(ctx, p.ID, t, false)
+			settled, err := s.applyTrade(ctx, p.ID(), t, false)
 			if err != nil {
-				return fmt.Errorf("payment %s: %w", p.ID, err)
+				return fmt.Errorf("payment %s: %w", p.ID(), err)
 			}
 			if settled.Status != domain.Succeeded {
 				report("status_mismatch", "%s says the trade is paid, but the payment is %s", from, settled.Status)
@@ -174,15 +174,15 @@ func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction
 		}
 		switch {
 		case p.Status != domain.Succeeded:
-			return true, false, report("status_mismatch", p.ID, "Stripe charged %s, but the payment is %s", bt.Source, p.Status), nil
+			return true, false, report("status_mismatch", p.ID(), "Stripe charged %s, but the payment is %s", bt.Source, p.Status), nil
 		case currency != p.Currency:
-			return true, false, report("currency_conversion", p.ID, "%d %s settled as %d %s; the fee is not posted", p.Amount, p.Currency, bt.Amount, currency), nil
+			return true, false, report("currency_conversion", p.ID(), "%d %s settled as %d %s; the fee is not posted", p.Amount, p.Currency, bt.Amount, currency), nil
 		case bt.Amount != p.Amount:
-			return true, false, report("amount_mismatch", p.ID, "Stripe charged %d, the payment is of %d", bt.Amount, p.Amount), nil
+			return true, false, report("amount_mismatch", p.ID(), "Stripe charged %d, the payment is of %d", bt.Amount, p.Amount), nil
 		case p.Fee == 0 && bt.Fee > 0:
-			return true, true, nil, s.recordFee(ctx, p.ID, bt.Fee)
+			return true, true, nil, s.recordFee(ctx, p.ID(), bt.Fee)
 		case p.Fee != bt.Fee:
-			return true, false, report("fee_mismatch", p.ID, "Stripe's fee is %d, the ledger's %d", bt.Fee, p.Fee), nil
+			return true, false, report("fee_mismatch", p.ID(), "Stripe's fee is %d, the ledger's %d", bt.Fee, p.Fee), nil
 		}
 		return true, false, nil, nil
 	case "refund", "payment_refund":
@@ -259,18 +259,8 @@ func (s *Service) postMovement(ctx context.Context, bt stripe.BalanceTransaction
 // recordFee records and posts the fee of a payment that the reconciliation
 // learned first.
 func (s *Service) recordFee(ctx context.Context, paymentID string, fee int64) error {
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		p, err := s.store.Payment(ctx, paymentID, true)
-		if err != nil || p.Fee != 0 {
-			return err
-		}
-		p.Fee, p.UpdatedAt = fee, s.now()
-		if err := s.postFee(ctx, p); err != nil {
-			return err
-		}
-		s.pushPayment(ctx, p)
-		return s.store.UpdatePayment(ctx, p)
-	})
+	_, err := s.cmd.recordFee.Handle(ctx, RecordFee{Payment: paymentID, Fee: fee})
+	return err
 }
 
 // Reconciliations lists the latest days reconciled.

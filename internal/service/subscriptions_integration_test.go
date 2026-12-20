@@ -50,7 +50,7 @@ func (e *env) active(key, plan string) domain.Subscription {
 	inv, pi := e.fake.LatestInvoice(sub.StripeSubscription)
 	e.fake.Pay(pi, stripetest.CardVisa)
 	e.deliver("invoice.paid", inv)
-	sub = e.subscription(sub.ID)
+	sub = e.subscription(sub.ID())
 	if sub.Status != domain.SubActive {
 		e.t.Fatalf("subscription %+v", sub)
 	}
@@ -99,26 +99,26 @@ func TestSubscriptionPaid(t *testing.T) {
 	// refused.
 	again := e.subscribe(alice, domain.SubscriptionRequest{Plan: "pro", IdempotencyKey: "s1", Reference: "acct-7",
 		Metadata: map[string]string{"seat": "1"}})
-	want(t, "retried", again.ID, sub.ID)
+	want(t, "retried", again.ID(), sub.ID())
 	_, err := e.svc.CreateSubscription(e.ctx, alice, domain.SubscriptionRequest{Plan: "euro", IdempotencyKey: "s1"})
 	wantErr(t, "other request under the key", err, domain.ErrConflict)
 	want(t, "Stripe customers", e.fake.Customers(), 1)
-	want(t, "pushed", slices.Contains(e.push.take(), "subscription "+sub.ID+" incomplete"), true)
+	want(t, "pushed", slices.Contains(e.push.take(), "subscription "+sub.ID()+" incomplete"), true)
 
 	inv, pi := e.fake.LatestInvoice(sub.StripeSubscription)
 	e.fake.Pay(pi, stripetest.CardVisa)
 	e.clock.Add(time.Second)
 	e.deliver("invoice.paid", inv)
-	got := e.subscription(sub.ID)
+	got := e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubActive)
 	want(t, "client secret", got.ClientSecret, "")
-	invoices := e.invoices(sub.ID)
+	invoices := e.invoices(sub.ID())
 	if len(invoices) != 1 || invoices[0].Status != domain.InvoicePaid || invoices[0].PaymentID == "" || invoices[0].AmountPaid != 1500 {
 		t.Fatalf("invoices %+v", invoices)
 	}
 	p := e.payment(invoices[0].PaymentID)
 	want(t, "purpose", p.Purpose, domain.SubscriptionPurpose)
-	want(t, "reference", p.Reference, sub.ID)
+	want(t, "reference", p.Reference, sub.ID())
 	want(t, "payment status", p.Status, domain.Succeeded)
 	want(t, "intent", p.StripePaymentIntent, pi)
 	want(t, "fee", p.Fee, fee(1500))
@@ -126,8 +126,8 @@ func TestSubscriptionPaid(t *testing.T) {
 	want(t, "fees", e.balance("fees:USD"), fee(1500))
 	want(t, "stripe", e.balance("stripe:USD"), 1500-fee(1500))
 	pushed := e.push.take()
-	want(t, "subscription pushed", slices.Contains(pushed, "subscription "+sub.ID+" active"), true)
-	want(t, "payment pushed", slices.Contains(pushed, "payment "+p.ID+" succeeded"), true)
+	want(t, "subscription pushed", slices.Contains(pushed, "subscription "+sub.ID()+" active"), true)
+	want(t, "payment pushed", slices.Contains(pushed, "payment "+p.ID()+" succeeded"), true)
 	events := []string{"subscription.created", "subscription.updated", "invoice.paid"}
 	want(t, "events", slices.Equal(e.events("shop"), events), true)
 
@@ -145,12 +145,12 @@ func TestSubscriptionPaid(t *testing.T) {
 	e.clock.Add(31 * 24 * time.Hour)
 	inv2 := e.fake.Renew(sub.StripeSubscription, stripetest.CardDeclined)
 	e.deliver("invoice.payment_failed", inv2)
-	got = e.subscription(sub.ID)
+	got = e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubPastDue)
 	if got.ClientSecret == "" {
 		t.Fatal("no client secret to pay the past due invoice")
 	}
-	invoices = e.invoices(sub.ID)
+	invoices = e.invoices(sub.ID())
 	want(t, "invoices", len(invoices), 2)
 	want(t, "failed invoice", invoices[0].Status, domain.InvoiceOpen)
 	want(t, "attempts", invoices[0].AttemptCount, 1)
@@ -167,10 +167,10 @@ func TestSubscriptionPaid(t *testing.T) {
 	e.deliver("invoice.paid", inv2)
 	// A failure that comes late moves nothing back.
 	e.deliver("invoice.payment_failed", inv2)
-	got = e.subscription(sub.ID)
+	got = e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubActive)
 	want(t, "client secret", got.ClientSecret, "")
-	invoices = e.invoices(sub.ID)
+	invoices = e.invoices(sub.ID())
 	want(t, "paid", invoices[0].Status, domain.InvoicePaid)
 	want(t, "sales", e.balance("sales:USD"), 3000)
 	events = append(events, "subscription.updated", "invoice.paid")
@@ -185,7 +185,7 @@ func TestSubscriptionPaid(t *testing.T) {
 	want(t, "credit", e.balance("credit:shop:alice:USD"), 0)
 
 	list, err := e.svc.ListSubscriptions(e.ctx, alice, store.SubscriptionQuery{Limit: 10})
-	if err != nil || len(list) != 1 || list[0].ID != sub.ID {
+	if err != nil || len(list) != 1 || list[0].ID() != sub.ID() {
 		t.Fatalf("list %+v, %v", list, err)
 	}
 	if list, err := e.svc.ListSubscriptions(e.ctx, backend, store.SubscriptionQuery{Status: domain.SubCanceled, Limit: 10}); err != nil || len(list) != 0 {
@@ -208,27 +208,27 @@ func TestSubscriptionAccess(t *testing.T) {
 	wantErr(t, "checkout without success URL", err, domain.ErrInvalid)
 
 	sub := e.active("s1", "pro")
-	if _, err := e.svc.Subscription(e.ctx, alice, sub.ID); err != nil {
+	if _, err := e.svc.Subscription(e.ctx, alice, sub.ID()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.svc.Subscription(e.ctx, bob, sub.ID)
+	_, err = e.svc.Subscription(e.ctx, bob, sub.ID())
 	wantErr(t, "bob reads alice's", err, domain.ErrNotFound)
-	_, err = e.svc.Subscription(e.ctx, other, sub.ID)
+	_, err = e.svc.Subscription(e.ctx, other, sub.ID())
 	wantErr(t, "another app reads it", err, domain.ErrNotFound)
-	_, err = e.svc.CancelSubscription(e.ctx, bob, sub.ID, false)
+	_, err = e.svc.CancelSubscription(e.ctx, bob, sub.ID(), false)
 	wantErr(t, "bob cancels alice's", err, domain.ErrNotFound)
-	_, err = e.svc.ChangeSubscription(e.ctx, bob, sub.ID, "trial", "c")
+	_, err = e.svc.ChangeSubscription(e.ctx, bob, sub.ID(), "trial", "c")
 	wantErr(t, "bob changes alice's", err, domain.ErrNotFound)
-	_, err = e.svc.ListInvoices(e.ctx, bob, store.InvoiceQuery{Subscription: sub.ID, Limit: 10})
+	_, err = e.svc.ListInvoices(e.ctx, bob, store.InvoiceQuery{Subscription: sub.ID(), Limit: 10})
 	wantErr(t, "bob lists alice's invoices", err, domain.ErrNotFound)
 	_, err = e.svc.ListSubscriptions(e.ctx, bob, store.SubscriptionQuery{Customer: "alice", Limit: 10})
 	wantErr(t, "bob lists alice's", err, domain.ErrForbidden)
 	if list, err := e.svc.ListSubscriptions(e.ctx, bob, store.SubscriptionQuery{Limit: 10}); err != nil || len(list) != 0 {
 		t.Fatalf("bob's %+v, %v", list, err)
 	}
-	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID, "team", "c")
+	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "team", "c")
 	wantErr(t, "user moves to a backend plan", err, domain.ErrForbidden)
-	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID, "pro", "")
+	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "pro", "")
 	wantErr(t, "change without a key", err, domain.ErrInvalid)
 }
 
@@ -238,7 +238,7 @@ func TestSubscriptionTrial(t *testing.T) {
 	want(t, "status", sub.Status, domain.SubTrialing)
 	want(t, "client secret", sub.ClientSecret, "")
 	want(t, "trial end", sub.TrialEnd.Equal(e.clock.Now().Add(14*24*time.Hour)), true)
-	invoices := e.invoices(sub.ID)
+	invoices := e.invoices(sub.ID())
 	if len(invoices) != 1 || invoices[0].Status != domain.InvoicePaid || invoices[0].PaymentID != "" {
 		t.Fatalf("trial invoice %+v", invoices)
 	}
@@ -263,7 +263,7 @@ func TestSubscriptionTrial(t *testing.T) {
 	e.clock.Add(4 * 24 * time.Hour)
 	inv := e.fake.Renew(sub.StripeSubscription, stripetest.CardVisa)
 	e.deliver("invoice.paid", inv)
-	got := e.subscription(sub.ID)
+	got := e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubActive)
 	want(t, "sales", e.balance("sales:USD"), 900)
 }
@@ -277,15 +277,15 @@ func TestSubscriptionCheckout(t *testing.T) {
 	if sub.CheckoutURL == "" || sub.StripeCheckoutSession == "" || sub.StripeSubscription != "" {
 		t.Fatalf("checkout %+v", sub)
 	}
-	want(t, "retried", e.subscribe(backend, r).ID, sub.ID)
+	want(t, "retried", e.subscribe(backend, r).ID(), sub.ID())
 	// A declined card leaves the session open.
 	want(t, "declined", e.fake.Complete(sub.StripeCheckoutSession, stripetest.CardDeclined), "")
 	e.deliver("checkout.session.completed", sub.StripeCheckoutSession)
-	want(t, "still open", e.subscription(sub.ID).Status, domain.SubIncomplete)
+	want(t, "still open", e.subscription(sub.ID()).Status, domain.SubIncomplete)
 
 	subID := e.fake.Complete(sub.StripeCheckoutSession, stripetest.CardVisa)
 	e.deliver("checkout.session.completed", sub.StripeCheckoutSession)
-	got := e.subscription(sub.ID)
+	got := e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubActive)
 	want(t, "Stripe subscription", got.StripeSubscription, subID)
 	want(t, "checkout URL", got.CheckoutURL, "")
@@ -309,19 +309,19 @@ func TestSubscriptionCheckout(t *testing.T) {
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "polled", e.subscription(lost.ID).Status, domain.SubActive)
-	want(t, "expired", e.subscription(expired.ID).Status, domain.SubIncompleteExpired)
+	want(t, "polled", e.subscription(lost.ID()).Status, domain.SubActive)
+	want(t, "expired", e.subscription(expired.ID()).Status, domain.SubIncompleteExpired)
 	want(t, "sales", e.balance("sales:USD"), 3000)
 
 	// Canceled before it is paid: the session expires.
 	open := e.subscribe(backend, domain.SubscriptionRequest{Customer: "dave", Plan: "pro", Flow: domain.CheckoutFlow, IdempotencyKey: "c4",
 		SuccessURL: "https://shop.example/ok"})
-	canceled, err := e.svc.CancelSubscription(e.ctx, backend, open.ID, false)
+	canceled, err := e.svc.CancelSubscription(e.ctx, backend, open.ID(), false)
 	if err != nil || canceled.Status != domain.SubCanceled || canceled.CheckoutURL != "" {
 		t.Fatalf("canceled checkout %+v, %v", canceled, err)
 	}
 	e.deliver("checkout.session.expired", open.StripeCheckoutSession)
-	want(t, "stays canceled", e.subscription(open.ID).Status, domain.SubCanceled)
+	want(t, "stays canceled", e.subscription(open.ID()).Status, domain.SubCanceled)
 }
 
 func TestSubscriptionCancelResumeChange(t *testing.T) {
@@ -329,35 +329,35 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	sub := e.active("s1", "pro")
 	start := len(e.events("shop"))
 
-	got, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID, true)
+	got, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID(), true)
 	if err != nil || got.Status != domain.SubActive || !got.CancelAtPeriodEnd {
 		t.Fatalf("canceled at period end %+v, %v", got, err)
 	}
 	if _, atEnd := e.fake.SubscriptionStatus(sub.StripeSubscription); !atEnd {
 		t.Fatal("not canceled at Stripe")
 	}
-	if got, err = e.svc.CancelSubscription(e.ctx, alice, sub.ID, true); err != nil || !got.CancelAtPeriodEnd {
+	if got, err = e.svc.CancelSubscription(e.ctx, alice, sub.ID(), true); err != nil || !got.CancelAtPeriodEnd {
 		t.Fatalf("again %+v, %v", got, err)
 	}
-	got, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID)
+	got, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID())
 	if err != nil || got.CancelAtPeriodEnd {
 		t.Fatalf("resumed %+v, %v", got, err)
 	}
-	if got, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID); err != nil || got.CancelAtPeriodEnd {
+	if got, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID()); err != nil || got.CancelAtPeriodEnd {
 		t.Fatalf("resumed again %+v, %v", got, err)
 	}
 
 	// Changes go between plans of one currency, once per key.
-	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID, "euro", "k1")
+	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "euro", "k1")
 	wantErr(t, "another currency", err, domain.ErrInvalid)
-	got, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID, "team", "k2")
+	got, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), "team", "k2")
 	if err != nil || got.Plan != "team" || got.StripePrice != "price_team" {
 		t.Fatalf("changed %+v, %v", got, err)
 	}
-	if got, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID, "team", "k2"); err != nil || got.Plan != "team" {
+	if got, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), "team", "k2"); err != nil || got.Plan != "team" {
 		t.Fatalf("changed again %+v, %v", got, err)
 	}
-	_, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID, "trial", "k2")
+	_, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), "trial", "k2")
 	wantErr(t, "another change under the key", err, domain.ErrConflict)
 	changes := 0
 	for _, r := range e.fake.Requests() {
@@ -368,35 +368,35 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	want(t, "changes at Stripe", changes, 1)
 	// The webhook of the change agrees.
 	e.deliver("customer.subscription.updated", sub.StripeSubscription)
-	want(t, "plan", e.subscription(sub.ID).Plan, "team")
+	want(t, "plan", e.subscription(sub.ID()).Plan, "team")
 	want(t, "events", slices.Equal(e.events("shop")[start:],
 		[]string{"subscription.updated", "subscription.updated", "subscription.updated"}), true)
 
 	// Canceled at the period's end, and the period ends.
-	if _, err := e.svc.CancelSubscription(e.ctx, backend, sub.ID, true); err != nil {
+	if _, err := e.svc.CancelSubscription(e.ctx, backend, sub.ID(), true); err != nil {
 		t.Fatal(err)
 	}
 	e.clock.Add(31 * 24 * time.Hour)
 	e.fake.Renew(sub.StripeSubscription, "")
 	e.deliver("customer.subscription.deleted", sub.StripeSubscription)
-	got = e.subscription(sub.ID)
+	got = e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubCanceled)
 	want(t, "cancel at period end", got.CancelAtPeriodEnd, false)
 	want(t, "last event", e.events("shop")[len(e.events("shop"))-1], "subscription.canceled")
-	_, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID)
+	_, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID())
 	wantErr(t, "resume an ended one", err, domain.ErrSubscriptionEnded)
-	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID, "pro", "k3")
+	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "pro", "k3")
 	wantErr(t, "change an ended one", err, domain.ErrSubscriptionEnded)
-	if again, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID, false); err != nil || again.Status != domain.SubCanceled {
+	if again, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID(), false); err != nil || again.Status != domain.SubCanceled {
 		t.Fatalf("cancel an ended one %+v, %v", again, err)
 	}
 	// A late update of the old state moves nothing back.
 	e.deliver("customer.subscription.updated", sub.StripeSubscription)
-	want(t, "still canceled", e.subscription(sub.ID).Status, domain.SubCanceled)
+	want(t, "still canceled", e.subscription(sub.ID()).Status, domain.SubCanceled)
 
 	// Canceled at once.
 	now := e.active("s2", "pro")
-	got, err = e.svc.CancelSubscription(e.ctx, alice, now.ID, false)
+	got, err = e.svc.CancelSubscription(e.ctx, alice, now.ID(), false)
 	if err != nil || got.Status != domain.SubCanceled || got.CanceledAt.IsZero() {
 		t.Fatalf("canceled now %+v, %v", got, err)
 	}
@@ -408,10 +408,10 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	unpaid := e.subscribe(alice, domain.SubscriptionRequest{Plan: "pro", IdempotencyKey: "s3"})
 	e.fake.ExpireSubscription(unpaid.StripeSubscription)
 	e.deliver("customer.subscription.deleted", unpaid.StripeSubscription)
-	got = e.subscription(unpaid.ID)
+	got = e.subscription(unpaid.ID())
 	want(t, "expired", got.Status, domain.SubIncompleteExpired)
 	want(t, "client secret", got.ClientSecret, "")
-	want(t, "void invoice", e.invoices(unpaid.ID)[0].Status, domain.InvoiceVoid)
+	want(t, "void invoice", e.invoices(unpaid.ID())[0].Status, domain.InvoiceVoid)
 }
 
 func TestSubscriptionOutage(t *testing.T) {
@@ -423,14 +423,14 @@ func TestSubscriptionOutage(t *testing.T) {
 	if err != nil || sub.Status != domain.SubPending {
 		t.Fatalf("pending %+v, %v", sub, err)
 	}
-	_, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID, "team", "k")
+	_, err = e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), "team", "k")
 	wantErr(t, "change a pending one", err, domain.ErrStripeUnavailable)
 	// The poller submits it once Stripe answers, under the same key.
 	e.clock.Add(11 * time.Minute)
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	sub = e.subscription(sub.ID)
+	sub = e.subscription(sub.ID())
 	want(t, "status", sub.Status, domain.SubIncomplete)
 	keys := map[string]bool{}
 	for _, r := range e.fake.Requests() {
@@ -469,7 +469,7 @@ func TestSubscriptionPoller(t *testing.T) {
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "polled", e.subscription(sub.ID).Status, domain.SubActive)
+	want(t, "polled", e.subscription(sub.ID()).Status, domain.SubActive)
 	want(t, "sales", e.balance("sales:USD"), 1500)
 
 	// Renewed and declined, unheard: the poller looks once the period
@@ -479,7 +479,7 @@ func TestSubscriptionPoller(t *testing.T) {
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "past due", e.subscription(sub.ID).Status, domain.SubPastDue)
+	want(t, "past due", e.subscription(sub.ID()).Status, domain.SubPastDue)
 	// Paid later, unheard: the open invoice is polled.
 	_, pi2 := e.fake.LatestInvoice(sub.StripeSubscription)
 	e.fake.Pay(pi2, stripetest.CardVisa)
@@ -487,7 +487,7 @@ func TestSubscriptionPoller(t *testing.T) {
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "active", e.subscription(sub.ID).Status, domain.SubActive)
+	want(t, "active", e.subscription(sub.ID()).Status, domain.SubActive)
 	want(t, "sales", e.balance("sales:USD"), 3000)
 	want(t, "events", slices.Equal(e.events("shop"), []string{"subscription.created", "subscription.updated", "invoice.paid",
 		"subscription.updated", "invoice.payment_failed", "subscription.updated", "invoice.paid"}), true)
@@ -509,8 +509,8 @@ func TestSubscriptionReconcile(t *testing.T) {
 	if r.Status != service.ReconciledOK || len(r.Problems) != 0 || r.Transactions != 2 {
 		t.Fatalf("reconciled %+v", r)
 	}
-	want(t, "lost one", e.subscription(lost.ID).Status, domain.SubActive)
-	want(t, "heard one", e.subscription(heard.ID).Status, domain.SubActive)
+	want(t, "lost one", e.subscription(lost.ID()).Status, domain.SubActive)
+	want(t, "heard one", e.subscription(heard.ID()).Status, domain.SubActive)
 	want(t, "sales", e.balance("sales:USD"), 1500+4000)
 	want(t, "fees", e.balance("fees:USD"), fee(1500)+fee(4000))
 	if r, err = e.svc.Reconcile(e.ctx, day); err != nil || len(r.Problems) != 0 {
@@ -537,5 +537,5 @@ func TestCreditPushes(t *testing.T) {
 		t.Fatalf("entry %+v", entry)
 	}
 	p := e.paid(backend, "o1", 2000)
-	want(t, "payment pushed", slices.Contains(e.push.take(), "payment "+p.ID+" succeeded"), true)
+	want(t, "payment pushed", slices.Contains(e.push.take(), "payment "+p.ID()+" succeeded"), true)
 }

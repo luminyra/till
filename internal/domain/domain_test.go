@@ -167,7 +167,7 @@ func TestPayment(t *testing.T) {
 	now := time.Now()
 	p := domain.NewPayment("app", r, now)
 	r.Metadata["order"] = "changed"
-	if !strings.HasPrefix(p.ID, "pay_") || len(p.ID) != 30 || p.Status != domain.Pending || p.Metadata["order"] != "42" || p.RequestHash == "" {
+	if !strings.HasPrefix(p.ID(), "pay_") || len(p.ID()) != 30 || p.Status != domain.Pending || p.Metadata["order"] != "42" || p.RequestHash == "" {
 		t.Fatalf("NewPayment: %+v", p)
 	}
 	if p.Refundable(0) != 0 {
@@ -280,7 +280,7 @@ func TestSubscriptionRequest(t *testing.T) {
 		t.Fatal("hash")
 	}
 	sub := domain.NewSubscription("shop", ok, time.Unix(100, 0))
-	if !strings.HasPrefix(sub.ID, "sub_") || sub.Status != domain.SubPending || sub.RequestHash != ok.Hash() {
+	if !strings.HasPrefix(sub.ID(), "sub_") || sub.Status != domain.SubPending || sub.RequestHash != ok.Hash() {
 		t.Fatalf("new %+v", sub)
 	}
 	if !domain.SubCanceled.Final() || !domain.SubIncompleteExpired.Final() || domain.SubPastDue.Final() {

@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/luminyra/errs"
+	"github.com/luminyra/writ"
 )
 
 // Errors that till reports. Each carries a TILL_ code and a public message
@@ -146,18 +147,21 @@ const (
 // Final reports whether a payment in s can no longer be paid.
 func (s Status) Final() bool { return s == Succeeded || s == Canceled }
 
-// Payment is a payment of an app's customer.
+// Payment is a payment of an app's customer. It is an aggregate: its
+// Root holds its ID and the version it was loaded at, which a write
+// expects to find unchanged, and the events its changes record.
 type Payment struct {
-	ID, App, Customer string
-	Purpose           Purpose
-	Flow              Flow
-	Amount            int64
-	Currency          string
-	Status            Status
-	Description       string
-	Reference         string
-	Metadata          map[string]string
-	IdempotencyKey    string
+	writ.Root
+	App, Customer  string
+	Purpose        Purpose
+	Flow           Flow
+	Amount         int64
+	Currency       string
+	Status         Status
+	Description    string
+	Reference      string
+	Metadata       map[string]string
+	IdempotencyKey string
 	// RequestHash fingerprints what the request asked for, to tell a retry
 	// from another request under the same key.
 	RequestHash  string
@@ -343,7 +347,7 @@ func (r PaymentRequest) Hash() string {
 // NewPayment returns a pending payment of the request.
 func NewPayment(app string, r PaymentRequest, now time.Time) Payment {
 	return Payment{
-		ID: NewID("pay_"), App: app, Customer: r.Customer, Purpose: r.Purpose, Flow: r.Flow,
+		Root: writ.NewRoot(NewID("pay_")), App: app, Customer: r.Customer, Purpose: r.Purpose, Flow: r.Flow,
 		Amount: r.Amount, Currency: r.Currency, Status: Pending, Description: r.Description, Reference: r.Reference,
 		Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, ReceiptEmail: r.ReceiptEmail,
@@ -441,3 +445,10 @@ func NewID(prefix string) string {
 	}
 	return prefix + string(out)
 }
+
+// ID returns the payment's ID, as Root does, on a value too.
+func (p Payment) ID() string { return p.Root.ID() }
+
+// Version returns the version the payment was loaded at, as Root does,
+// on a value too.
+func (p Payment) Version() int64 { return p.Root.Version() }

@@ -19,12 +19,12 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/notify"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/store/dbtest"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/writ"
 )
 
 // clock is a settable clock, shared by till and the fake Stripe.
@@ -69,9 +69,9 @@ func (p *pushes) add(s string) {
 func (p *pushes) Balance(app, customer, currency, transfer string) {
 	p.add("balance " + app + ":" + customer + " " + currency)
 }
-func (p *pushes) Payment(pay domain.Payment) { p.add("payment " + pay.ID + " " + string(pay.Status)) }
+func (p *pushes) Payment(pay domain.Payment) { p.add("payment " + pay.ID() + " " + string(pay.Status)) }
 func (p *pushes) Subscription(s domain.Subscription) {
-	p.add("subscription " + s.ID + " " + string(s.Status))
+	p.add("subscription " + s.ID() + " " + string(s.Status))
 }
 
 // take returns the pushes since the last take.
@@ -103,14 +103,14 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	st := store.New(db)
-	stager := &notify.Stager{DB: db, Outbox: box.TxPublisher(db.TxOf), Wake: box.Wake, Prefix: event.DefaultSubjectPrefix,
-		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }, Now: clk.Now}
+	events := service.Events{Outbox: box, Publish: true, Prefix: event.DefaultSubjectPrefix,
+		Webhooks: queue, HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }}
 	fake.AddPrice("price_pro", 1500, "usd", "month", 1)
 	fake.AddPrice("price_team", 4000, "usd", "month", 1)
 	fake.AddPrice("price_euro", 1400, "eur", "month", 1)
 	fake.AddPrice("price_trial", 900, "usd", "month", 1)
 	push := &pushes{}
-	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), Notify: stager, Now: clk.Now,
+	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), Events: events, Now: clk.Now,
 		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
 		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000, Plans: []domain.Plan{
 			{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true},
@@ -152,7 +152,7 @@ func (e *env) paid(c service.Caller, key string, amount int64) domain.Payment {
 	p := e.order(c, key, amount)
 	e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
 	e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
-	return e.payment(p.ID)
+	return e.payment(p.ID())
 }
 
 func (e *env) payment(id string) domain.Payment {
@@ -226,11 +226,11 @@ func TestOrderPaid(t *testing.T) {
 		t.Fatalf("created %+v", p)
 	}
 	intent := e.fake.Intent(p.StripePaymentIntent)
-	want(t, "intent's till_payment", intent.Metadata["till_payment"], p.ID)
+	want(t, "intent's till_payment", intent.Metadata["till_payment"], p.ID())
 	want(t, "intent's order", intent.Metadata["order"], "order-1")
 	// A retry returns the payment, without another intent.
 	again := e.order(backend, "order-1", 2000)
-	want(t, "retried ID", again.ID, p.ID)
+	want(t, "retried ID", again.ID(), p.ID())
 	want(t, "retried intent", again.StripePaymentIntent, p.StripePaymentIntent)
 	// Another request under the key is refused.
 	_, err := e.svc.CreatePayment(e.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Amount: 1,
@@ -240,7 +240,7 @@ func TestOrderPaid(t *testing.T) {
 	e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
 	e.clock.Add(time.Second)
 	e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
-	got := e.payment(p.ID)
+	got := e.payment(p.ID())
 	fee := int64(2000*29/1000 + 30)
 	want(t, "status", got.Status, domain.Succeeded)
 	want(t, "fee", got.Fee, fee)
@@ -263,19 +263,52 @@ func TestOrderPaid(t *testing.T) {
 	want(t, "sales after redelivery", e.balance("sales:USD"), 2000)
 	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded"}), true)
 	want(t, "outbox", e.outboxCount(), 1)
-	_, err = e.svc.CancelPayment(e.ctx, backend, p.ID)
+	_, err = e.svc.CancelPayment(e.ctx, backend, p.ID())
 	wantErr(t, "cancel a paid payment", err, domain.ErrNotCancelable)
+}
+
+// TestVersions checks that a payment is written only at the version it
+// was read at, and that its events commit with it: a write that loses the
+// race stages nothing.
+func TestVersions(t *testing.T) {
+	e := newEnv(t)
+	p := e.order(backend, "order-1", 2000)
+	if p.Version() != 2 {
+		t.Fatalf("version %d after create and submit", p.Version())
+	}
+	stale, fresh := e.payment(p.ID()), e.payment(p.ID())
+	fresh.Tell(event.PaymentFailed, e.clock.Now())
+	if err := e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.SavePayment(ctx, &fresh) }); err != nil {
+		t.Fatal(err)
+	}
+	stale.Status = domain.Canceled
+	stale.Tell(event.PaymentCanceled, e.clock.Now())
+	err := e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.SavePayment(ctx, &stale) })
+	if !errors.Is(err, writ.ErrConflict) {
+		t.Fatalf("stale write %v", err)
+	}
+	if got := e.payment(p.ID()); got.Version() != 3 || got.Status != domain.RequiresPayment {
+		t.Fatalf("payment %+v", got)
+	}
+	// Saved outside a command, events go nowhere; inside one, they go to
+	// the outbox and the webhook with the change.
+	want(t, "outbox", e.outboxCount(), 0)
+	e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
+	e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
+	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded"}), true)
+	want(t, "outbox", e.outboxCount(), 1)
+	want(t, "version", e.payment(p.ID()).Version(), int64(4))
 }
 
 func TestAccess(t *testing.T) {
 	e := newEnv(t)
 	p := e.order(backend, "order-1", 2000)
-	if _, err := e.svc.Payment(e.ctx, alice, p.ID); err != nil {
+	if _, err := e.svc.Payment(e.ctx, alice, p.ID()); err != nil {
 		t.Fatalf("the customer reads her payment: %v", err)
 	}
-	_, err := e.svc.Payment(e.ctx, bob, p.ID)
+	_, err := e.svc.Payment(e.ctx, bob, p.ID())
 	wantErr(t, "another user", err, domain.ErrNotFound)
-	_, err = e.svc.Payment(e.ctx, other, p.ID)
+	_, err = e.svc.Payment(e.ctx, other, p.ID())
 	wantErr(t, "another app", err, domain.ErrNotFound)
 	_, err = e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Purpose: domain.Order, Amount: 100, Currency: "USD", IdempotencyKey: "k"})
 	wantErr(t, "a user's order", err, domain.ErrForbidden)
@@ -285,7 +318,7 @@ func TestAccess(t *testing.T) {
 	wantErr(t, "a top-up in a closed currency", err, domain.ErrForbidden)
 	_, err = e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Purpose: domain.TopUp, Amount: 100, Currency: "USD", IdempotencyKey: "k"})
 	wantErr(t, "a top-up below the minimum", err, domain.ErrInvalid)
-	_, err = e.svc.RefundPayment(e.ctx, alice, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r"})
+	_, err = e.svc.RefundPayment(e.ctx, alice, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r"})
 	wantErr(t, "a user's refund", err, domain.ErrForbidden)
 	_, err = e.svc.Spend(e.ctx, alice, service.SpendRequest{ID: "s", Currency: "USD", Amount: 1})
 	wantErr(t, "a user's spend", err, domain.ErrForbidden)
@@ -307,8 +340,8 @@ func TestAccess(t *testing.T) {
 		t.Fatalf("first page %v, %v", len(page), err)
 	}
 	last := page[3]
-	rest, err := e.svc.ListPayments(e.ctx, backend, store.PaymentQuery{Limit: 4, BeforeTime: last.CreatedAt, BeforeID: last.ID})
-	if err != nil || len(rest) != 2 || rest[1].ID != p.ID {
+	rest, err := e.svc.ListPayments(e.ctx, backend, store.PaymentQuery{Limit: 4, BeforeTime: last.CreatedAt, BeforeID: last.ID()})
+	if err != nil || len(rest) != 2 || rest[1].ID() != p.ID() {
 		t.Fatalf("second page %v, %v", len(rest), err)
 	}
 	mine, err := e.svc.ListPayments(e.ctx, alice, store.PaymentQuery{Limit: 50, Status: domain.RequiresPayment})
@@ -340,7 +373,7 @@ func TestTopUpCheckoutAndCredit(t *testing.T) {
 	}
 	piID := e.fake.Complete(p.StripeCheckoutSession, stripetest.CardVisa)
 	e.deliver("checkout.session.completed", p.StripeCheckoutSession)
-	got := e.payment(p.ID)
+	got := e.payment(p.ID())
 	want(t, "status", got.Status, domain.Succeeded)
 	want(t, "intent", got.StripePaymentIntent, piID)
 	b, err := e.svc.Balance(e.ctx, alice, "", "usd")
@@ -431,7 +464,7 @@ func TestTopUpCheckoutAndCredit(t *testing.T) {
 	first := all[len(all)-1]
 	want(t, "first entry", first.Kind, domain.CodeTopUp)
 	want(t, "first amount", first.Amount, int64(10_000))
-	want(t, "first reference", first.Reference, p.ID)
+	want(t, "first reference", first.Reference, p.ID())
 	if grant := slices.IndexFunc(all, func(x service.Entry) bool { return x.Kind == domain.CodeGrant }); grant < 0 || all[grant].Reference != "welcome" {
 		t.Fatalf("grant entry in %+v", all)
 	}
@@ -451,41 +484,41 @@ func TestRefunds(t *testing.T) {
 	e := newEnv(t)
 	p := e.paid(backend, "order-1", 5000)
 	fee := p.Fee
-	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 1000, Reason: "requested_by_customer", IdempotencyKey: "r1"})
+	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 1000, Reason: "requested_by_customer", IdempotencyKey: "r1"})
 	if err != nil || r.Status != domain.RefundSucceeded || r.StripeRefund == "" {
 		t.Fatalf("refund %+v, %v", r, err)
 	}
 	// A retry returns it; another request under the key is refused.
-	if again, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 1000, Reason: "requested_by_customer", IdempotencyKey: "r1"}); err != nil || again.ID != r.ID {
+	if again, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 1000, Reason: "requested_by_customer", IdempotencyKey: "r1"}); err != nil || again.ID != r.ID {
 		t.Fatalf("replay %+v, %v", again, err)
 	}
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 999, IdempotencyKey: "r1"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 999, IdempotencyKey: "r1"})
 	wantErr(t, "another refund under the key", err, domain.ErrConflict)
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 4001, IdempotencyKey: "r2"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 4001, IdempotencyKey: "r2"})
 	wantErr(t, "too much", err, domain.ErrNotRefundable)
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Reason: "because", IdempotencyKey: "r2"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Reason: "because", IdempotencyKey: "r2"})
 	wantErr(t, "a reason Stripe does not take", err, domain.ErrInvalid)
 	// The refund's own event changes nothing.
 	e.deliver("refund.created", r.StripeRefund)
 	e.deliver("charge.refunded", p.StripeCharge)
 	// The rest, by leaving out the amount.
-	rest, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r2"})
+	rest, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r2"})
 	if err != nil || rest.Amount != 4000 || rest.Status != domain.RefundSucceeded {
 		t.Fatalf("rest %+v, %v", rest, err)
 	}
-	got := e.payment(p.ID)
+	got := e.payment(p.ID())
 	want(t, "refunded", got.AmountRefunded, int64(5000))
 	want(t, "stripe balance", e.balance("stripe:USD"), 5000-fee-5000)
 	want(t, "refunds", e.balance("refunds:USD"), 5000)
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r3"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r3"})
 	wantErr(t, "nothing left", err, domain.ErrNotRefundable)
-	list, err := e.svc.Refunds(e.ctx, alice, p.ID)
+	list, err := e.svc.Refunds(e.ctx, alice, p.ID())
 	if err != nil || len(list) != 2 {
 		t.Fatalf("refunds %d, %v", len(list), err)
 	}
 	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded", "refund.succeeded", "refund.succeeded"}), true)
 	unpaid := e.order(backend, "order-2", 100)
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: unpaid.ID, IdempotencyKey: "r4"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: unpaid.ID(), IdempotencyKey: "r4"})
 	wantErr(t, "refund an unpaid payment", err, domain.ErrNotRefundable)
 }
 
@@ -500,18 +533,18 @@ func TestTopUpRefund(t *testing.T) {
 	if _, err := e.svc.Spend(e.ctx, backend, service.SpendRequest{ID: "s1", Customer: "alice", Currency: "USD", Amount: 3000}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, IdempotencyKey: "r1"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), IdempotencyKey: "r1"})
 	wantErr(t, "refund spent credit", err, domain.ErrInsufficientCredit)
 
 	// A refund Stripe settles later holds the credit meanwhile.
 	e.fake.RefundStatus = "pending"
-	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 1500, IdempotencyKey: "r2"})
+	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 1500, IdempotencyKey: "r2"})
 	if err != nil || r.Status != domain.RefundPending {
 		t.Fatalf("pending refund %+v, %v", r, err)
 	}
 	b, _ := e.svc.Balance(e.ctx, alice, "", "USD")
 	want(t, "available while refunding", b.Available, int64(500))
-	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 3600, IdempotencyKey: "r3"})
+	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 3600, IdempotencyKey: "r3"})
 	wantErr(t, "more than is left besides the pending", err, domain.ErrNotRefundable)
 	// Stripe fails it; the poller learns of it and gives the credit back.
 	e.fake.SetRefund(r.StripeRefund, "failed", "expired_or_canceled_card")
@@ -526,7 +559,7 @@ func TestTopUpRefund(t *testing.T) {
 	want(t, "available after failure", b.Available, int64(2000))
 
 	// One that succeeds takes the credit for good.
-	r, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID, Amount: 2000, IdempotencyKey: "r4"})
+	r, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: p.ID(), Amount: 2000, IdempotencyKey: "r4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +567,7 @@ func TestTopUpRefund(t *testing.T) {
 	e.deliver("refund.updated", r.StripeRefund)
 	b, _ = e.svc.Balance(e.ctx, alice, "", "USD")
 	want(t, "balance after refund", b.Balance, int64(0))
-	want(t, "refunded", e.payment(p.ID).AmountRefunded, int64(2000))
+	want(t, "refunded", e.payment(p.ID()).AmountRefunded, int64(2000))
 	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded", "refund.failed", "refund.succeeded"}), true)
 }
 
@@ -544,11 +577,11 @@ func TestDashboardRefund(t *testing.T) {
 	re := e.fake.RefundDashboard(order.StripePaymentIntent, 1000)
 	e.deliver("refund.created", re)
 	e.deliver("refund.created", re)
-	refunds, _ := e.svc.Refunds(e.ctx, backend, order.ID)
+	refunds, _ := e.svc.Refunds(e.ctx, backend, order.ID())
 	if len(refunds) != 1 || !refunds[0].External || refunds[0].Status != domain.RefundSucceeded {
 		t.Fatalf("refunds %+v", refunds)
 	}
-	want(t, "refunded", e.payment(order.ID).AmountRefunded, int64(1000))
+	want(t, "refunded", e.payment(order.ID()).AmountRefunded, int64(1000))
 
 	// A top-up refunded in the dashboard after its credit was spent is
 	// written off.
@@ -573,31 +606,31 @@ func TestDeclinedAndCanceled(t *testing.T) {
 	p := e.order(backend, "order-1", 1000)
 	e.fake.Pay(p.StripePaymentIntent, stripetest.CardDeclined)
 	e.deliver("payment_intent.payment_failed", p.StripePaymentIntent)
-	got := e.payment(p.ID)
+	got := e.payment(p.ID())
 	want(t, "status", got.Status, domain.RequiresPayment)
 	want(t, "failure", got.FailureCode, "generic_decline")
 	// Then 3-D Secure, then paid.
 	e.fake.Pay(p.StripePaymentIntent, stripetest.CardThreeDS)
 	e.deliver("payment_intent.requires_action", p.StripePaymentIntent)
-	want(t, "status", e.payment(p.ID).Status, domain.RequiresAction)
+	want(t, "status", e.payment(p.ID()).Status, domain.RequiresAction)
 	e.fake.Pay(p.StripePaymentIntent, stripetest.CardVisa)
 	e.deliver("payment_intent.succeeded", p.StripePaymentIntent)
-	got = e.payment(p.ID)
+	got = e.payment(p.ID())
 	want(t, "status", got.Status, domain.Succeeded)
 	want(t, "failure cleared", got.FailureCode, "")
 
 	q := e.order(backend, "order-2", 1000)
-	c, err := e.svc.CancelPayment(e.ctx, backend, q.ID)
+	c, err := e.svc.CancelPayment(e.ctx, backend, q.ID())
 	if err != nil || c.Status != domain.Canceled {
 		t.Fatalf("cancel %+v, %v", c, err)
 	}
 	want(t, "intent", e.fake.Intent(q.StripePaymentIntent).Status, stripe.Canceled)
-	if again, err := e.svc.CancelPayment(e.ctx, backend, q.ID); err != nil || again.Status != domain.Canceled {
+	if again, err := e.svc.CancelPayment(e.ctx, backend, q.ID()); err != nil || again.Status != domain.Canceled {
 		t.Fatalf("cancel again %+v, %v", again, err)
 	}
 	// A late event of the old state changes nothing.
 	e.deliver("payment_intent.created", q.StripePaymentIntent)
-	want(t, "status", e.payment(q.ID).Status, domain.Canceled)
+	want(t, "status", e.payment(q.ID()).Status, domain.Canceled)
 
 	// A checkout canceled expires its session; one Stripe expired is
 	// canceled by its event.
@@ -606,7 +639,7 @@ func TestDeclinedAndCanceled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := e.svc.CancelPayment(e.ctx, backend, cs.ID); err != nil || c.Status != domain.Canceled {
+	if c, err := e.svc.CancelPayment(e.ctx, backend, cs.ID()); err != nil || c.Status != domain.Canceled {
 		t.Fatalf("cancel checkout %+v, %v", c, err)
 	}
 	cs2, err := e.svc.CreatePayment(e.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Flow: domain.CheckoutFlow,
@@ -616,7 +649,7 @@ func TestDeclinedAndCanceled(t *testing.T) {
 	}
 	e.fake.Expire(cs2.StripeCheckoutSession)
 	e.deliver("checkout.session.expired", cs2.StripeCheckoutSession)
-	want(t, "expired", e.payment(cs2.ID).Status, domain.Canceled)
+	want(t, "expired", e.payment(cs2.ID()).Status, domain.Canceled)
 	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.failed", "payment.succeeded", "payment.canceled", "payment.canceled", "payment.canceled"}), true)
 }
 
@@ -626,7 +659,7 @@ func TestDispute(t *testing.T) {
 	du := e.fake.Dispute(p.StripePaymentIntent)
 	_ = du
 	e.deliver("charge.dispute.created", "du_"+p.StripeCharge[3:])
-	want(t, "disputed", e.payment(p.ID).Disputed, true)
+	want(t, "disputed", e.payment(p.ID()).Disputed, true)
 	e.deliver("charge.dispute.updated", "du_"+p.StripeCharge[3:])
 	want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded", "payment.disputed"}), true)
 	// Events about what till did not make are ignored.
@@ -648,7 +681,7 @@ func TestStripeOutage(t *testing.T) {
 	if n, err := e.svc.Check(e.ctx, 100); err != nil || n != 1 {
 		t.Fatalf("check %d, %v", n, err)
 	}
-	p = e.payment(p.ID)
+	p = e.payment(p.ID())
 	want(t, "status", p.Status, domain.RequiresPayment)
 	// Both attempts used one idempotency key.
 	keys := map[string]bool{}
@@ -670,17 +703,17 @@ func TestStripeOutage(t *testing.T) {
 	// A refund Stripe cannot take now stays pending, then goes through.
 	paid := e.paid(backend, "o3", 2500)
 	e.fake.Fail("/v1/refunds", http.StatusInternalServerError, "api_error", "", "down", 3)
-	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid.ID, IdempotencyKey: "r1"})
+	r, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid.ID(), IdempotencyKey: "r1"})
 	if err != nil || r.Status != domain.RefundPending || r.StripeRefund != "" {
 		t.Fatalf("refund during outage %+v, %v", r, err)
 	}
-	if again, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid.ID, IdempotencyKey: "r1"}); err != nil || again.Status != domain.RefundSucceeded {
+	if again, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid.ID(), IdempotencyKey: "r1"}); err != nil || again.Status != domain.RefundSucceeded {
 		t.Fatalf("retried refund %+v, %v", again, err)
 	}
 	// A refused refund fails.
 	e.fake.Fail("/v1/refunds", http.StatusBadRequest, "invalid_request_error", "charge_disputed", "disputed", 1)
 	paid2 := e.paid(backend, "o4", 2500)
-	r, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid2.ID, IdempotencyKey: "r2"})
+	r, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: paid2.ID(), IdempotencyKey: "r2"})
 	if err != nil || r.Status != domain.RefundFailed || r.FailureReason != "disputed" {
 		t.Fatalf("refused refund %+v, %v", r, err)
 	}
@@ -700,15 +733,15 @@ func TestAbandoned(t *testing.T) {
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	got := e.payment(cs.ID)
+	got := e.payment(cs.ID())
 	want(t, "polled", got.Status, domain.Succeeded)
 	want(t, "intent", got.StripePaymentIntent, piID)
-	want(t, "open", e.payment(p.ID).Status, domain.RequiresPayment)
+	want(t, "open", e.payment(p.ID()).Status, domain.RequiresPayment)
 	e.clock.Add(73 * time.Hour)
 	if _, err := e.svc.Check(e.ctx, 100); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "abandoned", e.payment(p.ID).Status, domain.Canceled)
+	want(t, "abandoned", e.payment(p.ID()).Status, domain.Canceled)
 	want(t, "intent canceled", e.fake.Intent(p.StripePaymentIntent).Status, stripe.Canceled)
 }
 
@@ -721,7 +754,7 @@ func TestConcurrentCreate(t *testing.T) {
 		wg.Go(func() {
 			p, err := e.svc.CreatePayment(e.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Amount: 1000,
 				Currency: "USD", IdempotencyKey: "same"})
-			ids[i], errs[i] = p.ID, err
+			ids[i], errs[i] = p.ID(), err
 		})
 	}
 	wg.Wait()
@@ -762,14 +795,14 @@ func TestReconcile(t *testing.T) {
 	e := newEnv(t)
 	day := e.clock.Now()
 	order := e.paid(backend, "o1", 10_000)
-	if _, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: order.ID, Amount: 2500, IdempotencyKey: "r1"}); err != nil {
+	if _, err := e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: order.ID(), Amount: 2500, IdempotencyKey: "r1"}); err != nil {
 		t.Fatal(err)
 	}
 	// Paid in a currency settled as another: the fee is not posted.
 	eur := e.order(backend, "o2", 3000)
 	e.fake.Pay(eur.StripePaymentIntent, stripetest.CardEUR)
 	e.deliver("payment_intent.succeeded", eur.StripePaymentIntent)
-	want(t, "fee of the converted payment", e.payment(eur.ID).Fee, int64(0))
+	want(t, "fee of the converted payment", e.payment(eur.ID()).Fee, int64(0))
 	// Paid, with the webhook lost: the poller has not run yet.
 	lost := e.order(backend, "o3", 1000)
 	e.fake.Pay(lost.StripePaymentIntent, stripetest.CardVisa)
@@ -792,8 +825,8 @@ func TestReconcile(t *testing.T) {
 	want(t, "adjustment", kinds["adjustment"], 1)
 	want(t, "problems", len(r.Problems), 2)
 	// The payment whose webhook was lost was settled from its charge.
-	want(t, "lost payment", e.payment(lost.ID).Status, domain.Succeeded)
-	want(t, "lost payment's fee", e.payment(lost.ID).Fee, int64(1000*29/1000+30))
+	want(t, "lost payment", e.payment(lost.ID()).Status, domain.Succeeded)
+	want(t, "lost payment's fee", e.payment(lost.ID()).Fee, int64(1000*29/1000+30))
 	want(t, "bank", e.balance("bank:USD"), 5000)
 	want(t, "adjustments", e.balance("adjustments:USD"), 2000+1500)
 	stripeBalance := e.balance("stripe:USD")
@@ -827,12 +860,12 @@ func TestReconcile(t *testing.T) {
 	e.fake.Pay(late.StripePaymentIntent, stripetest.CardVisa)
 	e.deliver("payment_intent.succeeded", late.StripePaymentIntent)
 	e.fake.Unsettled = false
-	want(t, "fee before", e.payment(late.ID).Fee, int64(0))
+	want(t, "fee before", e.payment(late.ID()).Fee, int64(0))
 	fees := e.balance("fees:USD")
 	if _, err := e.svc.Reconcile(e.ctx, day); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "fee after", e.payment(late.ID).Fee, int64(1000*29/1000+30))
+	want(t, "fee after", e.payment(late.ID()).Fee, int64(1000*29/1000+30))
 	want(t, "fees", e.balance("fees:USD"), fees+1000*29/1000+30)
 }
 

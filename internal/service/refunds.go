@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/cask"
-	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/stripe"
 )
@@ -27,97 +25,7 @@ type RefundRequest struct {
 // the refund the idempotency key made. A top-up's refund takes the credit
 // back first, and is refused when the customer has spent it.
 func (s *Service) RefundPayment(ctx context.Context, c Caller, r RefundRequest) (domain.Refund, error) {
-	if err := c.backendOnly("refund"); err != nil {
-		return domain.Refund{}, err
-	}
-	switch {
-	case !domain.ValidKey(r.IdempotencyKey):
-		return domain.Refund{}, domain.Fail(domain.ErrInvalid, "idempotency_key is required: 1 to 128 letters, digits and ._:@/+=-", "refund key %q", r.IdempotencyKey)
-	case r.Amount < 0:
-		return domain.Refund{}, domain.Fail(domain.ErrInvalid, "amount must not be negative.", "refund of %d", r.Amount)
-	case !slices.Contains(domain.RefundReasons, r.Reason):
-		return domain.Refund{}, domain.Fail(domain.ErrInvalid, "reason must be duplicate, fraudulent, requested_by_customer or empty.", "reason %q", r.Reason)
-	}
-	p, err := s.Payment(ctx, c, r.PaymentID)
-	if err != nil {
-		return domain.Refund{}, err
-	}
-	if trades(p) {
-		if _, err := s.channel(p); err != nil {
-			return domain.Refund{}, err
-		}
-	} else if err := s.stripeOff(p); err != nil {
-		return domain.Refund{}, err
-	}
-	if existing, err := s.store.RefundByKey(ctx, c.App, r.IdempotencyKey); err == nil {
-		if existing.PaymentID != r.PaymentID || r.Amount != 0 && r.Amount != existing.Amount || r.Reason != existing.Reason {
-			return domain.Refund{}, domain.Fail(domain.ErrConflict, "", "refund %s under key %s", existing.ID, r.IdempotencyKey)
-		}
-		if existing.Status == domain.RefundPending && existing.ProviderID() == "" {
-			return s.submitRefund(ctx, existing)
-		}
-		return existing, nil
-	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.Refund{}, err
-	}
-	if err := s.openCurrency(ctx, p.Currency); err != nil {
-		return domain.Refund{}, err
-	}
-	var rf domain.Refund
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		p, err := s.store.Payment(ctx, r.PaymentID, true)
-		if err != nil {
-			return err
-		}
-		refunds, err := s.store.Refunds(ctx, p.ID)
-		if err != nil {
-			return err
-		}
-		var pending, taken int64
-		for _, other := range refunds {
-			if other.Status == domain.RefundPending {
-				pending += other.Amount
-			}
-			if other.Status == domain.RefundPending || other.Status == domain.RefundSucceeded {
-				taken += other.Credit
-			}
-		}
-		left := p.Refundable(pending)
-		amount := cmp.Or(r.Amount, left)
-		if amount <= 0 || amount > left {
-			return domain.Fail(domain.ErrNotRefundable, "", "refund of %d from %s, %d left", amount, p.ID, left)
-		}
-		now := s.now()
-		rf = domain.Refund{ID: domain.NewID("re_"), App: p.App, PaymentID: p.ID, Amount: amount, Currency: p.Currency,
-			Status: domain.RefundPending, Reason: r.Reason, IdempotencyKey: r.IdempotencyKey, CreatedAt: now, UpdatedAt: now}
-		if p.Purpose == domain.TopUp {
-			// Hold the credit until the provider returns the money.
-			credit, currency, to := amount, p.Currency, domain.BalanceAccount(p.Provider, p.Currency)
-			if p.Pack != "" {
-				credit, currency, to = domain.RefundCredit(p, amount, pending, taken), p.CreditCurrency, domain.Account("packs", p.CreditCurrency)
-				rf.Credit = credit
-			}
-			if credit > 0 {
-				err := s.holdRefundCredit(ctx, p, rf.ID, credit, currency, to)
-				if errors.Is(err, book.ErrInsufficientFunds) {
-					return domain.Fail(domain.ErrInsufficientCredit, "The customer has spent the credit this top-up bought.", "refund of top-up %s: %v", p.ID, err)
-				}
-				if err != nil {
-					return err
-				}
-				s.pushBalance(ctx, p.App, p.Customer, currency, "")
-			}
-		}
-		return s.store.InsertRefund(ctx, rf)
-	})
-	if errors.Is(err, cask.ErrConflict) {
-		// A concurrent request with the key made it.
-		return s.RefundPayment(ctx, c, r)
-	}
-	if err != nil {
-		return domain.Refund{}, err
-	}
-	return s.submitRefund(ctx, rf)
+	return s.cmd.refundPayment.Handle(ctx, RefundPayment{Caller: c, RefundRequest: r})
 }
 
 // submitRefund asks the provider for a refund till recorded. When the
@@ -135,7 +43,7 @@ func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Re
 		return rf, err
 	}
 	params := stripe.NewParams().Set("payment_intent", p.StripePaymentIntent).Int("amount", rf.Amount).
-		Set("reason", rf.Reason).Metadata("metadata", map[string]string{"till_refund": rf.ID, "till_payment": p.ID, "till_app": p.App})
+		Set("reason", rf.Reason).Metadata("metadata", map[string]string{"till_refund": rf.ID, "till_payment": p.ID(), "till_app": p.App})
 	sr, err := s.stripe.CreateRefund(ctx, params, stripeKey(rf.ID, "create"))
 	if err == nil {
 		return s.applyRefund(ctx, sr)
@@ -146,17 +54,7 @@ func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Re
 		return rf, nil
 	}
 	// Refused: close the refund and give the credit back.
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		p, err := s.store.Payment(ctx, rf.PaymentID, true)
-		if err != nil {
-			return err
-		}
-		if rf, err = s.store.Refund(ctx, rf.ID, true); err != nil || rf.Status.Final() {
-			return err
-		}
-		return s.closeRefund(ctx, &rf, p, domain.RefundFailed, se.Message)
-	})
-	return rf, err
+	return s.cmd.settleRefund.Handle(ctx, SettleRefund{Refund: rf.ID, Status: domain.RefundFailed, Reason: se.Message})
 }
 
 // refreshRefund reads a pending refund from Stripe, or submits one Stripe
@@ -221,30 +119,11 @@ func (s *Service) applyRefund(ctx context.Context, sr stripe.Refund) (domain.Ref
 	if err := s.openCurrency(ctx, p.Currency); err != nil {
 		return domain.Refund{}, err
 	}
-	err = s.db.Tx(ctx, func(ctx context.Context) error {
-		p, err := s.store.Payment(ctx, p.ID, true)
-		if err != nil {
-			return err
-		}
-		if external {
-			now := s.now()
-			rf = domain.Refund{ID: domain.NewID("re_"), App: p.App, PaymentID: p.ID, Amount: sr.Amount,
-				Currency: strings.ToUpper(sr.Currency), Status: domain.RefundPending, StripeRefund: sr.ID,
-				IdempotencyKey: "stripe:" + sr.ID, External: true, CreatedAt: now, UpdatedAt: now}
-			if err := s.store.InsertRefund(ctx, rf); err != nil {
-				return err
-			}
-		} else if rf, err = s.store.Refund(ctx, rf.ID, true); err != nil {
-			return err
-		}
-		rf.StripeRefund = sr.ID
-		rf.CheckedAt = s.now()
-		next := refundStatusOf(sr)
-		if rf.Status.Final() || next == domain.RefundPending {
-			return s.store.UpdateRefund(ctx, rf)
-		}
-		return s.closeRefund(ctx, &rf, p, next, sr.FailureReason)
-	})
+	in := ApplyRefund{Refund: rf.ID, Payment: p.ID(), StripeRefund: sr.ID, Status: refundStatusOf(sr), Reason: sr.FailureReason}
+	if external {
+		in.Refund, in.Amount, in.Currency = "", sr.Amount, strings.ToUpper(sr.Currency)
+	}
+	rf, err = s.cmd.applyRefund.Handle(ctx, in)
 	if external && errors.Is(err, cask.ErrConflict) {
 		// Recorded by a concurrent delivery of the same refund.
 		return s.applyRefund(ctx, sr)
@@ -253,15 +132,13 @@ func (s *Service) applyRefund(ctx context.Context, sr stripe.Refund) (domain.Ref
 }
 
 // closeRefund settles a pending refund in the transaction of ctx, with its
-// payment locked: one that succeeded is posted and counted on the payment;
-// one that did not gives back the credit it held.
-func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p domain.Payment, status domain.RefundStatus, reason string) error {
-	now := s.now()
-	rf.Status, rf.UpdatedAt = status, now
+// payment locked, and saves both: one that succeeded is posted and counted
+// on the payment; one that did not gives back the credit it held. The
+// payment records the refund's event.
+func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p *domain.Payment, status domain.RefundStatus, reason string) error {
 	if status != domain.RefundSucceeded {
-		rf.FailureReason = cmp.Or(reason, string(status))
 		if p.Purpose == domain.TopUp && !rf.External && (p.Pack == "" || rf.Credit > 0) {
-			account := domain.CreditAccount(p.App, p.Customer, creditCurrency(p)).ID
+			account := domain.CreditAccount(p.App, p.Customer, creditCurrency(*p)).ID
 			if err := s.store.LockCredit(ctx, account); err != nil {
 				return err
 			}
@@ -271,39 +148,33 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p domain.P
 			if err := s.settleHolds(ctx, account); err != nil {
 				return err
 			}
-			s.pushBalance(ctx, p.App, p.Customer, creditCurrency(p), "")
+			s.pushBalance(ctx, p.App, p.Customer, creditCurrency(*p), "")
 		}
-		if err := s.store.UpdateRefund(ctx, *rf); err != nil {
+		p.SettleRefund(rf, status, reason, s.now())
+	} else {
+		if err := s.postRefund(ctx, *rf, *p); err != nil {
 			return err
 		}
-		return s.notify.Refund(ctx, event.RefundFailed, *rf, p)
+		p.SettleRefund(rf, status, reason, s.now())
+		s.pushPayment(ctx, *p)
+		if p.Purpose == domain.TopUp && p.Pack != "" {
+			s.pushBalance(ctx, p.App, p.Customer, p.CreditCurrency, "refund-credit:"+rf.ID)
+		} else if p.Purpose == domain.TopUp {
+			s.pushBalance(ctx, p.App, p.Customer, p.Currency, "refund:"+rf.ID)
+		}
+		s.metrics.RefundSucceeded(ctx, p.App, rf.Currency, rf.Amount)
 	}
-	if err := s.postRefund(ctx, *rf, p); err != nil {
+	if err := s.store.SavePayment(ctx, p); err != nil {
 		return err
 	}
-	p.AmountRefunded += rf.Amount
-	p.UpdatedAt = now
-	if err := s.store.UpdatePayment(ctx, p); err != nil {
-		return err
-	}
-	s.pushPayment(ctx, p)
-	if p.Purpose == domain.TopUp && p.Pack != "" {
-		s.pushBalance(ctx, p.App, p.Customer, p.CreditCurrency, "refund-credit:"+rf.ID)
-	} else if p.Purpose == domain.TopUp {
-		s.pushBalance(ctx, p.App, p.Customer, p.Currency, "refund:"+rf.ID)
-	}
-	if err := s.store.UpdateRefund(ctx, *rf); err != nil {
-		return err
-	}
-	s.metrics.RefundSucceeded(ctx, p.App, rf.Currency, rf.Amount)
-	return s.notify.Refund(ctx, event.RefundSucceeded, *rf, p)
+	return s.store.UpdateRefund(ctx, *rf)
 }
 
 // postRefund posts a refund that succeeded: an order's or a subscription's
 // reduces income, a top-up's takes back the credit it bought.
 func (s *Service) postRefund(ctx context.Context, rf domain.Refund, p domain.Payment) error {
 	stripeAccount := domain.BalanceAccount(p.Provider, rf.Currency)
-	meta := map[string]string{"payment": p.ID, "refund": rf.ID}
+	meta := map[string]string{"payment": p.ID(), "refund": rf.ID}
 	if p.Purpose != domain.TopUp || p.Pack != "" {
 		_, err := s.ledger.Post(ctx, book.Transfer{ID: "refund:" + rf.ID, Debit: domain.Account("refunds", rf.Currency),
 			Credit: stripeAccount, Amount: rf.Amount, Code: domain.CodeRefund, Metadata: meta})
@@ -340,7 +211,7 @@ func (s *Service) holdRefundCredit(ctx context.Context, p domain.Payment, refund
 		return err
 	}
 	_, err = s.ledger.Post(ctx, book.Transfer{ID: hold, Debit: account.ID, Credit: to, Amount: amount, Hold: true,
-		Code: domain.CodeRefund, Metadata: map[string]string{"payment": p.ID, "refund": refund}})
+		Code: domain.CodeRefund, Metadata: map[string]string{"payment": p.ID(), "refund": refund}})
 	return err
 }
 
@@ -349,7 +220,7 @@ func (s *Service) holdRefundCredit(ctx context.Context, p domain.Payment, refund
 func lotsForRefund(lots []domain.Lot, p domain.Payment) []domain.Lot {
 	out := slices.Clone(lots)
 	slices.Reverse(out)
-	own := func(l domain.Lot) bool { return l.ID == "payment:"+p.ID || l.ID == "pack:"+p.ID }
+	own := func(l domain.Lot) bool { return l.ID == "payment:"+p.ID() || l.ID == "pack:"+p.ID() }
 	slices.SortStableFunc(out, func(a, b domain.Lot) int {
 		switch {
 		case own(a) && !own(b):
@@ -401,7 +272,7 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf domain.Refund, p doma
 	}
 	from, code := account.ID, domain.CodeRefund
 	if account.Available() < amount {
-		s.log.WarnContext(ctx, "dashboard refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID))
+		s.log.WarnContext(ctx, "dashboard refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID()))
 		if p.Pack != "" {
 			return nil
 		}

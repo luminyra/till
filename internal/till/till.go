@@ -40,7 +40,6 @@ import (
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/notify"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/push"
 	"github.com/luminyra/till/internal/rpc"
@@ -52,6 +51,8 @@ import (
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/writ"
+	"github.com/luminyra/writ/otelwrit"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -141,15 +142,12 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return srv.UsageError(err)
 	}
-	stager := &notify.Stager{
-		DB: db, Prefix: cfg.Events.SubjectPrefix, Webhooks: queue, Now: now,
+	events := service.Events{
+		Outbox: box, Publish: cfg.Events.Enabled, Prefix: cfg.Events.SubjectPrefix, Webhooks: queue,
 		HasWebhook: func(app string, t event.Type) bool {
 			ep, ok := endpoints[app]
 			return ok && ep.Accepts(string(t))
 		},
-	}
-	if cfg.Events.Enabled {
-		stager.Outbox, stager.Wake = box.TxPublisher(db.TxOf), box.Wake
 	}
 	retries := otelresil.New(ins)
 	var client *stripe.Client
@@ -184,7 +182,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		closers = append(closers, closeNATS)
 	}
 	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Stripe: client, Channels: chans, Notify: stager, Now: now, Logger: logger, Metrics: metrics,
+		Store: store.New(db), Ledger: ledger, Stripe: client, Channels: chans, Events: events, Now: now, Logger: logger, Metrics: metrics,
+		Layers: []writ.Layer{otelwrit.Middleware(ins)},
 	}
 	if pusher != nil {
 		deps.Push = pusher
