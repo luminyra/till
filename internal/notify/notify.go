@@ -27,7 +27,7 @@ import (
 // or subscription's ID, with till's headers. With publish false, as when
 // till's events are not published, it stages none.
 func Mapper(prefix string, publish bool) writsql.Mapper {
-	return func(e writ.Event) ([]dove.Message, error) {
+	return func(_ context.Context, e writ.Event) ([]dove.Message, error) {
 		ev, ok := e.(*domain.Event)
 		if !ok || !publish {
 			return nil, nil

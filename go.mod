@@ -35,9 +35,9 @@ require (
 	github.com/luminyra/trans/rpc v0.7.0
 	github.com/luminyra/veto v0.3.2
 	github.com/luminyra/ward/sdk v0.8.0
-	github.com/luminyra/writ v0.2.0
+	github.com/luminyra/writ v0.3.0
 	github.com/luminyra/writ/otelwrit v0.1.0
-	github.com/luminyra/writ/writsql v0.2.0
+	github.com/luminyra/writ/writsql v0.3.0
 	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel v1.48.0

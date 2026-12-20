@@ -41,7 +41,7 @@ func TestMapper(t *testing.T) {
 	m := notify.Mapper("till.events", true)
 	for _, e := range events(t) {
 		ev := e.(*domain.Event)
-		msgs, err := m(e)
+		msgs, err := m(t.Context(), e)
 		if err != nil || len(msgs) != 1 {
 			t.Fatalf("%s: %v %v", ev.Name, msgs, err)
 		}
@@ -61,10 +61,10 @@ func TestMapper(t *testing.T) {
 			t.Fatalf("%s: body\n%s\nwant\n%s", ev.Name, msg.Payload, body)
 		}
 	}
-	if msgs, err := notify.Mapper("p", false)(events(t)[0]); err != nil || msgs != nil {
+	if msgs, err := notify.Mapper("p", false)(t.Context(), events(t)[0]); err != nil || msgs != nil {
 		t.Fatalf("unpublished %v %v", msgs, err)
 	}
-	if msgs, err := m(&writ.EventMeta{Name: "other"}); err != nil || msgs != nil {
+	if msgs, err := m(t.Context(), &writ.EventMeta{Name: "other"}); err != nil || msgs != nil {
 		t.Fatalf("not till's %v %v", msgs, err)
 	}
 }

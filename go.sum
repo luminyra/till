@@ -126,12 +126,12 @@ github.com/luminyra/ward/event v0.2.0 h1:+8A5WA4a9Mbpxm5kQuom9u/ZhC5uehh5zH8/cMl
 github.com/luminyra/ward/event v0.2.0/go.mod h1:VIxsumWhkGgcmyZTZ7L6baK+K889UccvzRZJecsSIKA=
 github.com/luminyra/ward/sdk v0.8.0 h1:9hNX/laprAhZLTGz0V1AHiRPoVRdaoru08fw8ryAlUM=
 github.com/luminyra/ward/sdk v0.8.0/go.mod h1:TLApIDURr8II+m6oSNqXOSlFYBAyPzliSPzj/YLuVcI=
-github.com/luminyra/writ v0.2.0 h1:8i46DJH2EYvOqpsOxIIlOorWItc1EAvrInHJ6adnO5g=
-github.com/luminyra/writ v0.2.0/go.mod h1:d4UYSedLwI9kLGqhvKCjm6un4wLczVr9EG0GFo0GRGY=
+github.com/luminyra/writ v0.3.0 h1:q/LbjVAP8Oqu6ZF1MIIqR52mYDlB71KU7PJN8zb+cxc=
+github.com/luminyra/writ v0.3.0/go.mod h1:d4UYSedLwI9kLGqhvKCjm6un4wLczVr9EG0GFo0GRGY=
 github.com/luminyra/writ/otelwrit v0.1.0 h1:9HJ0/y2oZvVE0JSc8J8GCyd4EOovo0iHjSqjdqMuO88=
 github.com/luminyra/writ/otelwrit v0.1.0/go.mod h1:aIbIMcDLvqE8MPqceKu81A46ngrbJtw0Ni6uWB4HL44=
-github.com/luminyra/writ/writsql v0.2.0 h1:3nS4Glx7O5GOcDJiqYO+EhjfpHIp9rrtBuNB6/Frj80=
-github.com/luminyra/writ/writsql v0.2.0/go.mod h1:OaibzuR19YBKIah1Szthq9KXjg0NryHi99tIko90eTo=
+github.com/luminyra/writ/writsql v0.3.0 h1:OuBTcpoGg3GJ2P9uZlvrRjcAuMGyReuFI5arfOM92hM=
+github.com/luminyra/writ/writsql v0.3.0/go.mod h1:kFSttJb0vCdyXlXwtYFFCzgsUA1VO1GCOkOQa5dtKBQ=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/minio/highwayhash v1.0.4 h1:asJizugGgchQod2ja9NJlGOWq4s7KsAWr5XUc9Clgl4=
