@@ -13,7 +13,7 @@ import (
 	"github.com/luminyra/till/internal/till"
 )
 
-const good = `apps = [{ id = "shop", keys = ["till_sk_0123456789abcdefghijklmnopqrstuv"], top_up = { currencies = ["usd"], min = 100, max = 10000 }, webhook = { url = "https://shop.example/hooks/till", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"], types = ["payment.*"] } }]
+const good = `apps = [{ id = "shop", keys = ["till_sk_0123456789abcdefghijklmnopqrstuv"], top_up = { currencies = ["usd"], min = 100, max = 10000 }, webhook = { enabled = true, url = "https://shop.example/hooks/till", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"], types = ["payment.*"] } }]
 auth = { issuer = "https://auth.example.com", gateway_secrets = ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="] }
 stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }
 database = { url = "postgres://till@localhost/till" }
@@ -48,9 +48,9 @@ func TestValidate(t *testing.T) {
 		"twice":           "apps = [{ id = \"a\" }, { id = \"a\" }]\n",
 		"short key":       "apps = [{ id = \"a\", keys = [\"till_sk_short\"] }]\n",
 		"same key":        "apps = [{ id = \"a\", keys = [\"till_sk_0123456789abcdefghijklmnopqrstuv\"] }, { id = \"b\", keys = [\"till_sk_0123456789abcdefghijklmnopqrstuv\"] }]\n",
-		"hook url":        "apps = [{ id = \"a\", webhook = { url = \"ftp://x\", secrets = [\"nope\"] } }]\n",
-		"hook secrets":    "apps = [{ id = \"a\", webhook = { url = \"https://x\" } }]\n",
-		"hook types":      "apps = [{ id = \"a\", webhook = { url = \"https://x\", secrets = [\"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw\"], types = [\"user.*\"] } }]\n",
+		"hook url":        "apps = [{ id = \"a\", webhook = { enabled = true, url = \"ftp://x\", secrets = [\"nope\"] } }]\n",
+		"hook secrets":    "apps = [{ id = \"a\", webhook = { enabled = true, url = \"https://x\" } }]\n",
+		"hook types":      "apps = [{ id = \"a\", webhook = { enabled = true, url = \"https://x\", secrets = [\"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw\"], types = [\"user.*\"] } }]\n",
 		"top-up currency": "apps = [{ id = \"a\", top_up = { currencies = [\"dollars\"] } }]\n",
 		"top-up bounds":   "apps = [{ id = \"a\", top_up = { min = 10, max = 5 } }]\n",
 		"plan id":         "apps = [{ id = \"a\", plans = [{ id = \"a b\", stripe_price = \"price_1\" }] }]\n",
@@ -94,6 +94,16 @@ func TestValidate(t *testing.T) {
 		if _, err := load(t, good, env); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+	disabledHook := strings.Replace(good, `webhook = { enabled = true, url = "https://shop.example/hooks/till", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"]`, `webhook = { url = "ftp://x", secrets = ["nope"]`, 1)
+	if disabledHook == good {
+		t.Fatal("disabled hook: replacement missed")
+	}
+	if _, err := load(t, disabledHook, nil); err != nil {
+		t.Errorf("a disabled webhook is not checked: %v", err)
+	}
+	if _, err := load(t, strings.Replace(disabledHook, "webhook = {", "webhook = { enabled = true,", 1), nil); err == nil {
+		t.Error("an enabled webhook with a bad URL and secret: want an error")
 	}
 	noIssuer := strings.Replace(good, `issuer = "https://auth.example.com", `, "", 1)
 	if _, err := load(t, noIssuer, nil); err == nil {

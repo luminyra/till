@@ -7,6 +7,7 @@ keys = ["till_sk_replace_with_the_output_of_till_key"]
 top_up = { currencies = ["usd"], min = 500, max = 50000 }
 
 [apps.webhook]
+enabled = true  # off, nothing is sent and the rest is not checked
 url = "https://shop.example.com/hooks/till"
 secrets = ["whsec_replace_with_a_base64_secret"]  # at least 16 bytes: whsec_$(openssl rand -base64 32)
 types = ["payment.*", "refund.*", "subscription.*", "invoice.*"]

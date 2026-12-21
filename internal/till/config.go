@@ -88,7 +88,7 @@ type App struct {
 	// Keys are the app's till keys, which its backend calls with, each
 	// starting with till_sk_. Several allow rotation; till key makes one.
 	Keys []string `toml:"keys" secret:"true"`
-	// Webhook, when it has a URL, receives the app's events.
+	// Webhook, when enabled, receives the app's events.
 	Webhook AppWebhook `toml:"webhook"`
 	// TopUp says what the app's users may top up themselves.
 	TopUp TopUp `toml:"top_up"`
@@ -132,7 +132,10 @@ type Plan struct {
 // AppWebhook is where an app's events are posted, signed as Standard
 // Webhooks are.
 type AppWebhook struct {
-	URL string `toml:"url"`
+	// Enabled turns the webhook on. Off, nothing is sent to it and its
+	// other fields are not checked, so a half-filled one never blocks start.
+	Enabled bool   `toml:"enabled"`
+	URL     string `toml:"url"`
 	// Secrets sign the requests, whsec_ and base64 of at least 16 bytes;
 	// the first signs, all are sent while a secret rotates.
 	Secrets []string `toml:"secrets" secret:"true"`
@@ -358,7 +361,7 @@ func (c *Config) Validate() error {
 			}
 			keys[k] = true
 		}
-		if a.Webhook.URL != "" {
+		if a.Webhook.Enabled {
 			if u, err := url.Parse(a.Webhook.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 				p.add(field+".webhook.url", "must be an http or https URL")
 			}

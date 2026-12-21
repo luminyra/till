@@ -158,7 +158,7 @@ func start(t *testing.T) *app {
 	dbURL := dbtest.URL(t)
 
 	file := filepath.Join(t.TempDir(), "till.toml")
-	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
+	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { enabled = true, url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
 log = { level = "debug" }
 `, tillKey, hooks.URL, hookSecret.Encode())
 	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {

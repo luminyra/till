@@ -197,7 +197,7 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
-Each event is staged in the transaction of the change it tells of, and carries the payment or subscription as that change left it. Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`, with dove's `Dove-Id`, the event's `id`, and `Dove-Key`, the payment's ID (the subscription's for subscription and invoice events), which keeps one payment's events in order, and the headers `Till-Event-Type` and `Till-App-Id`. Webhooks go to `apps[].webhook.url`, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
+Each event is staged in the transaction of the change it tells of, and carries the payment or subscription as that change left it. Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS` with `events.enabled`, with dove's `Dove-Id`, the event's `id`, and `Dove-Key`, the payment's ID (the subscription's for subscription and invoice events), which keeps one payment's events in order, and the headers `Till-Event-Type` and `Till-App-Id`. Webhooks go to `apps[].webhook.url` when `apps[].webhook.enabled` is set, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
 
 ## Reconciliation
 
@@ -258,6 +258,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `apps[].id`, `keys`, `webhook`, `top_up` | | Each app: its ward ID, till keys, webhook and the top-ups users may start. |
+| `apps[].webhook.enabled`, `url`, `secrets`, `types` | off | The app's webhook. Off, nothing is sent to it and its URL and secrets are not checked; on, `url` must be http or https and each secret `whsec_` and base64 of at least 16 bytes. |
 | `apps[].plans[].id`, `name`, `stripe_price`, `trial_days`, `user_selectable` | | The app's plans: a recurring Stripe Price each, a trial of up to 730 days, and whether users may choose it. |
 | `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |

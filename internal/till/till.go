@@ -398,11 +398,11 @@ func newAuth(cfg Config, id *workload.Identity) (rpc.Auth, error) {
 	return auth, nil
 }
 
-// webhookEndpoints returns the webhook of each app that has one.
+// webhookEndpoints returns the webhook of each app that has one enabled.
 func webhookEndpoints(apps []App) (map[string]hail.Endpoint, error) {
 	out := map[string]hail.Endpoint{}
 	for _, a := range apps {
-		if a.Webhook.URL == "" {
+		if !a.Webhook.Enabled {
 			continue
 		}
 		ep := hail.Endpoint{URL: a.Webhook.URL, Types: a.Webhook.Types}

@@ -7,6 +7,21 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-21
+
+Released as `v0.10.0`.
+
+### Changed
+
+- **Breaking:** an app's webhook has an explicit switch, `apps[].webhook.enabled`, off by default. Off, nothing is sent to it and its URL, secrets and types are not checked, so a half-filled or stale webhook no longer blocks start; on, it is checked and sent to as before. Add `enabled = true` to each `[apps.webhook]` that should receive events:
+
+  ```toml
+  [apps.webhook]
+  enabled = true
+  url = "https://shop.example.com/hooks/till"
+  secrets = ["whsec_..."]
+  ```
+
 ## [0.9.4] - 2026-12-21
 
 Released as `v0.9.4`.
