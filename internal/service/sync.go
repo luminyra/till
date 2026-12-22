@@ -228,7 +228,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.applySubscription(ctx, ss)
+		_, err = s.applySubscription(ctx, ss, nil)
 		return err
 	case obj.Object == "invoice":
 		return s.handleInvoice(ctx, obj.ID)
@@ -257,15 +257,18 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.applyIntent(ctx, pi)
-		return err
+		p, err := s.applyIntent(ctx, pi)
+		if err != nil || obj.Object != "dispute" {
+			return err
+		}
+		return s.refreshDispute(ctx, obj.ID, p)
 	}
 	return nil
 }
 
 // Check asks the providers about the payments, refunds, subscriptions and
 // invoices that no webhook or notification has settled within PollAfter,
-// submits those the providers never got, and cancels payments and
+// and once a day about the disputes still open; it submits those the providers never got, and cancels payments and
 // subscriptions that were not paid within AbandonAfter. limit bounds each kind; it returns how many it
 // looked at.
 func (s *Service) Check(ctx context.Context, limit int) (int, error) {
@@ -312,8 +315,10 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	if s.stripe == nil {
 		return n, errors.Join(errs...)
 	}
+	d, err := s.checkDisputes(ctx, now, limit)
+	errs = append(errs, err)
 	m, err := s.checkSubscriptions(ctx, now, limit)
-	return n + m, errors.Join(append(errs, err)...)
+	return n + d + m, errors.Join(append(errs, err)...)
 }
 
 // PruneEvents forgets the IDs of the providers' events received before

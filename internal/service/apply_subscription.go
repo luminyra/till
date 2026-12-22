@@ -6,6 +6,7 @@ import (
 
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/wake"
 )
 
 // ApplySubscription brings a subscription up to what Stripe says of it,
@@ -14,6 +15,7 @@ import (
 type ApplySubscription struct {
 	Subscription stripe.Subscription
 	Intent       *stripe.PaymentIntent
+	audit        *audit
 }
 
 type applySubscription struct{ s *Service }
@@ -30,5 +32,5 @@ func (h applySubscription) Handle(ctx context.Context, in ApplySubscription) (do
 	if err := s.applySubscriptionLocked(ctx, &sub, ss, in.Intent); err != nil {
 		return domain.Subscription{}, err
 	}
-	return sub, nil
+	return sub, s.record(ctx, in.audit, wake.Success, nil)
 }

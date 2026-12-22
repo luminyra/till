@@ -99,7 +99,7 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 	if err != nil {
 		return s.subscriptionSubmitFailed(ctx, sub, err)
 	}
-	return s.applySubscription(ctx, ss)
+	return s.applySubscription(ctx, ss, nil)
 }
 
 // subscriptionSubmitFailed handles a subscription that Stripe did not take:
@@ -116,7 +116,7 @@ func (s *Service) subscriptionSubmitFailed(ctx context.Context, sub domain.Subsc
 
 // subscriptionRejected ends a pending subscription that cannot be made.
 func (s *Service) subscriptionRejected(ctx context.Context, sub domain.Subscription, code, message string) (domain.Subscription, error) {
-	sub, err := s.endPending(ctx, sub)
+	sub, err := s.endPending(ctx, sub, nil)
 	if err != nil {
 		return sub, err
 	}
@@ -125,8 +125,8 @@ func (s *Service) subscriptionRejected(ctx context.Context, sub domain.Subscript
 
 // endPending cancels a subscription that has not reached Stripe, and
 // returns it as it is when it has.
-func (s *Service) endPending(ctx context.Context, sub domain.Subscription) (domain.Subscription, error) {
-	ended, err := s.cmd.endPending.Handle(ctx, EndPending{Subscription: sub.ID()})
+func (s *Service) endPending(ctx context.Context, sub domain.Subscription, a *audit) (domain.Subscription, error) {
+	ended, err := s.cmd.endPending.Handle(ctx, EndPending{Subscription: sub.ID(), audit: a})
 	if err != nil {
 		return sub, err
 	}

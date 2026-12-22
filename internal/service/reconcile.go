@@ -14,6 +14,7 @@ import (
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/wake"
 )
 
 // The statuses of a reconciliation.
@@ -35,6 +36,10 @@ const (
 // their bills turned on, the bill of the same date, a day of China, tells
 // their fees, withdrawals and other movements.
 func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconciliation, error) {
+	return s.reconcile(ctx, day, nil)
+}
+
+func (s *Service) reconcile(ctx context.Context, day time.Time, a *audit) (store.Reconciliation, error) {
 	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
 	r := store.Reconciliation{Day: from, Problems: []store.Problem{}}
@@ -63,7 +68,12 @@ func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconcili
 		s.log.WarnContext(ctx, "reconciliation found problems", slog.String("day", from.Format(time.DateOnly)), slog.Int("problems", len(r.Problems)))
 	}
 	s.metrics.Reconciled(ctx, r.Status, len(r.Problems))
-	return r, s.store.SaveReconciliation(ctx, r)
+	return r, s.db.Tx(ctx, func(ctx context.Context) error {
+		if err := s.store.SaveReconciliation(ctx, r); err != nil {
+			return err
+		}
+		return s.record(ctx, a, wake.Success, map[string]any{"problems": len(r.Problems)})
+	})
 }
 
 // reconcileStripe matches the day's balance transactions of Stripe.
@@ -216,7 +226,12 @@ func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction
 		return true, false, nil, nil
 	}
 	// Fees billed apart, adjustments, dispute withdrawals and their
-	// reversals.
+	// reversals. A dispute whose webhook was lost is recorded here.
+	if strings.HasPrefix(bt.Source, "du_") {
+		if err := s.findDispute(ctx, bt.Source); err != nil {
+			return false, false, nil, err
+		}
+	}
 	return true, true, report("adjustment", "", "%s of %d %s posted to adjustments", bt.Type, bt.Net, currency),
 		s.postMovement(ctx, bt, currency, "adjustments", domain.CodeAdjust)
 }

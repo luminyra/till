@@ -26,6 +26,7 @@ import (
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/wake"
 	"github.com/luminyra/writ"
 )
 
@@ -91,6 +92,10 @@ type Service struct {
 	log      *slog.Logger
 	metrics  Metrics
 	push     Pusher
+	audit    *wake.Recorder
+
+	// reconciles are the days that operators asked to reconcile.
+	reconciles chan reconcileRun
 
 	cmd commands
 
@@ -133,6 +138,9 @@ type Deps struct {
 	Metrics Metrics
 	// Push, when set, tells customers' devices of changes.
 	Push Pusher
+	// Audit keeps the audit trail of operators, on the database of Store.
+	// Without one, only apps make changes.
+	Audit *wake.Recorder
 }
 
 // New returns the service.
@@ -158,7 +166,8 @@ func New(d Deps, cfg Config) *Service {
 		channels[ch.Provider()] = ch
 	}
 	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, cfg: cfg,
-		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push}
+		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push,
+		audit: d.Audit, reconciles: make(chan reconcileRun, maxReconcileRuns)}
 	s.bills = map[domain.Provider]bool{}
 	for _, p := range cfg.Bills {
 		if channels[p] != nil {

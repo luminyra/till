@@ -120,6 +120,8 @@ github.com/luminyra/trans/ws v0.5.1 h1:4AKgLnCFZYnaQh4bpdV/ui/qzoP/wCGXygAt2OA8O
 github.com/luminyra/trans/ws v0.5.1/go.mod h1:WGOujQs0qrXXmzeXaMQvnGBv00dgYH5hkdgw070bJNo=
 github.com/luminyra/veto v0.3.3 h1:Vfxh823TaS4UMR6Ylz1dMunhaSluj3MPHyDKJW5n2E8=
 github.com/luminyra/veto v0.3.3/go.mod h1:UxgxH91I5RA71iS5gjl9pBDPM7uspnmg0RaMX8IUkqk=
+github.com/luminyra/wake v0.2.2 h1:22QNKvBZDZshuo/2UL3HYj4YxdJpVIr9IAzDeNiXUF8=
+github.com/luminyra/wake v0.2.2/go.mod h1:s7ttWV+Y3puq5Ge+KTaC5/qbT03Hq/Eu0p3FbDpvUDU=
 github.com/luminyra/ward/api v0.5.0 h1:744NaVIEgpHGWqfuDumxpJgeCelIRFpkevR6ZBR7dqg=
 github.com/luminyra/ward/api v0.5.0/go.mod h1:Fz5G8vRsEK59sNw1zScr17hv5oFkFZWiqZhBQSqPheU=
 github.com/luminyra/ward/event v0.2.0 h1:+8A5WA4a9Mbpxm5kQuom9u/ZhC5uehh5zH8/cMl94bs=

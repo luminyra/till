@@ -72,6 +72,7 @@ type Server struct {
 	sessions     map[string]*session
 	refunds      map[string]*refund
 	charges      map[string]*charge
+	disputes     map[string]*dispute
 	transactions []*transaction
 	idempotent   map[string]stored
 	failures     []failure
@@ -134,6 +135,19 @@ type charge struct {
 	BalanceTransaction any    `json:"balance_transaction"`
 
 	transaction string
+}
+
+type dispute struct {
+	ID              string           `json:"id"`
+	Object          string           `json:"object"`
+	Amount          int64            `json:"amount"`
+	Currency        string           `json:"currency"`
+	Charge          string           `json:"charge"`
+	PaymentIntent   string           `json:"payment_intent"`
+	Reason          string           `json:"reason"`
+	Status          string           `json:"status"`
+	Created         int64            `json:"created"`
+	EvidenceDetails map[string]int64 `json:"evidence_details"`
 }
 
 type session struct {
@@ -206,7 +220,7 @@ func Unstarted() *Server {
 	return &Server{
 		Now: time.Now, FeePercent: 29, FeeFixed: 30, Key: SecretKey, CheckoutURL: "https://checkout.stripe.com/c/pay/",
 		intents: map[string]*intent{}, sessions: map[string]*session{}, refunds: map[string]*refund{},
-		charges: map[string]*charge{}, idempotent: map[string]stored{},
+		charges: map[string]*charge{}, disputes: map[string]*dispute{}, idempotent: map[string]stored{},
 		prices: map[string]*price{}, customers: map[string]*customer{}, subs: map[string]*subscription{},
 		invoices: map[string]*invoice{},
 	}
@@ -317,6 +331,13 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 		s.createRefund(w, form)
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "refunds":
 		s.getRefund(w, parts[2])
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "disputes":
+		d, ok := s.disputes[parts[2]]
+		if !ok {
+			missing(w, "dispute", parts[2])
+			return
+		}
+		writeJSON(w, http.StatusOK, d)
 	case method == http.MethodGet && path == "/v1/balance_transactions":
 		s.listTransactions(w, form)
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "prices":
@@ -557,15 +578,34 @@ func (s *Server) Intent(piID string) stripe.PaymentIntent {
 	return out
 }
 
-// Dispute marks the charge of an intent disputed and withdraws its amount
-// and Stripe's dispute fee from the balance.
+// Dispute marks the charge of an intent disputed as fraudulent, with
+// evidence due in a week, and withdraws its amount and Stripe's dispute fee
+// from the balance. It returns the balance transaction; the dispute's ID is
+// DisputeID's.
 func (s *Server) Dispute(piID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ch := s.charges[s.intents[piID].charge]
 	ch.Disputed = true
-	t := s.addTransaction("adjustment", "du_"+ch.ID[3:], -ch.Amount, 1500, ch.Currency)
-	return t.ID
+	d := &dispute{ID: "du_" + ch.ID[3:], Object: "dispute", Amount: ch.Amount, Currency: ch.Currency, Charge: ch.ID, PaymentIntent: piID,
+		Reason: "fraudulent", Status: "needs_response", Created: s.Now().Unix(),
+		EvidenceDetails: map[string]int64{"due_by": s.Now().Add(7 * 24 * time.Hour).Unix()}}
+	s.disputes[d.ID] = d
+	return s.addTransaction("adjustment", d.ID, -ch.Amount, 1500, ch.Currency).ID
+}
+
+// DisputeID returns the ID of the dispute of an intent's charge.
+func (s *Server) DisputeID(piID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return "du_" + s.intents[piID].charge[3:]
+}
+
+// SetDispute changes the status of a dispute.
+func (s *Server) SetDispute(duID, status string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disputes[duID].Status = status
 }
 
 // Payout pays amount of the balance out to the bank.
@@ -800,12 +840,11 @@ func (s *Server) Event(eventType, objectID string) []byte {
 	case strings.HasPrefix(objectID, "in_"):
 		obj = s.invoiceView(s.invoices[objectID], nil)
 	case strings.HasPrefix(objectID, "du_"):
-		ch, ok := s.charges["ch_"+objectID[3:]]
-		if !ok {
-			ch = &charge{ID: "ch_" + objectID[3:]}
+		if d, ok := s.disputes[objectID]; ok {
+			obj = d
+		} else {
+			obj = &dispute{ID: objectID, Object: "dispute", Charge: "ch_" + objectID[3:], Status: "needs_response"}
 		}
-		obj = map[string]any{"id": objectID, "object": "dispute", "charge": ch.ID, "payment_intent": ch.PaymentIntent,
-			"amount": ch.Amount, "status": "needs_response"}
 	default:
 		obj = map[string]any{"id": objectID, "object": "unknown"}
 	}

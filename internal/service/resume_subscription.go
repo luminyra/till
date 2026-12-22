@@ -5,6 +5,7 @@ import (
 
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/wake"
 )
 
 // ResumeSubscription undoes the cancellation of a subscription at the end
@@ -12,6 +13,8 @@ import (
 type ResumeSubscription struct {
 	Caller
 	Subscription string
+	// audit is recorded with the change, for one an operator asks for.
+	audit *audit
 }
 
 type resumeSubscription struct{ s *Service }
@@ -27,9 +30,12 @@ func (h resumeSubscription) Handle(ctx context.Context, in ResumeSubscription) (
 	case !sub.CancelAtPeriodEnd || sub.StripeSubscription == "":
 		return sub, nil
 	}
+	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
+		return sub, err
+	}
 	ss, err := s.stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().Set("cancel_at_period_end", "false"), "")
 	if err != nil {
-		return sub, stripeOutcome(sub, "resume", err)
+		return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "resume", err))
 	}
-	return s.applySubscription(ctx, ss)
+	return s.applySubscription(ctx, ss, in.audit)
 }

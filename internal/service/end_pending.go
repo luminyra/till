@@ -4,11 +4,15 @@ import (
 	"context"
 
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/wake"
 )
 
 // EndPending ends a subscription that has not reached Stripe, and returns
 // it as it stands: one that has, or that ended, is left as it is.
-type EndPending struct{ Subscription string }
+type EndPending struct {
+	Subscription string
+	audit        *audit
+}
 
 type endPending struct{ s *Service }
 
@@ -25,5 +29,5 @@ func (h endPending) Handle(ctx context.Context, in EndPending) (domain.Subscript
 		return domain.Subscription{}, err
 	}
 	s.pushSubscription(ctx, sub)
-	return sub, nil
+	return sub, s.record(ctx, in.audit, wake.Success, nil)
 }

@@ -65,6 +65,11 @@ CREATE INDEX IF NOT EXISTS payments_charge ON payments (stripe_charge) WHERE str
 CREATE INDEX IF NOT EXISTS payments_open ON payments (COALESCE(checked_at, created_at)) WHERE status NOT IN ('succeeded', 'canceled');
 CREATE INDEX IF NOT EXISTS payments_succeeded ON payments (succeeded_at) WHERE succeeded_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS payments_provider ON payments (provider, created_at) WHERE provider <> 'stripe';
+-- What the console lists and searches by, over every app.
+CREATE INDEX IF NOT EXISTS payments_created ON payments (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS payments_any_customer ON payments (customer, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS payments_reference ON payments (reference) WHERE reference <> '';
+CREATE INDEX IF NOT EXISTS payments_trade ON payments (provider_trade) WHERE provider_trade <> '';
 
 -- Refunds of payments, by till or in Stripe's dashboard. Those of Alipay
 -- and WeChat Pay are asked for by the refund's ID, their out_request_no or
@@ -92,6 +97,29 @@ CREATE TABLE IF NOT EXISTS refunds (
 CREATE INDEX IF NOT EXISTS refunds_payment ON refunds (payment_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS refunds_stripe ON refunds (stripe_refund) WHERE stripe_refund <> '';
 CREATE INDEX IF NOT EXISTS refunds_pending ON refunds (COALESCE(checked_at, created_at)) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS refunds_succeeded ON refunds (updated_at) WHERE status = 'succeeded';
+
+-- The disputes of Stripe payments, as Stripe last told of them.
+CREATE TABLE IF NOT EXISTS disputes (
+	-- Stripe's ID, du_.
+	id         TEXT PRIMARY KEY,
+	app        TEXT NOT NULL,
+	payment_id TEXT NOT NULL REFERENCES payments (id),
+	amount     BIGINT NOT NULL,
+	currency   TEXT NOT NULL,
+	-- Stripe's reason and status, such as fraudulent and needs_response.
+	reason     TEXT NOT NULL,
+	status     TEXT NOT NULL,
+	-- When the evidence is due.
+	due_at     TIMESTAMPTZ NULL,
+	created_at TIMESTAMPTZ NOT NULL,
+	-- When till asked Stripe for what the row says: an older answer never
+	-- replaces a newer one.
+	checked_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS disputes_created ON disputes (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS disputes_payment ON disputes (payment_id);
+CREATE INDEX IF NOT EXISTS disputes_open ON disputes (checked_at) WHERE status NOT IN ('won', 'lost', 'warning_closed', 'prevented');
 
 -- The Stripe customer of each customer of an app who subscribes.
 CREATE TABLE IF NOT EXISTS stripe_customers (
@@ -141,6 +169,7 @@ CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (app, custome
 CREATE INDEX IF NOT EXISTS subscriptions_app ON subscriptions (app, created_at DESC, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_stripe ON subscriptions (stripe_subscription) WHERE stripe_subscription <> '';
 CREATE INDEX IF NOT EXISTS subscriptions_session ON subscriptions (stripe_checkout_session) WHERE stripe_checkout_session <> '';
+CREATE INDEX IF NOT EXISTS subscriptions_created ON subscriptions (created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS subscriptions_open ON subscriptions (COALESCE(checked_at, created_at)) WHERE status NOT IN ('canceled', 'incomplete_expired');
 
 -- The lots of customers' prepaid credit: what each top-up, pack or grant
@@ -263,6 +292,8 @@ CREATE TABLE IF NOT EXISTS book_accounts (
 	credits_pending BIGINT NOT NULL DEFAULT 0,
 	created_at      TIMESTAMPTZ NOT NULL
 );
+-- Of till's own: the customers' credit accounts, by the start of their ID.
+CREATE INDEX IF NOT EXISTS book_accounts_credit ON book_accounts (id text_pattern_ops) WHERE no_overdraft;
 CREATE TABLE IF NOT EXISTS book_transfers (
 	seq             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	id              TEXT NOT NULL UNIQUE,
@@ -282,6 +313,8 @@ CREATE TABLE IF NOT EXISTS book_transfers (
 	closed_at       TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS book_transfers_expiry ON book_transfers (expires_at, seq) WHERE state = 'pending' AND expires_at IS NOT NULL;
+-- Of till's own: the transfers of a payment.
+CREATE INDEX IF NOT EXISTS book_transfers_payment ON book_transfers ((metadata->>'payment')) WHERE metadata->>'payment' IS NOT NULL;
 CREATE TABLE IF NOT EXISTS book_entries (
 	seq        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	account    TEXT NOT NULL,
@@ -326,3 +359,52 @@ CREATE TABLE IF NOT EXISTS till_webhooks_leases (
 	expires_at TIMESTAMPTZ NOT NULL,
 	strikes    INTEGER     NOT NULL DEFAULT 0
 );
+
+-- The audit trail of what operators change in the console,
+-- github.com/luminyra/wake's Schema().
+CREATE TABLE IF NOT EXISTS wake_events (
+	id uuid PRIMARY KEY,
+	stream text NOT NULL,
+	seq bigint NOT NULL DEFAULT 0,
+	occurred_at timestamptz NOT NULL,
+	recorded_at timestamptz NOT NULL,
+	actor_kind text NOT NULL,
+	actor_id text NOT NULL,
+	on_behalf_of_kind text NOT NULL DEFAULT '',
+	on_behalf_of_id text NOT NULL DEFAULT '',
+	action text NOT NULL,
+	resource_type text NOT NULL,
+	resource_id text NOT NULL DEFAULT '',
+	parent_type text NOT NULL DEFAULT '',
+	parent_id text NOT NULL DEFAULT '',
+	outcome text NOT NULL,
+	reason text NOT NULL DEFAULT '',
+	request_id text NOT NULL DEFAULT '',
+	trace_id text NOT NULL DEFAULT '',
+	client_ip text NOT NULL DEFAULT '',
+	user_agent text NOT NULL DEFAULT '',
+	attrs json NOT NULL DEFAULT '{}',
+	prev_hash text NOT NULL DEFAULT '',
+	hash text NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS wake_events_chain ON wake_events (stream, seq) WHERE seq > 0;
+CREATE INDEX IF NOT EXISTS wake_events_stream ON wake_events (stream, occurred_at, id);
+CREATE INDEX IF NOT EXISTS wake_events_time ON wake_events (occurred_at, id);
+CREATE INDEX IF NOT EXISTS wake_events_actor ON wake_events (actor_id, occurred_at, id);
+CREATE INDEX IF NOT EXISTS wake_events_resource ON wake_events (resource_type, resource_id, occurred_at, id);
+CREATE INDEX IF NOT EXISTS wake_events_request ON wake_events (request_id) WHERE request_id <> '';
+CREATE INDEX IF NOT EXISTS wake_events_trace ON wake_events (trace_id) WHERE trace_id <> '';
+CREATE TABLE IF NOT EXISTS wake_events_heads (
+	stream text PRIMARY KEY,
+	seq bigint NOT NULL,
+	hash text NOT NULL,
+	purged_seq bigint NOT NULL DEFAULT 0,
+	purged_hash text NOT NULL DEFAULT ''
+);
+CREATE OR REPLACE FUNCTION wake_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	RAISE EXCEPTION 'wake: % is append-only', TG_TABLE_NAME;
+END
+$$;
+CREATE OR REPLACE TRIGGER wake_events_append_only BEFORE UPDATE ON wake_events
+	FOR EACH ROW EXECUTE FUNCTION wake_events_append_only();

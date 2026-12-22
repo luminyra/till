@@ -7,6 +7,7 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/wake"
 )
 
 // RequestRefund records a refund of a payment that succeeded, of what is
@@ -15,7 +16,10 @@ import (
 // returns the money, and is refused when the customer has spent it. A
 // refund of the app under the same idempotency key fails with
 // cask.ErrConflict.
-type RequestRefund struct{ RefundRequest }
+type RequestRefund struct {
+	RefundRequest
+	audit *audit
+}
 
 type requestRefund struct{ s *Service }
 
@@ -57,6 +61,9 @@ func (h requestRefund) Handle(ctx context.Context, in RequestRefund) (domain.Ref
 		}
 	}
 	if err := s.store.InsertRefund(ctx, rf); err != nil {
+		return domain.Refund{}, err
+	}
+	if err := s.record(ctx, in.audit, wake.Success, map[string]any{"refund": rf.ID}); err != nil {
 		return domain.Refund{}, err
 	}
 	return rf, nil

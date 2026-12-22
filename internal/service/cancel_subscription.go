@@ -5,6 +5,7 @@ import (
 
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/wake"
 )
 
 // CancelSubscription ends a subscription the caller may see, at once or,
@@ -14,6 +15,8 @@ type CancelSubscription struct {
 	Caller
 	Subscription string
 	AtPeriodEnd  bool
+	// audit is recorded with the change, for one an operator asks for.
+	audit *audit
 }
 
 type cancelSubscription struct{ s *Service }
@@ -24,9 +27,13 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if err != nil {
 		return sub, err
 	}
-	switch {
-	case sub.Status.Final():
+	if sub.Status.Final() {
 		return sub, nil
+	}
+	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
+		return sub, err
+	}
+	switch {
 	case sub.StripeSubscription != "":
 		var ss stripe.Subscription
 		// Setting either is idempotent, so a retry needs no key; a key
@@ -40,19 +47,19 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 			// It may have ended already: what Stripe says now decides.
 			now, rerr := s.stripe.Subscription(ctx, sub.StripeSubscription)
 			if rerr != nil || now.Status != stripe.SubCanceled && now.Status != stripe.SubIncompleteExpired && !(atPeriodEnd && now.CancelAtPeriodEnd) {
-				return sub, stripeOutcome(sub, "cancel", err)
+				return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "cancel", err))
 			}
 			ss = now
 		}
-		return s.applySubscription(ctx, ss)
+		return s.applySubscription(ctx, ss, in.audit)
 	case sub.StripeCheckoutSession != "":
 		cs, err := s.stripe.ExpireCheckoutSession(ctx, sub.StripeCheckoutSession, stripeKey(sub.ID(), "expire"))
 		if err != nil {
 			if cs, err = s.stripe.CheckoutSession(ctx, sub.StripeCheckoutSession); err != nil {
-				return sub, stripeOutcome(sub, "cancel", err)
+				return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "cancel", err))
 			}
 		}
-		if sub, err = s.endPending(ctx, sub); err != nil {
+		if sub, err = s.endPending(ctx, sub, in.audit); err != nil {
 			return sub, err
 		}
 		if cs.Status == "expired" || cs.Subscription == "" {
@@ -61,7 +68,7 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 		// Paid meanwhile: end what the checkout made.
 		return s.applySubscriptionSession(ctx, cs)
 	}
-	if sub, err = s.endPending(ctx, sub); err != nil || sub.Status.Final() {
+	if sub, err = s.endPending(ctx, sub, in.audit); err != nil || sub.Status.Final() {
 		return sub, err
 	}
 	// Submitted meanwhile: cancel it at Stripe.

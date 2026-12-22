@@ -441,6 +441,51 @@ func (c *Client) Refund(ctx context.Context, id string) (Refund, error) {
 	return r, err
 }
 
+// Dispute is the part of a Stripe Dispute that till reads.
+type Dispute struct {
+	ID       string
+	Amount   int64
+	Currency string
+	// Charge and PaymentIntent are the IDs of what is disputed.
+	Charge, PaymentIntent string
+	// Reason is the cardholder's, such as fraudulent, and Status where the
+	// dispute stands, such as needs_response, won or lost.
+	Reason, Status string
+	Created        int64
+	// DueBy is when the evidence is due, zero when none is.
+	DueBy int64
+}
+
+// UnmarshalJSON reads a dispute, with what it is about expanded or not.
+func (d *Dispute) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		ID              string          `json:"id"`
+		Amount          int64           `json:"amount"`
+		Currency        string          `json:"currency"`
+		Charge          json.RawMessage `json:"charge"`
+		PaymentIntent   json.RawMessage `json:"payment_intent"`
+		Reason          string          `json:"reason"`
+		Status          string          `json:"status"`
+		Created         int64           `json:"created"`
+		EvidenceDetails struct {
+			DueBy int64 `json:"due_by"`
+		} `json:"evidence_details"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*d = Dispute{ID: raw.ID, Amount: raw.Amount, Currency: raw.Currency, Charge: objectID(raw.Charge), PaymentIntent: objectID(raw.PaymentIntent),
+		Reason: raw.Reason, Status: raw.Status, Created: raw.Created, DueBy: raw.EvidenceDetails.DueBy}
+	return nil
+}
+
+// Dispute reads a dispute.
+func (c *Client) Dispute(ctx context.Context, id string) (Dispute, error) {
+	var d Dispute
+	err := c.do(ctx, http.MethodGet, "/v1/disputes/"+url.PathEscape(id), Params{}, "", &d)
+	return d, err
+}
+
 // BalanceTransactions lists the balance transactions created in [from,
 // to), oldest last as Stripe orders them, following every page.
 func (c *Client) BalanceTransactions(ctx context.Context, from, to time.Time) ([]BalanceTransaction, error) {

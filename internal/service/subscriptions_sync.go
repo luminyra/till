@@ -62,8 +62,9 @@ func (s *Service) invoiceIntent(ctx context.Context, inv *stripe.Invoice) (*stri
 // applySubscription brings a subscription up to what Stripe says of it,
 // with its latest invoice. Stripe's object is the truth, read from the API:
 // its status may go from active to past_due and back, but a subscription
-// that ended never comes back, and invoices only move forward.
-func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription) (domain.Subscription, error) {
+// that ended never comes back, and invoices only move forward. The change
+// is recorded in the audit trail when a says that an operator asked for it.
+func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription, a *audit) (domain.Subscription, error) {
 	pi, err := s.invoiceIntent(ctx, ss.LatestInvoice)
 	if err != nil {
 		return domain.Subscription{}, err
@@ -73,7 +74,7 @@ func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription)
 			return domain.Subscription{}, err
 		}
 	}
-	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi})
+	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, audit: a})
 	if err == nil && sub.Status.Final() && ss.Status != stripe.SubCanceled && ss.Status != stripe.SubIncompleteExpired {
 		// Ended here while it was being made at Stripe.
 		if _, cerr := s.stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
@@ -270,7 +271,7 @@ func (s *Service) handleInvoice(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	sub, err := s.applySubscription(ctx, ss)
+	sub, err := s.applySubscription(ctx, ss, nil)
 	if err != nil || ss.LatestInvoice != nil && ss.LatestInvoice.ID == si.ID {
 		return err
 	}
@@ -304,7 +305,7 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 		if err != nil {
 			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %v", sub.ID(), err)
 		}
-		return s.applySubscription(ctx, ss)
+		return s.applySubscription(ctx, ss, nil)
 	}
 	return sub, nil
 }
@@ -320,7 +321,7 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 		if err != nil {
 			return sub, err
 		}
-		return s.applySubscription(ctx, ss)
+		return s.applySubscription(ctx, ss, nil)
 	case sub.StripeCheckoutSession != "":
 		cs, err := s.stripe.CheckoutSession(ctx, sub.StripeCheckoutSession)
 		if err != nil {
@@ -343,7 +344,7 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 	}
 	for _, sub := range abandoned {
 		n++
-		if _, err := s.endPending(ctx, sub); err != nil {
+		if _, err := s.endPending(ctx, sub, nil); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -378,7 +379,7 @@ func (s *Service) trialEnding(ctx context.Context, stripeID string) error {
 	if err != nil {
 		return err
 	}
-	sub, err := s.applySubscription(ctx, ss)
+	sub, err := s.applySubscription(ctx, ss, nil)
 	if err != nil {
 		return err
 	}

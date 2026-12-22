@@ -16,6 +16,8 @@ import (
 type RefundPayment struct {
 	Caller
 	RefundRequest
+	// audit is recorded with the refund, for one an operator asks for.
+	audit *audit
 }
 
 // Validate checks the request.
@@ -60,7 +62,7 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 	if err := s.openCurrency(ctx, p.Currency); err != nil {
 		return domain.Refund{}, err
 	}
-	rf, err := s.cmd.requestRefund.Handle(ctx, RequestRefund{RefundRequest: r})
+	rf, err := s.cmd.requestRefund.Handle(ctx, RequestRefund{RefundRequest: r, audit: in.audit})
 	if errors.Is(err, cask.ErrConflict) {
 		// A concurrent request with the key made it.
 		return h.Handle(ctx, in)

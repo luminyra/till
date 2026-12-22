@@ -7,6 +7,7 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/wake"
 )
 
 // Grant adds credit nobody paid till for, once per idempotency key. Only
@@ -14,6 +15,8 @@ import (
 type Grant struct {
 	Caller
 	GrantRequest
+	// audit is recorded with the grant, for one an operator makes.
+	audit *audit
 }
 
 // Validate checks the request but for its expiry, which the handler checks
@@ -73,9 +76,21 @@ func (h grant) Handle(ctx context.Context, in Grant) (Balance, error) {
 		if err := s.addLot(ctx, account.ID, transfer, kind, r.Amount, expires); err != nil {
 			return err
 		}
+		// An operator's grant made before under the key is recorded once.
+		record := in.audit != nil
+		if record {
+			_, err := s.ledger.Transfer(ctx, transfer)
+			if err != nil && !errors.Is(err, book.ErrNotFound) {
+				return err
+			}
+			record = err != nil
+		}
 		_, err := s.ledger.Post(ctx, book.Transfer{ID: transfer, Debit: domain.Account(from, currency),
 			Credit: account.ID, Amount: r.Amount, Code: domain.CodeGrant, Metadata: meta})
-		return err
+		if err != nil || !record {
+			return err
+		}
+		return s.record(ctx, in.audit, wake.Success, nil)
 	})
 	if errors.Is(err, book.ErrConflict) {
 		return Balance{}, domain.Fail(domain.ErrConflict, "", "grant %s", r.Key)

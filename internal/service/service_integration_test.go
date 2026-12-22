@@ -24,6 +24,7 @@ import (
 	"github.com/luminyra/till/internal/store/dbtest"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/wake"
 	"github.com/luminyra/writ"
 )
 
@@ -110,8 +111,16 @@ func newEnv(t *testing.T) *env {
 	fake.AddPrice("price_euro", 1400, "eur", "month", 1)
 	fake.AddPrice("price_trial", 900, "usd", "month", 1)
 	push := &pushes{}
+	trail, err := wake.NewSQL(db, wake.SQLConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditor, err := wake.New(trail, wake.Options{Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), Events: events, Now: clk.Now,
-		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
+		Logger: slog.New(slog.DiscardHandler), Push: push, Audit: auditor}, service.Config{
 		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000, Plans: []domain.Plan{
 			{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true},
 			{ID: "team", Name: "Team", StripePrice: "price_team"},

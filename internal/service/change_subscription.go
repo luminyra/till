@@ -75,5 +75,5 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	if err != nil {
 		return sub, stripeOutcome(sub, "change", err)
 	}
-	return s.applySubscription(ctx, ss)
+	return s.applySubscription(ctx, ss, nil)
 }
