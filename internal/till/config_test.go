@@ -87,6 +87,8 @@ func TestValidate(t *testing.T) {
 		"addr":           {"TILL_HTTP_ADDR": "nope"},
 		"issuer":         {"TILL_AUTH_ISSUER": "nope"},
 		"jwks":           {"TILL_AUTH_JWKS_URL": "nope"},
+		"jwks http":      {"TILL_AUTH_JWKS_URL": "http://ward:8081/.well-known/jwks.json"},
+		"issuer http":    {"TILL_AUTH_ISSUER": "http://ward:8081"},
 		"leeway":         {"TILL_AUTH_LEEWAY": "-1s"},
 		"gateway secret": {"TILL_AUTH_GATEWAY_SECRETS": "c2hvcnQ="},
 		"push":           {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_SERVICE": "0", "TILL_PUSH_ROUTES_BUCKET": "a.b", "TILL_PUSH_PREFIX": "", "TILL_PUSH_QUEUE": "0", "TILL_PUSH_TIMEOUT": "0s"},
@@ -104,6 +106,15 @@ func TestValidate(t *testing.T) {
 	for name, env := range envs {
 		if _, err := load(t, good, env); err == nil {
 			t.Errorf("%s: want an error", name)
+		}
+	}
+	for name, env := range map[string]map[string]string{
+		"loopback":         {"TILL_AUTH_JWKS_URL": "http://localhost:8081/jwks"},
+		"allowed":          {"TILL_AUTH_JWKS_URL": "http://ward:8081/jwks", "TILL_AUTH_JWKS_ALLOW_HTTP": "true"},
+		"issuer elsewhere": {"TILL_AUTH_ISSUER": "http://ward:8081", "TILL_AUTH_JWKS_URL": "https://ward.internal/jwks"},
+	} {
+		if _, err := load(t, good, env); err != nil {
+			t.Errorf("ward's keys, %s: %v", name, err)
 		}
 	}
 	disabledHook := strings.Replace(good, `webhook = { enabled = true, url = "https://shop.example/hooks/till", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"]`, `webhook = { url = "ftp://x", secrets = ["nope"]`, 1)

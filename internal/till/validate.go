@@ -258,8 +258,16 @@ func (a Auth) validate() error {
 	if !httpURL(a.Issuer) {
 		p.Addf("issuer", "must be ward's public URL, such as https://auth.example.com")
 	}
-	if a.JWKSURL != "" && !httpURL(a.JWKSURL) {
-		p.Addf("jwks_url", "must be an http or https URL")
+	// ward's keys are read from the issuer unless jwks_url says otherwise.
+	field, keys := "issuer", a.Issuer
+	if a.JWKSURL != "" {
+		field, keys = "jwks_url", a.JWKSURL
+		if !httpURL(keys) {
+			p.Addf(field, "must be an http or https URL")
+		}
+	}
+	if u, err := url.Parse(keys); err == nil && u.Scheme == "http" && !a.JWKS.AllowHTTP && !veto.Loopback(u.Hostname()) {
+		p.Addf(field, "must be https to read ward's keys, or set auth.jwks.allow_http")
 	}
 	p.Check("jwks", a.JWKS.Validate())
 	if a.Leeway < 0 {
