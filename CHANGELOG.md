@@ -40,6 +40,12 @@ The `api` and `sdk` modules keep their own changelogs.
   CREATE INDEX IF NOT EXISTS book_accounts_credit ON book_accounts (id text_pattern_ops) WHERE no_overdraft;
   CREATE INDEX IF NOT EXISTS book_transfers_payment ON book_transfers ((metadata->>'payment')) WHERE metadata->>'payment' IS NOT NULL;
   ```
+
+  Last, after the SQL of the entries below as well, record the new checksum of `0001_init.sql`, without which till refuses to start. Stop till and back up the database first:
+
+  ```sql
+  UPDATE cask_migrations SET checksum = '693821a52bf3cfd61de6af33834f647f90371a30e568c0756a89b0365cc2b463' WHERE version = 1;
+  ```
 - WeChat Pay in Mini Programs (`wechat_mini_program`, whose `jsapi` a Mini Program passes to `wx.requestPayment`) and in mobile apps (`wechat_app`, whose `wechat_app` is the signed `PayReq` of WeChat's OpenSDK), turned on by `wechatpay.mini_program_app_id` and `wechatpay.mobile_app_id`; and Alipay's app payment (`alipay_app`, alipay.trade.app.pay), whose `order_string` goes to Alipay's SDK, turned on by listing it in `alipay.flows`. `cmd/china-fake` takes them. An existing database needs `ALTER TABLE payments ADD COLUMN order_string TEXT NOT NULL DEFAULT '', ADD COLUMN wechat_app JSONB NULL;`.
 - The daily bills of Alipay (trade and account) and WeChat Pay (trade and fund flow), turned on by `alipay.bills.enabled` and `wechatpay.bills.enabled`, both off by default. The reconciliation downloads and proves them, reads them strictly, posts the fees of payments, what refunds give back of them, withdrawals and other movements once each, settles a payment that only the bill tells of, and reports what does not match. Bills that were late or refused, and days left out, are read again on later days. An existing database needs `CREATE TABLE bill_entries (provider TEXT NOT NULL, object TEXT NOT NULL, payment_id TEXT NOT NULL REFERENCES payments (id), day DATE NOT NULL, fee BIGINT NOT NULL, PRIMARY KEY (provider, object));`.
 - Refunds made in the consoles of Alipay and WeChat Pay are found by their notifications and their daily bills, and recorded and posted once, with the credit handling and events of other refunds. What cannot be recorded for sure is reported, with the new problem `refund_exceeds_payment` for a refund of more than is left. `cmd/china-fake` makes such refunds. No SQL is needed.
