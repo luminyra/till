@@ -603,10 +603,7 @@ func eventRelay(cfg Config, box *outbox.Outbox, retries *otelresil.Metrics, logg
 		nc.Close()
 		return nil, nil, fmt.Errorf("nats: %w", err)
 	}
-	pub := &streamPublisher{next: dovenats.NewPublisher(js), ensure: func(ctx context.Context) error {
-		return ensureStream(ctx, js, cfg.Events)
-	}}
-	relay := box.Relay(pub, outbox.RelayConfig{
+	relay := box.Relay(dovenats.NewStreamPublisher(js, eventStream(cfg.Events)), outbox.RelayConfig{
 		Interval: cfg.Events.Interval, Concurrency: cfg.Events.Concurrency, Retention: cfg.Events.Retention,
 		Retry:   retries.Retry("events", resil.Retry{Delay: 100 * time.Millisecond, MaxDelay: 30 * time.Second}),
 		Claimer: box.Claimer(), Logger: logger,
