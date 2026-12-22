@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The README and the example cover payments in WeChat Mini Programs and in mobile apps, which need the next release of till/api.
+
 ## [0.6.2] - 2026-12-22
 
 Released as `sdk/v0.6.2`.

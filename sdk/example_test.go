@@ -52,6 +52,19 @@ func ExampleClient_china() {
 		return
 	}
 	log.Print(p.GetId(), p.GetCodeUrl(), p.GetExpireTime().AsTime())
+
+	// In a mobile app: hand WechatApp to WeChat's OpenSDK as its PayReq, or
+	// OrderString to Alipay's SDK with FLOW_ALIPAY_APP.
+	p, err = client.Payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
+		CustomerId: "user-42", Purpose: paymentv1.Purpose_PURPOSE_ORDER, Flow: paymentv1.Flow_FLOW_WECHAT_APP,
+		Amount: 29900, Currency: "CNY", IdempotencyKey: "order-1003", Description: "Pro plan, one year",
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	req := p.GetWechatApp()
+	log.Print(req.GetAppId(), req.GetPartnerId(), req.GetPrepayId(), req.GetPackage(), req.GetNonceStr(), req.GetTimeStamp(), req.GetSign())
 }
 
 func ExampleClient_credit() {
