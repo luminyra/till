@@ -41,8 +41,8 @@ func reasonOf(reason string, required bool) (string, error) {
 	switch {
 	case reason == "" && required:
 		return "", domain.Fail(domain.ErrInvalid, "reason is required.", "no reason")
-	case len(reason) > 500 || !utf8.ValidString(reason):
-		return "", domain.Fail(domain.ErrInvalid, "reason must be at most 500 bytes.", "reason of %d bytes", len(reason))
+	case len(reason) > 500 || !utf8.ValidString(reason) || strings.ContainsRune(reason, 0):
+		return "", domain.Fail(domain.ErrInvalid, "reason must be at most 500 bytes of text.", "reason of %d bytes", len(reason))
 	}
 	return reason, nil
 }

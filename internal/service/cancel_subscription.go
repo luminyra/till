@@ -62,6 +62,10 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 		if sub, err = s.endPending(ctx, sub, in.audit); err != nil {
 			return sub, err
 		}
+		if !sub.Status.Final() {
+			// Paid meanwhile, and recorded: cancel it at Stripe.
+			return h.Handle(ctx, in)
+		}
 		if cs.Status == "expired" || cs.Subscription == "" {
 			return sub, nil
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
+	"github.com/luminyra/till/internal/stripe/stripetest"
 	"github.com/luminyra/wake"
 )
 
@@ -48,6 +49,7 @@ func TestOperatorRefund(t *testing.T) {
 		"long key":   {Payment: p.ID(), Amount: 1, Reason: "r", Key: strings.Repeat("k", 121)},
 		"no amount":  {Payment: p.ID(), Reason: "r", Key: "x"},
 		"category":   {Payment: p.ID(), Amount: 1, Reason: "r", Key: "x", Category: "whim"},
+		"not text":   {Payment: p.ID(), Amount: 1, Reason: "a\x00b", Key: "x"},
 		"long words": {Payment: p.ID(), Amount: 1, Reason: strings.Repeat("r", 501), Key: "x"},
 	} {
 		_, err := e.svc.Refund(e.ctx, olive, bad)
@@ -452,4 +454,28 @@ func TestOverviewAndSearch(t *testing.T) {
 	if err != nil || len(rest) != 1 || rest[0].Code != "sale" {
 		t.Fatalf("rest %+v, %v", rest, err)
 	}
+}
+
+// The customer finishes the checkout just as an operator cancels: what the
+// checkout made is canceled at Stripe, not left to bill the customer.
+func TestOperatorCancelsCheckoutBeingPaid(t *testing.T) {
+	e := newEnv(t)
+	sub := e.subscribe(backend, domain.SubscriptionRequest{Customer: "alice", Plan: "pro", Flow: domain.CheckoutFlow, IdempotencyKey: "c1",
+		SuccessURL: "https://shop.example.com/ok", CancelURL: "https://shop.example.com/no"})
+	var made string
+	e.fake.OnRequest = func(path string) {
+		if made == "" && strings.HasSuffix(path, "/expire") {
+			made = e.fake.Complete(sub.StripeCheckoutSession, stripetest.CardVisa)
+			e.deliver("checkout.session.completed", sub.StripeCheckoutSession)
+		}
+	}
+	got, err := e.svc.EndSubscription(e.ctx, olive, sub.ID(), false, "asked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, "status", got.Status, domain.SubCanceled)
+	status, _ := e.fake.SubscriptionStatus(made)
+	want(t, "at Stripe", status, "canceled")
+	events := e.trail(service.ActionCancel)
+	want(t, "outcome", events[len(events)-1].Outcome, wake.Success)
 }

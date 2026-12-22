@@ -12,8 +12,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/luminyra/errs"
 	"github.com/luminyra/seal"
@@ -168,6 +170,10 @@ func (s *Server) serve(change bool, h handler) http.Handler {
 		ctx := wake.WithOrigin(r.Context(), wake.Origin{Actor: wake.UserActor(c.ID), RequestID: id,
 			Client: wake.Client{IP: clientIP(r), UserAgent: r.UserAgent()}})
 		r = r.WithContext(ctx)
+		if !storable(r.URL.Path) || !storableQuery(r.URL.Query()) {
+			s.fail(w, r, id, invalid("The URL holds what is not text."))
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		out, err := h(r, c)
 		if err != nil {
@@ -180,6 +186,18 @@ func (s *Server) serve(change bool, h handler) http.Handler {
 		}
 		write(w, status, out)
 	})
+}
+
+// storable reports whether PostgreSQL takes s as text.
+func storable(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
+
+func storableQuery(q url.Values) bool {
+	for _, values := range q {
+		if !storable(strings.Join(values, "")) {
+			return false
+		}
+	}
+	return true
 }
 
 // accepted is an answer to a request that is still under way.

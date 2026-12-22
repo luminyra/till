@@ -57,6 +57,6 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 
 COPY --from=build /out/till /till
 USER 65532:65532
-EXPOSE 8080/tcp 9090/tcp 9100/tcp
+EXPOSE 8080/tcp 8081/tcp 9090/tcp 9100/tcp
 ENTRYPOINT ["/till"]
 CMD ["-config", "/etc/till/till.toml"]

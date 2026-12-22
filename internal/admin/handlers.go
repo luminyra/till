@@ -94,7 +94,7 @@ func (q *query) before() store.Before {
 	b, err := base64.RawURLEncoding.DecodeString(token)
 	micros, id, ok := strings.Cut(string(b), "|")
 	n, perr := strconv.ParseInt(micros, 10, 64)
-	if err != nil || !ok || perr != nil || id == "" {
+	if err != nil || !ok || perr != nil || id == "" || !storable(id) {
 		q.fail(errPageToken)
 		return store.Before{}
 	}
@@ -218,7 +218,7 @@ func (s *Server) credit(r *http.Request, _ caller) (any, error) {
 	q := query{r: r}
 	app, customer, currency, limit := q.text("app"), q.text("customer_id"), q.currency(), q.size()
 	after, err := base64.RawURLEncoding.DecodeString(q.text("page_token"))
-	if err != nil {
+	if err != nil || !storable(string(after)) {
 		q.fail(errPageToken)
 	}
 	if q.err != nil {

@@ -67,6 +67,10 @@ type Server struct {
 	// the session's ID; New sets Stripe's.
 	CheckoutURL string
 
+	// OnRequest, when set, is called with the path of each request before it
+	// is served, so that a test can change things at that moment.
+	OnRequest func(path string)
+
 	mu           sync.Mutex
 	intents      map[string]*intent
 	sessions     map[string]*session
@@ -264,6 +268,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "", "Malformed request.")
 		return
+	}
+	if s.OnRequest != nil {
+		s.OnRequest(r.URL.Path)
 	}
 	form := r.Form
 	key := r.Header.Get("Idempotency-Key")

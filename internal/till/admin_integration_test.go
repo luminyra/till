@@ -222,11 +222,12 @@ func TestAdminConsole(t *testing.T) {
 	}
 	for _, path := range []string{"/v1/payments?status=nope", "/v1/payments?page_size=0", "/v1/payments?from=yesterday", "/v1/payments?currency=dollar",
 		"/v1/payments?q=" + strings.Repeat("a", 300), "/v1/overview?days=3", "/v1/reconciliations/someday", "/v1/ledger/entries",
-		"/v1/credit/customer?app=shop", "/v1/disputes?state=maybe", "/v1/audit?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z"} {
+		"/v1/credit/customer?app=shop", "/v1/payments?q=%00", "/v1/payments/%00", "/v1/subscriptions?q=%ff", "/v1/ledger/entries?account=%00", "/v1/disputes?state=maybe", "/v1/audit?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z"} {
 		get(path).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
 	}
 	for _, path := range []string{"/v1/payments?page_token=x", "/v1/payments?page_token=" + base64.RawURLEncoding.EncodeToString([]byte("1")), "/v1/ledger/entries?account=stripe:USD&page_token=-1",
-		"/v1/credit?page_token=*", "/v1/reconciliations?page_token=x", "/v1/audit?page_token=x"} {
+		"/v1/credit?page_token=*", "/v1/credit?page_token=" + base64.RawURLEncoding.EncodeToString([]byte("a\x00")),
+		"/v1/payments?page_token=" + base64.RawURLEncoding.EncodeToString([]byte("1|\x00")), "/v1/reconciliations?page_token=x", "/v1/audit?page_token=x"} {
 		get(path).want(http.StatusBadRequest, "TILL_INVALID_PAGE_TOKEN")
 	}
 
