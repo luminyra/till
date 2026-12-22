@@ -33,12 +33,12 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps t
 
 Pre-1.0. The API, events and configuration may change between minor versions. The database schema is one migration, `0001_init.sql`.
 
-Three modules:
+Four modules:
 
 | Module | What it is |
 | --- | --- |
 | `github.com/luminyra/till` | The service, `cmd/till`. |
-| [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings, and the event types. |
+| [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings. |
 | [`github.com/luminyra/till/sdk`](sdk) | The Go SDK for backends, package `till`: a client, a webhook receiver and a NATS consumer. |
 | [`github.com/luminyra/till/event`](event) | The events till sends, for services that decode them without the SDK or gRPC. |
 

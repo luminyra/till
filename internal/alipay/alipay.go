@@ -30,11 +30,8 @@ import (
 	"github.com/luminyra/till/internal/provider"
 )
 
-// Alipay's gateways.
-const (
-	Gateway        = "https://openapi.alipay.com/gateway.do"
-	SandboxGateway = "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
-)
+// Gateway is Alipay's gateway.
+const Gateway = "https://openapi.alipay.com/gateway.do"
 
 // TimeLayout is the layout of Alipay's times, in China's time.
 const TimeLayout = "2006-01-02 15:04:05"

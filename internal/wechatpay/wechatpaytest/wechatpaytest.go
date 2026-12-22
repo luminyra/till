@@ -202,17 +202,6 @@ func (s *Server) Orders() []Order {
 	return out
 }
 
-// Refund returns a copy of a refund.
-func (s *Server) Refund(outRefundNo string) (Refund, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.refunds[outRefundNo]
-	if !ok {
-		return Refund{}, false
-	}
-	return *r, true
-}
-
 // Config returns the configuration of a channel of the fake, with every
 // flow on and both of WeChat Pay's keys trusted.
 func (s *Server) Config() wechatpay.Config {

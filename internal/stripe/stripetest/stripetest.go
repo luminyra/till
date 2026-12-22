@@ -776,20 +776,6 @@ func (s *Server) SetRefund(reID, status, failure string) {
 	}
 }
 
-// Refunds returns the IDs of the refunds of an intent.
-func (s *Server) Refunds(piID string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []string
-	for _, rf := range s.refunds {
-		if rf.PaymentIntent == piID {
-			out = append(out, rf.ID)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
 func (s *Server) getRefund(w http.ResponseWriter, reID string) {
 	rf, ok := s.refunds[reID]
 	if !ok {
