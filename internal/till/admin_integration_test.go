@@ -1,0 +1,368 @@
+//go:build integration
+
+package till_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/luminyra/seal"
+	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
+	"github.com/luminyra/till/internal/stripe/stripetest"
+)
+
+const (
+	consoleApp    = "pay-console"
+	consoleOrigin = "https://pay-console.example.com"
+)
+
+// operator returns an access token of a person with roles in an app.
+func (a *app) operator(user, audience string, roles ...string) string {
+	a.t.Helper()
+	tok, err := a.tokens.Sign(context.Background(), seal.Token{Subject: user, Audience: []string{audience}, TTL: time.Hour,
+		Extra: map[string]any{"sid": "s1", "roles": roles, "preferred_username": user + "-name"}})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return tok
+}
+
+type answer struct {
+	t      *testing.T
+	what   string
+	code   int
+	header http.Header
+	raw    string
+	body   map[string]any
+}
+
+// console calls the admin API.
+func (a *app) console(method, path, token string, body any) answer {
+	a.t.Helper()
+	var r io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		r = strings.NewReader(b)
+	default:
+		r = bytes.NewReader(must(json.Marshal(b)))
+	}
+	req := must(http.NewRequest(method, a.admin+path, r))
+	req.Header.Set("Origin", consoleOrigin)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data := must(io.ReadAll(resp.Body))
+	out := answer{t: a.t, what: method + " " + path, code: resp.StatusCode, header: resp.Header, raw: string(data)}
+	if err := json.Unmarshal(data, &out.body); err != nil {
+		a.t.Fatalf("%s: %d %s", out.what, out.code, data)
+	}
+	return out
+}
+
+func (r answer) want(code int, reason string) answer {
+	r.t.Helper()
+	if got, _ := r.body["code"].(string); r.code != code || got != reason {
+		r.t.Fatalf("%s: %d %s; want %d %s", r.what, r.code, r.raw, code, reason)
+	}
+	return r
+}
+
+func (r answer) ok() map[string]any {
+	r.t.Helper()
+	if r.code != http.StatusOK && r.code != http.StatusAccepted {
+		r.t.Fatalf("%s: %d %s", r.what, r.code, r.raw)
+	}
+	return r.body
+}
+
+// list returns a list of an answer.
+func (r answer) list(name string) []map[string]any {
+	r.t.Helper()
+	items, ok := r.ok()[name].([]any)
+	if !ok {
+		r.t.Fatalf("%s has no list %s: %s", r.what, name, r.raw)
+	}
+	out := make([]map[string]any, len(items))
+	for i, item := range items {
+		out[i] = item.(map[string]any)
+	}
+	return out
+}
+
+// Every endpoint, with a body it could take, and whether it changes things.
+var endpoints = []struct {
+	method, path string
+	change       bool
+}{
+	{"GET", "/v1/me", false}, {"GET", "/v1/overview", false}, {"GET", "/v1/payments", false}, {"GET", "/v1/payments/pay_x", false},
+	{"POST", "/v1/payments/pay_x/refunds", true}, {"GET", "/v1/credit", false}, {"GET", "/v1/credit/customer", false},
+	{"GET", "/v1/credit/entries", false}, {"POST", "/v1/credit/grants", true}, {"GET", "/v1/subscriptions", false},
+	{"GET", "/v1/subscriptions/sub_x", false}, {"POST", "/v1/subscriptions/sub_x/cancel", true}, {"POST", "/v1/subscriptions/sub_x/resume", true},
+	{"GET", "/v1/disputes", false}, {"GET", "/v1/reconciliations", false}, {"GET", "/v1/reconciliations/2026-12-01", false},
+	{"POST", "/v1/reconciliations/2026-12-01/runs", true}, {"GET", "/v1/ledger/accounts", false}, {"GET", "/v1/ledger/entries", false},
+	{"GET", "/v1/audit", false}, {"GET", "/v1/nothing", false},
+}
+
+func TestAdminAuthorization(t *testing.T) {
+	a := start(t)
+	viewer := a.operator("vic", consoleApp, "till.viewer")
+	earlier := must(seal.NewSigner(seal.SignerConfig{Issuer: issuer, Keys: a.keys, Type: "at+jwt", Now: func() time.Time { return time.Now().Add(-time.Hour) }}))
+	expired := must(earlier.Sign(t.Context(), seal.Token{Subject: "olive", Audience: []string{consoleApp}, TTL: time.Minute,
+		Extra: map[string]any{"sid": "s1", "roles": []string{"till.admin"}}}))
+	for _, e := range endpoints {
+		var body any
+		if e.method == http.MethodPost {
+			body = "{}"
+		}
+		for name, token := range map[string]string{
+			"nothing": "", "junk": "junk", "a till key": tillKey, "another app's admin": a.operator("mallory", appID, "till.admin"), "an expired token": expired,
+		} {
+			r := a.console(e.method, e.path, token, body)
+			if r.code != http.StatusUnauthorized || r.body["code"] != "TILL_UNAUTHENTICATED" || r.header.Get("WWW-Authenticate") != "Bearer" {
+				t.Errorf("%s %s with %s: %d %s", e.method, e.path, name, r.code, r.raw)
+			}
+		}
+		if r := a.console(e.method, e.path, a.operator("rolf", consoleApp, "editor"), body); r.code != http.StatusForbidden || r.body["code"] != "TILL_ROLE_REQUIRED" {
+			t.Errorf("%s %s without a role: %d %s", e.method, e.path, r.code, r.raw)
+		}
+		r := a.console(e.method, e.path, viewer, body)
+		if e.change != (r.code == http.StatusForbidden && r.body["code"] == "TILL_ADMIN_REQUIRED") {
+			t.Errorf("%s %s as a viewer: %d %s", e.method, e.path, r.code, r.raw)
+		}
+	}
+	// The apps' API knows no operator, and the console's no path of it.
+	if code := a.do(http.MethodGet, "/v1/payments", http.Header{"Authorization": {"Bearer " + a.operator("olive", consoleApp, "till.admin")}}, nil, nil); code != http.StatusUnauthorized {
+		t.Errorf("an operator's token at the apps' API: %d", code)
+	}
+	if code := a.do(http.MethodGet, "/v1/ledger/accounts", http.Header{"Authorization": {"Bearer " + a.operator("olive", consoleApp, "till.admin")}}, nil, nil); code != http.StatusNotFound {
+		t.Errorf("the console's API at the apps' listener: %d", code)
+	}
+}
+
+func TestAdminCORS(t *testing.T) {
+	a := start(t)
+	preflight := func(origin string) http.Header {
+		req := must(http.NewRequest(http.MethodOptions, a.admin+"/v1/payments/pay_1/refunds", nil))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		resp := must(http.DefaultClient.Do(req))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Vary") != "Origin" {
+			t.Fatalf("preflight of %s: %d %v", origin, resp.StatusCode, resp.Header)
+		}
+		return resp.Header
+	}
+	h := preflight(consoleOrigin)
+	if h.Get("Access-Control-Allow-Origin") != consoleOrigin || !strings.Contains(h.Get("Access-Control-Allow-Headers"), "Authorization") ||
+		h.Get("Access-Control-Allow-Credentials") != "" {
+		t.Fatalf("console's origin: %v", h)
+	}
+	for _, origin := range []string{"https://evil.example", consoleOrigin + ".evil.example", "null"} {
+		if h := preflight(origin); h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Allow-Methods") != "" {
+			t.Errorf("%s allowed: %v", origin, h)
+		}
+	}
+	// An error answers with the headers too, or the console cannot read it.
+	if r := a.console(http.MethodGet, "/v1/me", "", nil); r.header.Get("Access-Control-Allow-Origin") != consoleOrigin || r.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("headers of an error: %v", r.header)
+	}
+}
+
+func TestAdminConsole(t *testing.T) {
+	a := start(t)
+	ctx := backend(t.Context())
+	admin := a.operator("olive", consoleApp, "till.admin")
+	get := func(path string) answer { t.Helper(); return a.console(http.MethodGet, path, admin, nil) }
+	post := func(path string, body any) answer { t.Helper(); return a.console(http.MethodPost, path, admin, body) }
+
+	me := get("/v1/me").ok()
+	if me["role"] != "admin" || me["name"] != "olive-name" || len(me["apps"].([]any)) != 2 || len(me["currencies"].([]any)) != 2 {
+		t.Fatalf("me %v", me)
+	}
+	var paid []*paymentv1.Payment
+	for _, key := range []string{"order-1", "order-2", "order-3"} {
+		p, err := a.payments.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+			Amount: 4200, Currency: "usd", IdempotencyKey: key, Reference: "ref-" + key, Metadata: map[string]string{"order": key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.fake.Pay(p.StripePaymentIntentId, stripetest.CardVisa)
+		if code := a.stripeEvent("payment_intent.succeeded", p.StripePaymentIntentId, webhookSecret, time.Now()); code/100 != 2 {
+			t.Fatalf("event: %d", code)
+		}
+		paid = append(paid, p)
+	}
+	id := paid[0].Id
+
+	// Lists page through, newest first.
+	first := get("/v1/payments?page_size=2")
+	if l := first.list("payments"); len(l) != 2 || l[0]["id"] != paid[2].Id || strings.Contains(first.raw, "secret") {
+		t.Fatalf("first page %s", first.raw)
+	}
+	second := get("/v1/payments?page_size=2&page_token=" + first.body["next_page_token"].(string))
+	if l := second.list("payments"); len(l) != 1 || l[0]["id"] != id || second.body["next_page_token"] != nil {
+		t.Fatalf("second page %s", second.raw)
+	}
+	if l := get("/v1/payments?q=ref-order-2&status=succeeded&provider=stripe&currency=usd&app=shop&from=2020-01-01T00:00:00Z").list("payments"); len(l) != 1 || l[0]["id"] != paid[1].Id {
+		t.Fatalf("search %v", l)
+	}
+	for _, path := range []string{"/v1/payments?status=nope", "/v1/payments?page_size=0", "/v1/payments?from=yesterday", "/v1/payments?currency=dollar",
+		"/v1/payments?q=" + strings.Repeat("a", 300), "/v1/overview?days=3", "/v1/reconciliations/someday", "/v1/ledger/entries",
+		"/v1/credit/customer?app=shop", "/v1/disputes?state=maybe", "/v1/audit?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z"} {
+		get(path).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	}
+	for _, path := range []string{"/v1/payments?page_token=x", "/v1/payments?page_token=" + base64.RawURLEncoding.EncodeToString([]byte("1")), "/v1/ledger/entries?account=stripe:USD&page_token=-1",
+		"/v1/credit?page_token=*", "/v1/reconciliations?page_token=x", "/v1/audit?page_token=x"} {
+		get(path).want(http.StatusBadRequest, "TILL_INVALID_PAGE_TOKEN")
+	}
+
+	// A refund, in part, twice under its key.
+	refunds := "/v1/payments/" + id + "/refunds"
+	ask := map[string]any{"amount": 1200, "reason": "damaged", "category": "requested_by_customer", "idempotency_key": "k1"}
+	rf := post(refunds, ask).ok()
+	if rf["status"] != "succeeded" || rf["amount"] != 1200.0 {
+		t.Fatalf("refund %v", rf)
+	}
+	if again := post(refunds, ask).ok(); again["id"] != rf["id"] {
+		t.Fatalf("again %v", again)
+	}
+	ask["amount"] = 1
+	post(refunds, ask).want(http.StatusConflict, "TILL_IDEMPOTENCY_CONFLICT")
+	post(refunds, map[string]any{"amount": 9999, "reason": "r", "idempotency_key": "k2"}).want(http.StatusUnprocessableEntity, "TILL_NOT_REFUNDABLE")
+	post(refunds, map[string]any{"amount": 1, "idempotency_key": "k2"}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	post(refunds, `{"amount": 1, "idempotency_key": "k2", "customer": "x"}`).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	post(refunds, `{} {}`).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	post(refunds, `{"reason": "`+strings.Repeat("x", 70<<10)+`"}`).want(http.StatusRequestEntityTooLarge, "TILL_INVALID_ARGUMENT")
+	post("/v1/payments/pay_none/refunds", map[string]any{"amount": 1, "reason": "r", "idempotency_key": "k2"}).want(http.StatusNotFound, "TILL_NOT_FOUND")
+
+	detail := get("/v1/payments/" + id)
+	if detail.ok()["refundable"] != 3000.0 || len(detail.list("refunds")) != 1 || len(detail.list("transfers")) != 3 ||
+		len(detail.list("timeline")) != 4 || strings.Contains(detail.raw, "_secret_") {
+		t.Fatalf("detail %s", detail.raw)
+	}
+	get("/v1/payments/pay_none").want(http.StatusNotFound, "TILL_NOT_FOUND")
+
+	// Credit: a grant, its balance and its history.
+	grant := map[string]any{"app": "shop", "customer_id": "team/alice", "currency": "pts", "amount": 50, "reason": "sorry", "idempotency_key": "g1",
+		"expire_time": time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)}
+	for range 2 {
+		if b := post("/v1/credit/grants", grant).ok(); b["available"] != 50.0 || b["currency"] != "PTS" {
+			t.Fatalf("grant %v", b)
+		}
+	}
+	customer := url.Values{"app": {"shop"}, "customer_id": {"team/alice"}, "currency": {"PTS"}}.Encode()
+	if b := get("/v1/credit/customer?" + customer).list("balances"); len(b) != 1 || len(b[0]["lots"].([]any)) != 1 || b[0]["granted"] != 50.0 {
+		t.Fatalf("balances %v", b)
+	}
+	if e := get("/v1/credit/entries?" + customer).list("entries"); len(e) != 1 || e[0]["description"] != "sorry" {
+		t.Fatalf("entries %v", e)
+	}
+	if l := get("/v1/credit?customer_id=team").list("accounts"); len(l) != 1 || l[0]["customer_id"] != "team/alice" {
+		t.Fatalf("credit %v", l)
+	}
+
+	// Subscriptions.
+	sub, err := a.subs.CreateSubscription(ctx, &paymentv1.CreateSubscriptionRequest{CustomerId: "alice", PlanId: "pro", IdempotencyKey: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, pi := a.fake.LatestInvoice(sub.StripeSubscriptionId)
+	a.fake.Pay(pi, stripetest.CardVisa)
+	if code := a.stripeEvent("invoice.paid", inv, webhookSecret, time.Now()); code/100 != 2 {
+		t.Fatalf("event: %d", code)
+	}
+	if l := get("/v1/subscriptions?q=alice&status=active").list("subscriptions"); len(l) != 1 {
+		t.Fatalf("subscriptions %v", l)
+	}
+	path := "/v1/subscriptions/" + sub.Id
+	if s := post(path+"/cancel", map[string]any{"at_period_end": true, "reason": "asked"}).ok(); s["cancel_at_period_end"] != true {
+		t.Fatalf("cancel %v", s)
+	}
+	if s := post(path+"/resume", map[string]any{}).ok(); s["cancel_at_period_end"] != false {
+		t.Fatalf("resume %v", s)
+	}
+	if s := post(path+"/cancel", map[string]any{}).ok(); s["status"] != "canceled" {
+		t.Fatalf("end %v", s)
+	}
+	post(path+"/resume", map[string]any{}).want(http.StatusUnprocessableEntity, "TILL_SUBSCRIPTION_ENDED")
+	if d := get(path); len(d.list("invoices")) != 1 || strings.Contains(d.raw, "secret") {
+		t.Fatalf("subscription %s", d.raw)
+	}
+
+	// Disputes.
+	a.fake.Dispute(paid[1].StripePaymentIntentId)
+	if code := a.stripeEvent("charge.dispute.created", a.fake.DisputeID(paid[1].StripePaymentIntentId), webhookSecret, time.Now()); code/100 != 2 {
+		t.Fatalf("event: %d", code)
+	}
+	if l := get("/v1/disputes?state=open").list("disputes"); len(l) != 1 || l[0]["status"] != "needs_response" {
+		t.Fatalf("disputes %v", l)
+	}
+	if l := get("/v1/disputes?state=closed").list("disputes"); len(l) != 0 {
+		t.Fatalf("closed disputes %v", l)
+	}
+
+	// The reconciliation of yesterday, in the background.
+	day := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	run := post("/v1/reconciliations/"+day+"/runs", nil)
+	if run.code != http.StatusAccepted || run.body["started"] != true {
+		t.Fatalf("run %d %s", run.code, run.raw)
+	}
+	for i := 0; ; i++ {
+		d := get("/v1/reconciliations/" + day).ok()
+		if d["running"] == false && d["status"] == "ok" {
+			break
+		}
+		if i > 100 {
+			t.Fatalf("day %v", d)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if l := get("/v1/reconciliations").list("days"); len(l) != 1 || l[0]["day"] != day {
+		t.Fatalf("days %v", l)
+	}
+	post("/v1/reconciliations/"+time.Now().UTC().Format(time.DateOnly)+"/runs", nil).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+
+	// The overview and the ledger.
+	o := get("/v1/overview?days=7")
+	if totals := o.list("totals"); len(totals) != 1 || totals[0]["payments"] != 4.0 || totals[0]["refunded"] != 1200.0 || o.body["reconciliation"].(map[string]any)["status"] != "ok" ||
+		o.body["attention"].(map[string]any)["open_disputes"] != 1.0 {
+		t.Fatalf("overview %s", o.raw)
+	}
+	accounts := get("/v1/ledger/accounts")
+	if len(accounts.list("credit")) != 1 || len(accounts.list("accounts")) != 26 {
+		t.Fatalf("accounts %s", accounts.raw)
+	}
+	entries := get("/v1/ledger/entries?account=stripe:USD&page_size=2")
+	if l := entries.list("entries"); len(l) != 2 || entries.body["next_page_token"] == nil {
+		t.Fatalf("entries %s", entries.raw)
+	}
+
+	// The audit trail has each change once, and no reading.
+	log := get("/v1/audit?page_size=3")
+	if l := log.list("events"); len(l) != 3 || l[0]["operator_id"] != "olive" || l[0]["operator_name"] != "olive-name" || l[0]["action"] != "reconciliation.run" ||
+		l[0]["client_ip"] != "127.0.0.1" || !strings.HasPrefix(l[0]["request_id"].(string), "req_") {
+		t.Fatalf("audit %s", log.raw)
+	}
+	rest := get("/v1/audit?page_size=100&page_token=" + log.body["next_page_token"].(string)).list("events")
+	if len(rest) != 7 { // of 2 for the run, 2 for each of 3 changes of the subscription, the grant and the refund
+		t.Fatalf("%d more events %v", len(rest), rest)
+	}
+	if l := get("/v1/audit?app=shop&action=payment.refund&operator_id=olive&resource_id=" + id + "&outcome=success").list("events"); len(l) != 1 ||
+		l[0]["reason"] != "damaged" || l[0]["details"].(map[string]any)["amount"] != 1200.0 {
+		t.Fatalf("refund's event %v", l)
+	}
+}

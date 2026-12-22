@@ -118,11 +118,13 @@ type app struct {
 	fake     *stripetest.Server
 	http     string
 	internal string
+	admin    string
 	conn     *grpc.ClientConn
 	payments paymentv1.PaymentServiceClient
 	credits  paymentv1.CreditServiceClient
 	subs     paymentv1.SubscriptionServiceClient
 	tokens   *seal.Signer
+	keys     *seal.KeyRing
 	gateway  *pass.Signer
 	nats     string
 	hooks    *receiver
@@ -185,6 +187,9 @@ log = { level = "debug" }
 			"TILL_LIFECYCLE_DRAIN_DELAY":           "0s",
 			"TILL_PUSH_ENABLED":                    "true",
 			"TILL_PUSH_NATS_URL":                   natsURL,
+			"TILL_ADMIN_CONSOLE_APP":               consoleApp,
+			"TILL_ADMIN_ADDR":                      "127.0.0.1:0",
+			"TILL_ADMIN_CORS_ORIGINS":              consoleOrigin,
 		}
 		v, ok := env[name]
 		return v, ok
@@ -230,9 +235,10 @@ log = { level = "debug" }
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return &app{t: t, fake: fake, http: "http://" + addrs["http"].String(), internal: "http://" + addrs["internal"].String(),
-		conn: conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
+		admin: "http://" + addrs["admin"].String(),
+		conn:  conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
 		subs:   paymentv1.NewSubscriptionServiceClient(conn),
-		tokens: tokens, gateway: gateway, nats: natsURL, hooks: hooks, db: db}
+		tokens: tokens, keys: ring, gateway: gateway, nats: natsURL, hooks: hooks, db: db}
 }
 
 type lockedWriter struct {

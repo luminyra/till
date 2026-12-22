@@ -39,6 +39,7 @@ import (
 	"github.com/luminyra/tick"
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
+	"github.com/luminyra/till/internal/admin"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/push"
@@ -47,9 +48,11 @@ import (
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/stripe"
+	"github.com/luminyra/trans"
 	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
+	"github.com/luminyra/wake"
 	ward "github.com/luminyra/ward/sdk"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
@@ -61,6 +64,7 @@ const (
 	ledgerPrefix  = "book"
 	eventsTable   = "till_events"
 	webhooksTable = "till_webhooks"
+	auditTable    = "wake_events"
 )
 
 // Options are the parts of Run that a test or a main function chooses.
@@ -72,7 +76,8 @@ type Options struct {
 	// Lookup reads the environment; nil means os.LookupEnv.
 	Lookup func(string) (string, bool)
 	// Started, when set, is called once every listener accepts, with the
-	// bound address of each: "http", "grpc" and "internal".
+	// bound address of each: "http", "grpc", "internal" and, with a console
+	// app, "admin".
 	Started func(map[string]net.Addr)
 	// Now, when set, replaces the clock.
 	Now func() time.Time
@@ -181,9 +186,17 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		}
 		closers = append(closers, closeNATS)
 	}
+	trail, err := wake.NewSQL(db, wake.SQLConfig{Table: auditTable})
+	if err != nil {
+		return err
+	}
+	auditor, err := wake.New(trail, wake.Options{Now: now})
+	if err != nil {
+		return err
+	}
 	deps := service.Deps{
 		Store: store.New(db), Ledger: ledger, Stripe: client, Channels: chans, Events: events, Now: now, Logger: logger, Metrics: metrics,
-		Layers: []writ.Layer{otelwrit.Middleware(ins)},
+		Layers: []writ.Layer{otelwrit.Middleware(ins)}, Audit: auditor,
 	}
 	if pusher != nil {
 		deps.Push = pusher
@@ -253,6 +266,18 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		return err
 	}
 	addrs["http"], addrs["grpc"] = server.HTTPAddr, server.GRPCAddr
+	var console *srv.HTTPServer
+	if cfg.Admin.Enabled() {
+		h, err := adminHandler(cfg, id, svc, logger)
+		if err != nil {
+			return srv.UsageError(err)
+		}
+		console = srv.HTTP(cfg.Admin.Addr, &http.Server{
+			Handler: ins.HTTP(h), TLSConfig: id.ServerTLS(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+			ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
+		})
+		addrs["admin"] = console.Addr
+	}
 
 	hooksClient, err := webhookClient(cfg.Webhooks.AllowPrivateNetworks)
 	if err != nil {
@@ -300,6 +325,11 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	lifecycle.Add(
 		srv.Serve("jobs", scheduler),
 		srv.Serve("server", server),
+	)
+	if console != nil {
+		lifecycle.Add(srv.Worker("reconciles", svc.RunReconciles), srv.Serve("admin", console))
+	}
+	lifecycle.Add(
 		srv.Hook("started", func(context.Context) error {
 			bound := map[string]net.Addr{}
 			for name, addr := range addrs {
@@ -310,7 +340,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 			}
 			logger.Info("serving", slog.Any("apps", cfg.AppIDs()), slog.Bool("users", auth.Verifier != nil),
 				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()),
-				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled))
+				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled), slog.Bool("console", cfg.Admin.Enabled()))
 			if o.Started != nil {
 				o.Started(bound)
 			}
@@ -392,19 +422,57 @@ func newAuth(cfg Config, id *workload.Identity) (rpc.Auth, error) {
 	if cfg.Auth.Issuer == "" {
 		return auth, nil
 	}
+	v, err := newVerifier(cfg, id, cfg.AppIDs(), cfg.Auth.GatewaySecrets)
+	auth.Verifier = v
+	return auth, err
+}
+
+// newVerifier checks the access tokens that ward gave to apps.
+func newVerifier(cfg Config, id *workload.Identity, apps, gatewaySecrets []string) (*ward.Verifier, error) {
 	jwks := cfg.Auth.JWKS
 	if id != nil {
 		jwks.Client = id.HTTPClient("ward")
 	}
 	v, err := ward.NewVerifier(ward.VerifierConfig{
-		Issuer: cfg.Auth.Issuer, Apps: cfg.AppIDs(), JWKSURL: cfg.Auth.JWKSURL, JWKS: jwks,
-		Leeway: cfg.Auth.Leeway, GatewaySecrets: cfg.Auth.GatewaySecrets,
+		Issuer: cfg.Auth.Issuer, Apps: apps, JWKSURL: cfg.Auth.JWKSURL, JWKS: jwks,
+		Leeway: cfg.Auth.Leeway, GatewaySecrets: gatewaySecrets,
 	})
 	if err != nil {
-		return auth, fmt.Errorf("auth: %w", err)
+		return nil, fmt.Errorf("auth: %w", err)
 	}
-	auth.Verifier = v
-	return auth, nil
+	return v, nil
+}
+
+// adminHandler is the API of the console. It takes the access tokens of the
+// console's app alone: no till key, and no gateway's word.
+func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, logger *slog.Logger) (http.Handler, error) {
+	v, err := newVerifier(cfg, id, []string{cfg.Admin.ConsoleApp}, nil)
+	if err != nil {
+		return nil, err
+	}
+	s := &admin.Server{
+		AdminRoles: cfg.Admin.AdminRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,
+		Apps: cfg.AppIDs(), Currencies: currencies(cfg),
+		Service: svc, Verifier: v, Logger: logger,
+	}
+	return trans.TrustProxies(cfg.HTTP.TrustedProxies...)(s.Handler()), nil
+}
+
+// currencies are those that the configuration names: of payments, top-ups
+// and packs.
+func currencies(cfg Config) []string {
+	all := slices.Clone(cfg.Payments.Currencies)
+	for _, a := range cfg.Apps {
+		all = append(all, a.TopUp.Currencies...)
+		for _, p := range a.Packs {
+			all = append(all, p.Currency, cmp.Or(p.CreditCurrency, p.Currency))
+		}
+	}
+	for i, c := range all {
+		all[i] = strings.ToUpper(c)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // webhookEndpoints returns the webhook of each app that has one enabled.

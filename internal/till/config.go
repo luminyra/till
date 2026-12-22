@@ -65,6 +65,10 @@ type Config struct {
 	// Push tells customers' connected devices of changes, through pier.
 	Push Push `toml:"push" env:"PUSH"`
 
+	// Admin serves the API of the web console. Without a console app it is
+	// off.
+	Admin Admin `toml:"admin" env:"ADMIN"`
+
 	HTTP      HTTP             `toml:"http" env:"HTTP"`
 	GRPC      GRPC             `toml:"grpc" env:"GRPC"`
 	Internal  Internal         `toml:"internal" env:"INTERNAL"`
@@ -268,6 +272,24 @@ type HTTP struct {
 type GRPC struct {
 	Addr string `toml:"addr" env:"ADDR" default:":9090"`
 }
+
+// Admin is the API of the web console, on a listener of its own.
+type Admin struct {
+	// ConsoleApp is the ward app that operators sign in to the console
+	// with, not one of Apps; empty turns the API off.
+	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
+	// AdminRoles are the roles in that app that may change things, and
+	// ViewerRoles those that may only read.
+	AdminRoles  []string `toml:"admin_roles" env:"ADMIN_ROLES" default:"till.admin"`
+	ViewerRoles []string `toml:"viewer_roles" env:"VIEWER_ROLES" default:"till.viewer"`
+	Addr        string   `toml:"addr" env:"ADDR" default:":8081"`
+	// CORSOrigins are the origins the console is served from, such as
+	// https://pay-console.example.com.
+	CORSOrigins []string `toml:"cors_origins" env:"CORS_ORIGINS"`
+}
+
+// Enabled reports whether the console may call.
+func (a Admin) Enabled() bool { return a.ConsoleApp != "" }
 
 // Internal serves /metrics, /livez, /readyz and /reconciliations, for the
 // cluster alone.
@@ -527,6 +549,9 @@ func (c *Config) Validate() error {
 	p.positive("webhooks.lifetime", c.Webhooks.Lifetime)
 	p.address("http.addr", c.HTTP.Addr)
 	p.address("grpc.addr", c.GRPC.Addr)
+	if c.Admin.Enabled() {
+		c.validateAdmin(&p)
+	}
 	if !c.Internal.Disabled {
 		p.address("internal.addr", c.Internal.Addr)
 	}
@@ -597,6 +622,32 @@ func (c *Config) validateAuth(p *problems) {
 	for i, s := range c.Auth.GatewaySecrets {
 		if b, err := decodeSecret(s); err != nil || len(b) < pass.MinSecretSize {
 			p.add(at("auth.gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
+		}
+	}
+}
+
+func (c *Config) validateAdmin(p *problems) {
+	if c.Auth.Issuer == "" {
+		p.add("auth.issuer", "is required with admin.console_app")
+	}
+	if slices.Contains(c.AppIDs(), c.Admin.ConsoleApp) {
+		p.add("admin.console_app", "must be an app of its own: the users of an app that till serves are customers")
+	}
+	for field, roles := range map[string][]string{"admin.admin_roles": c.Admin.AdminRoles, "admin.viewer_roles": c.Admin.ViewerRoles} {
+		if field == "admin.admin_roles" && len(roles) == 0 {
+			p.add(field, "must name a role")
+		}
+		for i, r := range roles {
+			if strings.TrimSpace(r) == "" {
+				p.add(at(field, i), "must not be empty")
+			}
+		}
+	}
+	p.address("admin.addr", c.Admin.Addr)
+	for i, o := range c.Admin.CORSOrigins {
+		u, err := url.Parse(o)
+		if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || strings.Contains(u.Host, "*") || u.Scheme+"://"+u.Host != o {
+			p.add(at("admin.cors_origins", i), "must be an origin, such as https://pay-console.example.com, without a path")
 		}
 	}
 }

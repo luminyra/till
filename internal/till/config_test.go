@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +92,15 @@ func TestValidate(t *testing.T) {
 		"push":           {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_SERVICE": "0", "TILL_PUSH_ROUTES_BUCKET": "a.b", "TILL_PUSH_PREFIX": "", "TILL_PUSH_QUEUE": "0", "TILL_PUSH_TIMEOUT": "0s"},
 		"push nats":      {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": ""},
 	}
+	const admin = "TILL_ADMIN_CONSOLE_APP"
+	maps.Copy(envs, map[string]map[string]string{
+		"admin app":      {admin: "shop"},
+		"admin issuer":   {admin: "pay-console", "TILL_AUTH_ISSUER": "", "TILL_AUTH_GATEWAY_SECRETS": ""},
+		"admin addr":     {admin: "pay-console", "TILL_ADMIN_ADDR": "nope"},
+		"admin origin *": {admin: "pay-console", "TILL_ADMIN_CORS_ORIGINS": "*"},
+		"admin origin /": {admin: "pay-console", "TILL_ADMIN_CORS_ORIGINS": "https://console.example.com/"},
+		"admin origin 2": {admin: "pay-console", "TILL_ADMIN_CORS_ORIGINS": "https://*.example.com"},
+	})
 	for name, env := range envs {
 		if _, err := load(t, good, env); err == nil {
 			t.Errorf("%s: want an error", name)
@@ -121,6 +132,22 @@ func TestValidate(t *testing.T) {
 	if p := cfg.Apps[0].Plans[0]; p.ID != "pro" || p.TrialDays != 14 || !p.UserSelectable || cfg.Push.Service != 16 ||
 		cfg.Push.RoutesBucket != "moor_routes" || cfg.Push.Prefix != "im.push" || cfg.Push.NATS.URL != "nats://pier:4222" {
 		t.Fatalf("%+v", cfg)
+	}
+}
+
+func TestAdminConfig(t *testing.T) {
+	// Off, the rest is not checked.
+	cfg, err := load(t, good, map[string]string{"TILL_ADMIN_ADDR": "nope"})
+	if err != nil || cfg.Admin.Enabled() {
+		t.Fatalf("off: %+v, %v", cfg.Admin, err)
+	}
+	cfg, err = load(t, good+"\n[admin]\nconsole_app = \"pay-console\"\ncors_origins = [\"https://pay-console.example.com\", \"http://localhost:5173\"]\n", nil)
+	if err != nil || !cfg.Admin.Enabled() || cfg.Admin.Addr != ":8081" || !slices.Equal(cfg.Admin.AdminRoles, []string{"till.admin"}) ||
+		!slices.Equal(cfg.Admin.ViewerRoles, []string{"till.viewer"}) {
+		t.Fatalf("on: %+v, %v", cfg.Admin, err)
+	}
+	if _, err = load(t, good+"\n[admin]\nconsole_app = \"pay-console\"\nadmin_roles = [\"\"]\n", nil); err == nil {
+		t.Error("an empty role: want an error")
 	}
 }
 
