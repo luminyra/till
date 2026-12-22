@@ -22,12 +22,12 @@ import (
 	"time"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/internal/store/dbtest"
 	"github.com/luminyra/till/internal/stripe/stripetest"
 	"github.com/luminyra/till/internal/till"
 	"github.com/nats-io/nats-server/v2/server"
@@ -157,7 +157,7 @@ func start(t *testing.T) *app {
 	fake.AddPrice("price_team", 4000, "usd", "month", 1)
 	hooks := startReceiver(t)
 	natsURL := startNATS(t)
-	dbURL := dbtest.URL(t)
+	dbURL := casktest.URL(t, "TILL_TEST_DATABASE_URL")
 
 	file := filepath.Join(t.TempDir(), "till.toml")
 	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { enabled = true, url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]

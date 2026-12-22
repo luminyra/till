@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/luminyra/book"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
@@ -19,7 +20,7 @@ import (
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
-	"github.com/luminyra/till/internal/store/dbtest"
+	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/wechatpay"
 	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 )
@@ -36,7 +37,7 @@ type china struct {
 
 func newChina(t *testing.T, bills ...domain.Provider) *china {
 	t.Helper()
-	db := dbtest.DB(t)
+	db := casktest.Open(t, "TILL_TEST_DATABASE_URL", migrations.FS)
 	clk := newClock(time.Now().UTC().Truncate(time.Second))
 	ali := alipaytest.New()
 	t.Cleanup(ali.Close)

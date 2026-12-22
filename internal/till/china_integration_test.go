@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/cask/casktest"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/alipay/alipaytest"
-	"github.com/luminyra/till/internal/store/dbtest"
 	"github.com/luminyra/till/internal/till"
 	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 	"google.golang.org/grpc"
@@ -88,7 +88,7 @@ bills = { enabled = true }
 	env := map[string]string{
 		"TILL_ALIPAY_PRIVATE_KEY":    alipaytest.AppPrivateKeyPEM(),
 		"TILL_WECHATPAY_APIV3_KEY":   wechatpaytest.APIv3Key,
-		"TILL_DATABASE_URL":          dbtest.URL(t),
+		"TILL_DATABASE_URL":          casktest.URL(t, "TILL_TEST_DATABASE_URL"),
 		"TILL_HTTP_ADDR":             "127.0.0.1:0",
 		"TILL_GRPC_ADDR":             "127.0.0.1:0",
 		"TILL_INTERNAL_ADDR":         "127.0.0.1:0",

@@ -15,13 +15,14 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/api/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
-	"github.com/luminyra/till/internal/store/dbtest"
+	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/till/internal/stripe/stripetest"
 	"github.com/luminyra/wake"
@@ -86,7 +87,7 @@ func (p *pushes) take() []string {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	db := dbtest.DB(t)
+	db := casktest.Open(t, "TILL_TEST_DATABASE_URL", migrations.FS)
 	clk := newClock(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC))
 	fake := stripetest.New()
 	t.Cleanup(fake.Close)
