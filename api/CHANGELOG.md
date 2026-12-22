@@ -2,13 +2,12 @@
 
 ## [Unreleased]
 
-### Deprecated
+### Removed
 
-- `event`: import the new module `github.com/luminyra/till/event`, which does not bring gRPC and protobuf along. The package keeps the same names as aliases of the module's. This needs the first release of till/event.
+- **Breaking:** the package `event`. Import the module `github.com/luminyra/till/event` instead, which does not bring gRPC and protobuf along; the names are the same.
 
 ### Added
 
-- `event`: `ErrMalformed`, and `TypeOf` and `Decode`, which decode a body and fail with an error matching it.
 - `Flow`: `FLOW_ALIPAY_APP`, `FLOW_WECHAT_MINI_PROGRAM` and `FLOW_WECHAT_APP`. `Payment`: `order_string`, for Alipay's SDK in an app, and `wechat_app`, a `WeChatAppParams` for WeChat's OpenSDK. A Mini Program's `wx.requestPayment` takes `jsapi`, and needs `payer_openid`.
 
 ## [0.4.1] - 2026-12-21
