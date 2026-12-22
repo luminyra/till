@@ -32,7 +32,7 @@ func (h applyRefund) Handle(ctx context.Context, in ApplyRefund) (domain.Refund,
 	var rf domain.Refund
 	if in.Refund == "" {
 		now := s.now()
-		rf = domain.Refund{ID: domain.NewID("re_"), App: p.App, PaymentID: p.ID(), Amount: in.Amount,
+		rf = domain.Refund{ID: domain.NewID("re"), App: p.App, PaymentID: p.ID(), Amount: in.Amount,
 			Currency: in.Currency, Status: domain.RefundPending, StripeRefund: in.StripeRefund,
 			IdempotencyKey: "stripe:" + in.StripeRefund, External: true, CreatedAt: now, UpdatedAt: now}
 		if err := s.store.InsertRefund(ctx, rf); err != nil {

@@ -53,6 +53,7 @@ The `api` and `sdk` modules keep their own changelogs.
 ### Changed
 
 - An Alipay refund counts as made only when the refund query answers `REFUND_SUCCESS`, as Alipay's documentation now says; an answer without `refund_status` used to count too.
+- New IDs are TypeIDs made by [mark](https://github.com/luminyra/mark) of a UUIDv7. Their form, length and order are those of the IDs before, which stay valid; no SQL is needed.
 
 ### Fixed
 

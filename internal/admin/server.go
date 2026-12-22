@@ -156,7 +156,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 // needs a role that may change things.
 func (s *Server) serve(change bool, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := domain.NewID("req_")
+		id := domain.NewID("req")
 		w.Header().Set("X-Request-Id", id)
 		c, err := s.authenticate(r)
 		if err == nil && change && !c.admin {

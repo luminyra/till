@@ -161,7 +161,7 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 	isNew := errors.Is(err, domain.ErrNotFound)
 	switch {
 	case isNew:
-		inv = domain.Invoice{ID: domain.NewID("inv_"), App: sub.App, SubscriptionID: sub.ID(), StripeInvoice: si.ID,
+		inv = domain.Invoice{ID: domain.NewID("inv"), App: sub.App, SubscriptionID: sub.ID(), StripeInvoice: si.ID,
 			CreatedAt: cmp.Or(unix(si.Created), now)}
 	case err != nil:
 		return inv, nil, nil, err
@@ -224,7 +224,7 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 		description = plan.Name
 	}
 	p := domain.Payment{
-		Root: writ.NewRoot(domain.NewID("pay_")), App: sub.App, Customer: sub.Customer, Purpose: domain.SubscriptionPurpose, Flow: sub.Flow,
+		Root: writ.NewRoot(domain.NewID("pay")), App: sub.App, Customer: sub.Customer, Purpose: domain.SubscriptionPurpose, Flow: sub.Flow,
 		Amount: inv.AmountPaid, Currency: inv.Currency, Status: domain.Succeeded, Description: description,
 		Reference: sub.ID(), Metadata: maps.Clone(sub.Metadata), IdempotencyKey: key, RequestHash: key,
 		CreatedAt: now, UpdatedAt: now, SucceededAt: now, CheckedAt: now,

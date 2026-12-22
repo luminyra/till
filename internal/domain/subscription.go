@@ -158,7 +158,7 @@ func (r SubscriptionRequest) Hash() string {
 // NewSubscription returns a pending subscription of the request.
 func NewSubscription(app string, r SubscriptionRequest, now time.Time) Subscription {
 	return Subscription{
-		Root: writ.NewRoot(NewID("sub_")), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
+		Root: writ.NewRoot(NewID("sub")), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
 		Reference: r.Reference, Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, CreatedAt: now, UpdatedAt: now,
 	}

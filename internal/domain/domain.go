@@ -6,7 +6,6 @@ package domain
 
 import (
 	"cmp"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
@@ -17,8 +16,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/luminyra/errs"
+	"github.com/luminyra/mark"
 	"github.com/luminyra/veto"
 	"github.com/luminyra/writ"
 )
@@ -379,7 +380,7 @@ func (r PaymentRequest) Hash() string {
 // NewPayment returns a pending payment of the request.
 func NewPayment(app string, r PaymentRequest, now time.Time) Payment {
 	return Payment{
-		Root: writ.NewRoot(NewID("pay_")), App: app, Customer: r.Customer, Purpose: r.Purpose, Flow: r.Flow,
+		Root: writ.NewRoot(NewID("pay")), App: app, Customer: r.Customer, Purpose: r.Purpose, Flow: r.Flow,
 		Amount: r.Amount, Currency: r.Currency, Status: Pending, Description: r.Description, Reference: r.Reference,
 		Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
 		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, ReceiptEmail: r.ReceiptEmail,
@@ -464,35 +465,15 @@ func (r Refund) RequestID() string {
 // RefundReasons are the reasons Stripe takes.
 var RefundReasons = []string{"", "duplicate", "fraudulent", "requested_by_customer"}
 
-// NewID returns a new ID with prefix: 26 characters of a time-ordered
-// random ID in Crockford's base 32.
-func NewID(prefix string) string {
-	var b [16]byte
-	ms := uint64(time.Now().UnixMilli())
-	for i := range 6 {
-		b[i] = byte(ms >> (40 - 8*i))
+// NewID returns a new ID of a kind, such as "pay": a TypeID,
+// pay_01h455vb4pex5vsknk084sn02q, whose text sorts by when it was made. IDs
+// made before till took them from mark have the same form and order.
+func NewID(kind string) string {
+	id, err := mark.EncodeTypeID(kind, uuid.NewV7())
+	if err != nil {
+		panic(err) // The kinds are constants.
 	}
-	_, _ = rand.Read(b[6:])
-	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
-	out := make([]byte, 26)
-	// 128 bits in 26 characters of 5 bits, the first carrying 3.
-	var acc uint64
-	bits := 0
-	j := 25
-	for i := 15; i >= 0; i-- {
-		acc |= uint64(b[i]) << bits
-		bits += 8
-		for bits >= 5 && j >= 0 {
-			out[j] = alphabet[acc&31]
-			acc >>= 5
-			bits -= 5
-			j--
-		}
-	}
-	if j >= 0 {
-		out[j] = alphabet[acc&31]
-	}
-	return prefix + string(out)
+	return id
 }
 
 // ID returns the payment's ID, as Root does, on a value too.

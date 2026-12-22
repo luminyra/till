@@ -45,7 +45,7 @@ func (h recordExternalRefund) Handle(ctx context.Context, in RecordExternalRefun
 			in.RequestID, in.Amount, p.Status, p.ID(), p.Amount, p.AmountRefunded)
 	}
 	now := s.now()
-	rf = domain.Refund{ID: domain.NewID("re_"), App: p.App, PaymentID: p.ID(), Amount: in.Amount, Currency: p.Currency,
+	rf = domain.Refund{ID: domain.NewID("re"), App: p.App, PaymentID: p.ID(), Amount: in.Amount, Currency: p.Currency,
 		Status: domain.RefundPending, ProviderRefund: in.ProviderRefund, IdempotencyKey: key, External: true,
 		CreatedAt: now, UpdatedAt: now, CheckedAt: now}
 	if err := s.store.InsertRefund(ctx, rf); err != nil || !in.Succeeded {

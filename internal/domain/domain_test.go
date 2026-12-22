@@ -8,6 +8,7 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/errs"
+	"github.com/luminyra/mark"
 	"github.com/luminyra/till/internal/domain"
 )
 
@@ -195,18 +196,24 @@ func TestPayment(t *testing.T) {
 	}
 }
 
+// New IDs keep the form and the order of those stored before till took them
+// from mark, so that both live side by side.
 func TestNewID(t *testing.T) {
-	seen := map[string]bool{}
-	prev := ""
+	const old = "pay_01mafqj5fvy6wdxgr1dswagxrf"
+	prev := old
 	for range 1000 {
-		id := domain.NewID("x_")
-		if seen[id] || len(id) != 28 || strings.Trim(id[2:], "0123456789abcdefghjkmnpqrstvwxyz") != "" {
-			t.Fatalf("NewID = %q", id)
+		id := domain.NewID("pay")
+		kind, _, err := mark.DecodeTypeID(id)
+		if err != nil || kind != "pay" || len(id) != len(old) {
+			t.Fatalf("NewID = %q: %v", id, err)
 		}
-		if id[:12] < prev[:min(12, len(prev))] {
-			t.Fatalf("%s sorts before %s", id, prev)
+		if id <= prev {
+			t.Fatalf("%s does not sort after %s", id, prev)
 		}
-		seen[id], prev = true, id
+		prev = id
+	}
+	if kind, u, err := mark.DecodeTypeID(old); err != nil || kind != "pay" || u.String()[:13] != "01a29f79-15fb" {
+		t.Fatalf("an old ID: %s %s %v", kind, u, err)
 	}
 }
 

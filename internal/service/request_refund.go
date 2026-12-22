@@ -40,7 +40,7 @@ func (h requestRefund) Handle(ctx context.Context, in RequestRefund) (domain.Ref
 		return domain.Refund{}, domain.Fail(domain.ErrNotRefundable, "", "refund of %d from %s, %d left", amount, p.ID(), left)
 	}
 	now := s.now()
-	rf := domain.Refund{ID: domain.NewID("re_"), App: p.App, PaymentID: p.ID(), Amount: amount, Currency: p.Currency,
+	rf := domain.Refund{ID: domain.NewID("re"), App: p.App, PaymentID: p.ID(), Amount: amount, Currency: p.Currency,
 		Status: domain.RefundPending, Reason: r.Reason, IdempotencyKey: r.IdempotencyKey, CreatedAt: now, UpdatedAt: now}
 	if p.Purpose == domain.TopUp {
 		// Hold the credit until the provider returns the money.
