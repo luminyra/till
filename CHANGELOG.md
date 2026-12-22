@@ -7,6 +7,24 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-22
+
+Released as `v0.10.1`.
+
+### Security
+
+- Requires seal v0.9.2, which keeps service tokens on the origin they were sent to when a redirect leaves it.
+- Spans no longer record the path or query values of an app's webhook URL, which may hold a secret (obs/telemetry v0.9.0).
+
+### Changed
+
+- The `http.server.*` metrics no longer carry `server.address` and `server.port`, which came from the client's `Host` header: update dashboards and alert rules that use them (obs/telemetry v0.9.0).
+
+### Fixed
+
+- A NATS connection survives refused credentials, such as during a rotation, instead of closing for good (dove/nats v0.7.3).
+- A webhook failure whose text holds NUL or invalid UTF-8 is retried with backoff instead of every few seconds (hail v0.9.3).
+
 ## [0.10.0] - 2026-12-21
 
 Released as `v0.10.0`.

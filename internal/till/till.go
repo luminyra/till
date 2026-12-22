@@ -258,7 +258,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return err
 	}
-	hooksClient.Transport = ins.HTTPTransport(hooksClient.Transport)
+	// The path of an app's URL may hold a secret, like its query.
+	hooksClient.Transport = ins.HTTPTransport(hooksClient.Transport, telemetry.WithRedactedPath())
 	sender := &hail.Sender{Client: hooksClient, UserAgent: "till", Timeout: cfg.Webhooks.Timeout}
 	dispatcher, err := hail.NewDispatcher(queue, hail.ResolverFunc(func(_ context.Context, app string) (hail.Endpoint, error) {
 		return endpoints[app], nil
