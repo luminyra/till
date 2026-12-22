@@ -59,6 +59,7 @@ The `api` and `sdk` modules keep their own changelogs.
 
 - Canceling a subscription whose customer finishes the checkout at the same moment cancels it at Stripe. It used to stay active.
 - till creates its NATS stream again when the stream is deleted while till runs. Events stayed in the outbox until a restart.
+- A call to Stripe that is rate limited waits as long as Stripe's `Retry-After` says before the next attempt, up to ten seconds; a longer one ends the attempts, and the call fails as temporary at once. till used to try again after its own backoff of half a second, and be refused again.
 
 ### Security
 

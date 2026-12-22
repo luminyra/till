@@ -24,6 +24,11 @@ import (
 // DefaultBaseURL is Stripe's API.
 const DefaultBaseURL = "https://api.stripe.com"
 
+// maxRetryAfter is the longest Retry-After that a call waits for. Stripe's
+// answer to a later one is returned at once: the caller, or till's next
+// check, tries again.
+const maxRetryAfter = 10 * time.Second
+
 // Config configures a Client.
 type Config struct {
 	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
@@ -39,7 +44,8 @@ type Config struct {
 	Timeout time.Duration
 	// Retry retries requests that failed on the network, were rate limited
 	// or met a server error, with the same idempotency key. The zero value
-	// makes three attempts.
+	// makes three attempts. A Retry-After of Stripe's longer than the backoff
+	// is waited for, up to ten seconds; a longer one ends the attempts.
 	Retry resil.Retry
 }
 
@@ -68,6 +74,13 @@ func New(cfg Config) (*Client, error) {
 	}
 	retry := cfg.Retry
 	retry.Retryable = retryable
+	retry.WaitFor = func(attempt int, err error) (time.Duration, bool) {
+		e, ok := errors.AsType[*Error](err)
+		if !ok {
+			return 0, false
+		}
+		return max(retry.Backoff(attempt), e.RetryAfter), true
+	}
 	cfg.Retry = retry
 	return &Client{cfg: cfg, http: hc, base: base}, nil
 }
@@ -86,6 +99,9 @@ type Error struct {
 	DeclineCode string `json:"decline_code"`
 	// RequestID is Stripe's Request-Id, for its support.
 	RequestID string `json:"-"`
+	// RetryAfter is how long Stripe asked to wait before the next attempt,
+	// zero when it did not say.
+	RetryAfter time.Duration `json:"-"`
 }
 
 func (e *Error) Error() string {
@@ -113,7 +129,7 @@ func IsNotFound(err error) bool {
 
 func retryable(err error) bool {
 	if e, ok := errors.AsType[*Error](err); ok {
-		return e.Temporary()
+		return e.Temporary() && e.RetryAfter <= maxRetryAfter
 	}
 	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
@@ -213,6 +229,7 @@ func (c *Client) once(ctx context.Context, method, path string, params Params, i
 			e = wrapper.Error
 		}
 		e.Status, e.RequestID = resp.StatusCode, resp.Header.Get("Request-Id")
+		e.RetryAfter, _ = resil.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 		return e
 	}
 	if err := json.Unmarshal(data, out); err != nil {

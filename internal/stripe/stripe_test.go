@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/luminyra/resil"
@@ -370,5 +372,49 @@ func TestParams(t *testing.T) {
 	e := &stripe.Error{Status: 409, Type: "idempotency_error", Code: "idempotency_key_in_use", Message: "busy"}
 	if !e.Temporary() || e.Error() != "stripe: 409 idempotency_error idempotency_key_in_use: busy" {
 		t.Fatalf("%v temporary=%v", e, e.Temporary())
+	}
+}
+
+type roundTrip func(*http.Request) *http.Response
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// A rate limit says when to try again: till waits as long, and gives up at
+// once when that is longer than a call should last.
+func TestRetryAfter(t *testing.T) {
+	for name, c := range map[string]struct {
+		header string
+		calls  int
+		waited time.Duration
+	}{
+		"longer than the backoff":  {"3", 2, 3 * time.Second},
+		"shorter than the backoff": {"0", 2, 10 * time.Millisecond},
+		"none":                     {"", 2, 10 * time.Millisecond},
+		"too long":                 {"60", 1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				hc := &http.Client{Transport: roundTrip(func(*http.Request) *http.Response {
+					calls++
+					if calls == 1 {
+						return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {c.header}}, Body: http.NoBody}
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"re_1"}`))}
+				})}
+				client, err := stripe.New(stripe.Config{SecretKey: "sk_test_x", HTTP: hc, Retry: resil.Retry{Attempts: 3, Delay: 10 * time.Millisecond}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				_, err = client.Refund(t.Context(), "re_1")
+				if waited := time.Since(start); calls != c.calls || waited != c.waited || (err == nil) != (c.calls == 2) {
+					t.Errorf("%d calls after %s: %v; want %d after %s", calls, waited, err, c.calls, c.waited)
+				}
+				if se, ok := errors.AsType[*stripe.Error](err); err != nil && (!ok || !se.Temporary()) {
+					t.Errorf("%v is not temporary", err)
+				}
+			})
+		})
 	}
 }
