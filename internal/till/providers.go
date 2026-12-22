@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/wechatpay"
+	"github.com/luminyra/veto"
 )
 
 // Alipay is an application on Alipay's open platform. It is configured
@@ -146,34 +146,32 @@ func flowsOf(names []string, defaults, all []domain.Flow) ([]domain.Flow, error)
 	return out, nil
 }
 
-func httpsURL(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Fragment == ""
-}
+// httpsURL reports whether s is an https URL that a provider or a customer
+// can be given.
+func httpsURL(s string) bool { return veto.HTTPS()(s) == nil && !strings.Contains(s, "#") }
 
-func (a Alipay) validate(p *problems) {
-	if _, err := a.config(nil); err != nil {
-		if e, ok := errors.AsType[fieldError](err); ok {
-			p.add("alipay."+e.field, "%s", e.msg)
-		} else {
-			p.add("alipay", "%s", err)
-		}
+func (a Alipay) validate() error {
+	if !a.Enabled() {
+		return nil
 	}
+	var p veto.Collector
+	_, err := a.config(nil)
+	p.Check("", err)
 	if !strings.HasPrefix(a.NotifyPath, "/") {
-		p.add("alipay.notify_path", "must be a path")
+		p.Addf("notify_path", "must be a path")
 	}
 	if a.ReturnURL != "" && !httpsURL(a.ReturnURL) {
-		p.add("alipay.return_url", "must be an https URL")
+		p.Addf("return_url", "must be an https URL")
 	}
-	p.positive("alipay.timeout", a.Timeout)
+	positive(&p, "timeout", a.Timeout)
+	return p.Err()
 }
 
-type fieldError struct{ field, msg string }
-
-func (e fieldError) Error() string { return e.field + ": " + e.msg }
-
+// bad reports an invalid setting of a provider.
 func bad(field, format string, args ...any) error {
-	return fieldError{field: field, msg: fmt.Sprintf(format, args...)}
+	var p veto.Collector
+	p.Addf(field, format, args...)
+	return p.Err()
 }
 
 // config reads Alipay's keys and certificates.
@@ -182,7 +180,7 @@ func (a Alipay) config(hc *http.Client) (alipay.Config, error) {
 	if !httpsURL(a.NotifyURL) {
 		return cfg, bad("notify_url", "must be the https URL that reaches notify_path")
 	}
-	if u, err := url.Parse(a.Gateway); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+	if !httpURL(a.Gateway) {
 		return cfg, bad("gateway", "must be an http or https URL")
 	}
 	flows, err := flowsOf(a.Flows, []domain.Flow{domain.AlipayPage, domain.AlipayWap},
@@ -244,18 +242,18 @@ func (a Alipay) config(hc *http.Client) (alipay.Config, error) {
 	return cfg, nil
 }
 
-func (w WeChatPay) validate(p *problems) {
-	if _, err := w.config(nil); err != nil {
-		if e, ok := errors.AsType[fieldError](err); ok {
-			p.add("wechatpay."+e.field, "%s", e.msg)
-		} else {
-			p.add("wechatpay", "%s", err)
-		}
+func (w WeChatPay) validate() error {
+	if !w.Enabled() {
+		return nil
 	}
+	var p veto.Collector
+	_, err := w.config(nil)
+	p.Check("", err)
 	if !strings.HasPrefix(w.NotifyPath, "/") {
-		p.add("wechatpay.notify_path", "must be a path")
+		p.Addf("notify_path", "must be a path")
 	}
-	p.positive("wechatpay.timeout", w.Timeout)
+	positive(&p, "timeout", w.Timeout)
+	return p.Err()
 }
 
 // config reads WeChat Pay's keys and certificates.
@@ -273,7 +271,7 @@ func (w WeChatPay) config(hc *http.Client) (wechatpay.Config, error) {
 	case !httpsURL(w.NotifyURL) || strings.Contains(w.NotifyURL, "?"):
 		return cfg, bad("notify_url", "must be the https URL, without a query, that reaches notify_path")
 	}
-	if u, err := url.Parse(w.BaseURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+	if !httpURL(w.BaseURL) {
 		return cfg, bad("base_url", "must be an http or https URL")
 	}
 	defaults := []domain.Flow{domain.WeChatNative, domain.WeChatH5, domain.WeChatJSAPI}
