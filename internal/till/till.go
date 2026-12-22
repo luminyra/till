@@ -531,7 +531,7 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 			Name: "till.reconcile", Schedule: tick.Daily(hour, minute), Timeout: time.Hour,
 			Run: func(ctx context.Context) error {
 				today := now().UTC()
-				// Days whose bills were late or refused, then the latest,
+				// Days left out or whose bills were late or refused, then the latest,
 				// from the oldest on, as a later bill settles an earlier.
 				days, err := svc.LateDays(ctx, today.AddDate(0, 0, -cfg.Reconciliation.Days))
 				errs := []error{err}

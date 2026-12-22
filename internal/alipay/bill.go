@@ -319,8 +319,10 @@ func (d *detail) flows() ([]provider.BillFlow, error) {
 		}
 		f := provider.BillFlow{ID: get(id), Reference: get(order), Amount: income + expense, Type: get(kind), Kind: provider.FlowOther}
 		switch {
-		case slices.Contains(tradeFlows, f.Type), slices.Contains(feeFlows, f.Type) && f.Reference != "":
+		case slices.Contains(tradeFlows, f.Type):
 			f.Kind = provider.FlowTrade
+		case slices.Contains(feeFlows, f.Type) && f.Reference != "":
+			f.Kind = provider.FlowFee
 		case slices.Contains(bankFlows, f.Type):
 			f.Kind = provider.FlowBank
 		}

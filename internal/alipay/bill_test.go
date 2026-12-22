@@ -114,7 +114,7 @@ func TestAccountBillSample(t *testing.T) {
 	}
 	b, err := ch.Bill(t.Context(), billDay)
 	if err != nil || len(b.Flows) != 2 || b.Flows[0].Amount != 88 || b.Flows[1].Amount != -1 || b.Flows[1].ID != "1002" ||
-		b.Flows[0].Kind != provider.FlowTrade || b.Flows[1].Kind != provider.FlowTrade {
+		b.Flows[0].Kind != provider.FlowTrade || b.Flows[1].Kind != provider.FlowFee {
 		t.Fatalf("sample: %+v %v", b.Flows, err)
 	}
 }

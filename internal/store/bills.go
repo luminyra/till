@@ -65,15 +65,18 @@ func (s *Store) UnbilledExternalRefund(ctx context.Context, payment string, amou
 	return ids[0], nil
 }
 
-// DaysWithProblems returns the days reconciled in [from, to), the oldest
-// first, that have a problem of one of kinds.
-func (s *Store) DaysWithProblems(ctx context.Context, from, to time.Time, kinds ...string) ([]time.Time, error) {
-	days, err := s.db.List[time.Time](ctx, `SELECT day FROM reconciliations
-		WHERE day >= CAST(@from AS DATE) AND day < CAST(@to AS DATE) AND EXISTS (
-			SELECT 1 FROM jsonb_array_elements(problems) AS e WHERE e->>'kind' IN (@kinds)) ORDER BY day`,
+// DaysToRepeat returns the days in [from, to), the oldest first, that were
+// reconciled with a problem of one of kinds, or that were left out since the
+// first day that was reconciled.
+func (s *Store) DaysToRepeat(ctx context.Context, from, to time.Time, kinds ...string) ([]time.Time, error) {
+	days, err := s.db.List[time.Time](ctx, `SELECT day FROM (
+			SELECT CAST(generate_series(GREATEST(CAST(@from AS DATE), MIN(day)), CAST(@to AS DATE) - 1, INTERVAL '1 day') AS DATE) AS day
+			FROM reconciliations HAVING COUNT(*) > 0) AS days LEFT JOIN reconciliations r USING (day)
+		WHERE r.day IS NULL OR EXISTS (
+			SELECT 1 FROM jsonb_array_elements(r.problems) AS e WHERE e->>'kind' IN (@kinds)) ORDER BY day`,
 		cask.Args{"from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "kinds": kinds})
 	if err != nil {
-		return nil, errs.Wrap(err, "till: list days with problems")
+		return nil, errs.Wrap(err, "till: list days to reconcile again")
 	}
 	for i := range days {
 		days[i] = days[i].UTC()

@@ -238,13 +238,15 @@ func TestBillsReportMismatches(t *testing.T) {
 	}
 	// A movement of till's order of a kind till does not know.
 	c.alipay.Move(alipaytest.Movement{Type: "交易分账", Reference: other.ID(), Amount: -100})
+	// A fee that names an order the trade bill does not have.
+	c.alipay.Move(alipaytest.Movement{Type: "收费", Reference: "a-contract", Amount: -300})
 	c.clock.Add(24 * time.Hour)
 	r := c.reconcile(day)
 	counts := map[string]int{}
 	for _, p := range r.Problems {
 		counts[p.Kind]++
 	}
-	want := map[string]int{"unknown_trade": 50 + 1 + 1, "unknown_refund": 1, "amount_mismatch": 1, "unknown_movement": 1, "missing_in_bill": 2}
+	want := map[string]int{"unknown_trade": 50 + 1 + 1, "unknown_refund": 1, "amount_mismatch": 1, "unknown_movement": 2, "missing_in_bill": 2}
 	for kind, n := range want {
 		if counts[kind] != n {
 			t.Errorf("%s: %d, want %d", kind, counts[kind], n)
@@ -283,7 +285,8 @@ func TestBillsRefundSettlesLater(t *testing.T) {
 	c.wechat.SetRefundStatus(ids[1], "CLOSED")
 	c.clock.Add(24 * time.Hour)
 	days, err := c.svc.LateDays(c.ctx, day.AddDate(0, 0, 2))
-	if err != nil || len(days) != 1 {
+	// The day after was not reconciled at all: it is to be, too.
+	if err != nil || !slices.EqualFunc(days, []time.Time{day, day.AddDate(0, 0, 1)}, time.Time.Equal) {
 		t.Fatalf("late days: %v %v", days, err)
 	}
 	for range 2 {
@@ -333,5 +336,42 @@ func TestBillsSettleTopUp(t *testing.T) {
 	}
 	if events := c.events("shop"); !slices.Contains(events, "payment.succeeded") {
 		t.Fatalf("events: %v", events)
+	}
+}
+
+// A provider that says a day has no bill, though till took payments that day,
+// is asked again: the fees are not given up.
+func TestBillsSaidToBeEmpty(t *testing.T) {
+	c, day := newBills(t)
+	c.pay(domain.WeChatNative, "wx", 10000, domain.Order)
+	c.clock.Add(24 * time.Hour)
+	c.wechat.Fail("/v3/bill/", http.StatusBadRequest, "NO_STATEMENT_EXIST", 2)
+	c.wantKinds(c.reconcile(day), "bill_unavailable", "missing_in_bill")
+	days, err := c.svc.LateDays(c.ctx, day.AddDate(0, 0, 1))
+	if err != nil || !slices.EqualFunc(days, []time.Time{day}, time.Time.Equal) {
+		t.Fatalf("late days: %v %v", days, err)
+	}
+	c.wantKinds(c.reconcile(day))
+	c.wantBalances(map[string]int64{"wechatpay:CNY": 9940, "fees:CNY": 60})
+}
+
+// Days that were never reconciled are made up for, from the first that was.
+func TestBillsDaysLeftOut(t *testing.T) {
+	c, day := newBills(t)
+	before := day.AddDate(0, 0, 4)
+	c.clock.Add(5 * 24 * time.Hour)
+	if days, err := c.svc.LateDays(c.ctx, before); err != nil || len(days) != 0 {
+		t.Fatalf("a new till: %v %v", days, err)
+	}
+	c.reconcile(day)
+	c.reconcile(day.AddDate(0, 0, 2))
+	days, err := c.svc.LateDays(c.ctx, before)
+	if err != nil || !slices.EqualFunc(days, []time.Time{day.AddDate(0, 0, 1), day.AddDate(0, 0, 3)}, time.Time.Equal) {
+		t.Fatalf("days left out: %v %v", days, err)
+	}
+	// Not beyond what the providers keep.
+	c.clock.Add(100 * 24 * time.Hour)
+	if days, err := c.svc.LateDays(c.ctx, before); err != nil || len(days) != 0 {
+		t.Fatalf("days too old: %v %v", days, err)
 	}
 }

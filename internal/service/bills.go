@@ -45,11 +45,13 @@ func chinaDay(day time.Time) (from, to time.Time) {
 
 // billRun is a provider's bill being matched to till's payments.
 type billRun struct {
-	s       *Service
-	from    domain.Provider
-	day     time.Time
-	r       *store.Reconciliation
-	seen    map[string]bool
+	s    *Service
+	from domain.Provider
+	day  time.Time
+	r    *store.Reconciliation
+	seen map[string]bool
+	// orders are those that the bill has a payment or refund of.
+	orders  map[string]bool
 	unknown map[string]int
 }
 
@@ -80,7 +82,7 @@ func (b *billRun) repeated(what, object, payment string) bool {
 // it again the days after.
 func (s *Service) reconcileBill(ctx context.Context, from domain.Provider, day time.Time, r *store.Reconciliation) error {
 	start, end := chinaDay(day)
-	b := &billRun{s: s, from: from, day: day, r: r, seen: map[string]bool{}, unknown: map[string]int{}}
+	b := &billRun{s: s, from: from, day: day, r: r, seen: map[string]bool{}, orders: map[string]bool{}, unknown: map[string]int{}}
 	name := string(from) + " " + day.Format(time.DateOnly)
 	if s.now().Before(end) {
 		b.report(billUnavailable, name, "", "the day is not over in China")
@@ -105,11 +107,13 @@ func (s *Service) reconcileBill(ctx context.Context, from domain.Provider, day t
 	r.Transactions += len(bill.Payments) + len(bill.Refunds) + len(bill.Flows)
 	// The payments first: a refund is of a payment that succeeded.
 	for _, line := range bill.Payments {
+		b.orders[line.OrderID] = true
 		if err := b.payment(ctx, line); err != nil {
 			return fmt.Errorf("payment %s: %w", line.OrderID, err)
 		}
 	}
 	for _, line := range bill.Refunds {
+		b.orders[line.OrderID] = true
 		if err := b.refund(ctx, line); err != nil {
 			return fmt.Errorf("refund %s of %s: %w", line.RequestID, line.OrderID, err)
 		}
@@ -130,6 +134,10 @@ func (s *Service) reconcileBill(ctx context.Context, from domain.Provider, day t
 	}
 	for _, u := range unbilled {
 		b.report("missing_in_bill", u.Object, u.Payment, "it succeeded that day, but no bill has it")
+	}
+	if len(unbilled) > 0 && len(bill.Payments)+len(bill.Refunds) == 0 {
+		// A bill said to be empty may only be early: its fees would be lost.
+		b.report(billUnavailable, name, "", "the bill has no payment or refund, but till has some of that day; the bill is read again")
 	}
 	return nil
 }
@@ -265,7 +273,20 @@ func (b *billRun) flow(ctx context.Context, line provider.BillFlow) error {
 	if b.repeated("movement", line.ID, "") {
 		return nil
 	}
-	if line.Kind == provider.FlowTrade || line.Amount == 0 {
+	if line.Kind == provider.FlowFee && !b.orders[line.Reference] {
+		// No payment or refund of the bill told of this fee.
+		payment, err := b.s.paymentOfReference(ctx, b.from, line.Reference)
+		if err != nil {
+			return err
+		}
+		if payment == "" {
+			b.strange("unknown_movement", line.ID, "%q of %d fen for %s, which the trade bill does not have, is not posted", line.Type, line.Amount, line.Reference)
+		} else {
+			b.report("unknown_movement", line.ID, payment, "%q of %d fen for %s, which the trade bill does not have, is not posted", line.Type, line.Amount, line.Reference)
+		}
+		return nil
+	}
+	if line.Kind == provider.FlowTrade || line.Kind == provider.FlowFee || line.Amount == 0 {
 		b.r.Matched++
 		return nil
 	}
@@ -322,11 +343,13 @@ func (s *Service) paymentOfReference(ctx context.Context, from domain.Provider, 
 }
 
 // LateDays returns the days before before, the oldest first, whose bills were
-// late or refused, or had a refund that was not settled: they are worth
-// reconciling again for as long as the providers keep the bills.
+// late or refused, or had a refund that was not settled, and those since the
+// first reconciliation that were never reconciled, as when till was down or
+// a provider out of reach for longer than reconciliation.days: they are
+// worth reconciling again for as long as the providers keep the bills.
 func (s *Service) LateDays(ctx context.Context, before time.Time) ([]time.Time, error) {
 	if len(s.bills) == 0 {
 		return nil, nil
 	}
-	return s.store.DaysWithProblems(ctx, s.now().Add(-billsKept), before, billUnavailable, billInvalid, refundUnsettled)
+	return s.store.DaysToRepeat(ctx, s.now().Add(-billsKept), before, billUnavailable, billInvalid, refundUnsettled)
 }

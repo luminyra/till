@@ -67,6 +67,10 @@ const (
 	// FlowTrade is the money of a payment, a refund or their fees, which the
 	// bill's Payments and Refunds tell of.
 	FlowTrade
+	// FlowFee is a fee, kept or given back, that names an order in
+	// Reference. The bill's Payments and Refunds have it when they have the
+	// order.
+	FlowFee
 	// FlowBank is a withdrawal to the bank, or a deposit from it.
 	FlowBank
 )

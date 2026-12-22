@@ -229,7 +229,7 @@ Every transfer has the ID of the payment, refund or movement it is about, and `b
 
 | Problem | Meaning |
 | --- | --- |
-| `bill_unavailable` | The bill is not made yet, or could not be fetched. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
+| `bill_unavailable` | The bill is not made yet, could not be fetched, or is empty though till took payments or refunded that day. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
 | `bill_invalid` | The bill could not be proved or read, as when the merchant account still has WeChat Pay's old format; nothing of it was posted. |
 | `refund_unsettled` | A refund in the bill has not settled yet, and its fee waits; or one made in the console could not be read from the provider, or may be one already recorded, and is not recorded yet. |
 | `refund_exceeds_payment` | A refund made in the console is of more than is left of the payment. It is not recorded. |
@@ -238,7 +238,7 @@ Every transfer has the ID of the payment, refund or movement it is about, and `b
 | `settlement_mismatch` | The provider settles less than the order's amount, as for a coupon the merchant pays for. The fee is posted; the difference is not. |
 | `missing_in_bill`, `repeated_in_bill` | A payment or refund that succeeded but no bill has, or one that a bill has again. |
 | `adjustment` | A movement posted to `adjustments`. |
-| `unknown_movement`, `movement_conflict` | A movement of one of till's orders of a kind till does not know, or one posted before with other contents; not posted. |
+| `unknown_movement`, `movement_conflict` | A movement of one of till's orders of a kind till does not know, a fee of an order that the trade bill does not have, or one posted before with other contents; not posted. |
 
 ### Refunds made in the consoles of Alipay and WeChat Pay
 
@@ -248,7 +248,7 @@ A refund that someone makes in the provider's console, not through till, reaches
 - Alipay's bill may have no number for a refund. The first of a payment is recorded under the payment's ID; till cannot tell others from it, so they are reported as `repeated_in_bill` and not recorded.
 - A closed WeChat Pay refund moved no money and is not recorded.
 
-The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` or `refund_unsettled` again, beyond `reconciliation.days`, for 85 days: the providers keep them for about three months.
+The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` or `refund_unsettled` again, beyond `reconciliation.days`, for 85 days, and those of days since the first reconciled that were left out, as when till was down: the providers keep them for about three months.
 
 ### Running a day
 
@@ -369,7 +369,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 | `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
-| `identity` | off | till's identity among the platform's services ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)): every listener for callers serves mutual TLS as `spiffe://<trust_domain>/till` and learn the calling service from its certificate or a service token, and till reads ward's keys with its certificate. A listener that Stripe posts to directly needs `client_certs = "optional"`; behind a gateway, `require`. |
+| `identity` | off | till's identity among the platform's services ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)): every listener for callers serves mutual TLS as `spiffe://<trust_domain>/till` and learns the calling service from its certificate or a service token, and till reads ward's keys with its certificate. A listener that Stripe posts to directly needs `client_certs = "optional"`; behind a gateway, `require`. |
 
 ## Operating till
 
