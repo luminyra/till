@@ -29,15 +29,17 @@ fmt-check: ## Verify Go source formatting
 tidy: ## Verify module metadata against the selected dependencies
 	GOWORK=off $(GO) mod tidy -diff
 	cd api && GOWORK=off $(GO) mod tidy -diff
+	cd event && GOWORK=off $(GO) mod tidy -diff
 	cd sdk && GOWORK=off $(GO) mod tidy -diff
 
 vet: ## Run Go static analysis, the integration tests included
 	$(GO) vet -tags=integration ./...
 	cd api && $(GO) vet ./...
+	cd event && $(GO) vet ./...
 	cd sdk && $(GO) vet ./...
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
-	@status=0; for dir in . api sdk; do \
+	@status=0; for dir in . api event sdk; do \
 		out=$$(cd "$$dir" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...); \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
@@ -45,6 +47,7 @@ fix: ## Fail if go fix would change a file in any module (the CI gate)
 test: ## Run the unit tests of every module
 	$(GO) test -count=1 ./...
 	cd api && $(GO) test -count=1 ./...
+	cd event && $(GO) test -count=1 ./...
 	cd sdk && $(GO) test -count=1 ./...
 
 sdk-cover: ## Test the SDK module with the race detector and check its coverage

@@ -4,7 +4,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/writ"
 )
 

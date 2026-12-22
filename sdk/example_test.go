@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
+	"github.com/luminyra/till/event"
 	till "github.com/luminyra/till/sdk"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )

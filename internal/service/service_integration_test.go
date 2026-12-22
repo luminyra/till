@@ -18,7 +18,7 @@ import (
 	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"

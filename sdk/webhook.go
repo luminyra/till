@@ -10,7 +10,7 @@ import (
 
 	"github.com/luminyra/hail"
 	"github.com/luminyra/resil"
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 )
 
 // Webhook receives till's events at an app's webhook URL.

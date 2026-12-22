@@ -10,5 +10,5 @@
 //
 // The messages of the API are those of
 // github.com/luminyra/till/api/gen/go/till/payment/v1, and the events those
-// of github.com/luminyra/till/api/event.
+// of github.com/luminyra/till/event.
 package till

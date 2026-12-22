@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 )
 
 // The changes of payments and subscriptions. What the providers' APIs say

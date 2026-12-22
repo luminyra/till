@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Deprecated
+
+- `event`: import the new module `github.com/luminyra/till/event`, which does not bring gRPC and protobuf along. The package keeps the same names as aliases of the module's. This needs the first release of till/event.
+
 ### Added
 
 - `event`: `ErrMalformed`, and `TypeOf` and `Decode`, which decode a body and fail with an error matching it.

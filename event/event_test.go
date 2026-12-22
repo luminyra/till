@@ -4,12 +4,15 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 )
 
 func TestEvent(t *testing.T) {
 	if event.Subject("", "shop", event.PaymentSucceeded) != "till.events.shop.payment.succeeded" || event.Subject("p", "a", event.RefundFailed) != "p.a.refund.failed" {
 		t.Fatal("Subject")
+	}
+	if event.Subjects("", "") != "till.events.>" || event.Subjects("p", "shop") != "p.shop.>" {
+		t.Fatal("Subjects")
 	}
 	if !event.PaymentFailed.Matches("payment.*") || !event.PaymentFailed.Matches("payment.failed") || event.RefundFailed.Matches("payment.*") {
 		t.Fatal("Matches")

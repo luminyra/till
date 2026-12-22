@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/writtest"

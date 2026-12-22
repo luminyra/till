@@ -12,7 +12,7 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal/box"
 	"github.com/luminyra/seal/pass"
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/rpc"
 	"github.com/luminyra/veto"

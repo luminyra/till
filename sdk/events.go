@@ -2,11 +2,10 @@ package till
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/luminyra/dove"
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 )
 
 // Events handles till's events, each kind with its function; a nil one
@@ -92,15 +91,7 @@ func deliver[D any](ctx context.Context, id string, body []byte, fn func(context
 // Dove returns a dove handler of the events, for a consumer of the stream
 // that till publishes to. A body that is not an event can never be handled,
 // so its error is marked dove.Permanent.
-func (e Events) Dove() dove.Handler {
-	return func(ctx context.Context, m dove.Message) error {
-		err := e.Handle(ctx, m.ID, m.Payload)
-		if errors.Is(err, event.ErrMalformed) {
-			return dove.Permanent(err)
-		}
-		return err
-	}
-}
+func (e Events) Dove() dove.Handler { return dove.EventHandler(e.Handle, event.ErrMalformed) }
 
 // NewConsumer consumes the events from src, such as a dove/nats source of
 // till's stream over Subjects.
@@ -111,17 +102,7 @@ func NewConsumer(src dove.Source, e Events, cfg dove.ConsumerConfig) *dove.Consu
 // Subjects returns the subjects of every event under prefix, or under
 // event.DefaultSubjectPrefix when it is empty. Subject returns those of an
 // app.
-func Subjects(prefix string) string {
-	if prefix == "" {
-		prefix = event.DefaultSubjectPrefix
-	}
-	return prefix + ".>"
-}
+func Subjects(prefix string) string { return event.Subjects(prefix, "") }
 
 // Subject returns the subjects of the events of one app under prefix.
-func Subject(prefix, app string) string {
-	if prefix == "" {
-		prefix = event.DefaultSubjectPrefix
-	}
-	return prefix + "." + app + ".>"
-}
+func Subject(prefix, app string) string { return event.Subjects(prefix, app) }

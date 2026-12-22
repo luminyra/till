@@ -40,6 +40,7 @@ Three modules:
 | `github.com/luminyra/till` | The service, `cmd/till`. |
 | [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings, and the event types. |
 | [`github.com/luminyra/till/sdk`](sdk) | The Go SDK for backends, package `till`: a client, a webhook receiver and a NATS consumer. |
+| [`github.com/luminyra/till/event`](event) | The events till sends, for services that decode them without the SDK or gRPC. |
 
 ## Quick start
 
@@ -202,7 +203,7 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
-Each event is staged in the transaction of the change it tells of, and carries the payment or subscription as that change left it. Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`api/event`](api/event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS`, which till creates when it is missing, also when it is deleted while till runs, with `events.enabled`, with dove's `Dove-Id`, the event's `id`, and `Dove-Key`, the payment's ID (the subscription's for subscription and invoice events), which keeps one payment's events in order, and the headers `Till-Event-Type` and `Till-App-Id`. Webhooks go to `apps[].webhook.url` when `apps[].webhook.enabled` is set, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
+Each event is staged in the transaction of the change it tells of, and carries the payment or subscription as that change left it. Bodies are `{"id","type","app","time","data"}` with `data.payment` and, for refunds, `data.refund`; subscription events carry `data.subscription`, invoice events `data.invoice` and `data.subscription`; see [`event`](event). On NATS they are published to `till.events.<app>.<type>` in stream `TILL_EVENTS`, which till creates when it is missing, also when it is deleted while till runs, with `events.enabled`, with dove's `Dove-Id`, the event's `id`, and `Dove-Key`, the payment's ID (the subscription's for subscription and invoice events), which keeps one payment's events in order, and the headers `Till-Event-Type` and `Till-App-Id`. Webhooks go to `apps[].webhook.url` when `apps[].webhook.enabled` is set, filtered by `types`, retried with backoff for `webhooks.lifetime`. Both deliver at least once.
 
 ## Reconciliation
 

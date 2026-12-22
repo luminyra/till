@@ -16,7 +16,7 @@ import (
 	"github.com/luminyra/dove"
 	"github.com/luminyra/errs"
 	"github.com/luminyra/hail"
-	"github.com/luminyra/till/api/event"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/writsql"
