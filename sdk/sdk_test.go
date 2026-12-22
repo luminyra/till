@@ -287,6 +287,13 @@ func TestWebhook(t *testing.T) {
 	if code := post(http.MethodPost, message(event.PaymentCanceled, pay), secret); code != http.StatusInternalServerError {
 		t.Fatalf("failing handler: %d", code)
 	}
+	// No retry helps an event that does not decode, so till must not send it
+	// again.
+	for _, body := range []string{`nope`, `{"type":"payment.succeeded","data":[]}`} {
+		if code := post(http.MethodPost, []byte(body), secret); code != http.StatusNoContent {
+			t.Errorf("malformed %s: %d", body, code)
+		}
+	}
 	if code := post(http.MethodGet, nil, nil); code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET: %d", code)
 	}

@@ -54,6 +54,8 @@ handler, err := till.Webhook{
 http.Handle("POST /hooks/till", handler)
 ```
 
-or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
+The handler answers 204 once the function returns nil, and 500 to an error, after which till sends the event again. An event that does not decode is logged and answered 204: no retry would help. Its log records carry `source=till`.
+
+Or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
 
 The module depends on [till/api](../api), dove, hail and gRPC, not on till itself.

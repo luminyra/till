@@ -1,13 +1,16 @@
 package till
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/luminyra/hail"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/till/api/event"
 )
 
 // Webhook receives till's events at an app's webhook URL.
@@ -21,11 +24,11 @@ type Webhook struct {
 	Logger *slog.Logger
 }
 
-const maxBody = 1 << 20
-
-// Handler returns the HTTP handler: it verifies each request's signature,
-// answers 401 to one that does not verify, 5xx when Events fails, so that
-// till delivers the event again, and 204 otherwise.
+// Handler returns the HTTP handler, a hail.Receiver: it verifies each
+// request's signature, answers 401 to one that does not verify, 500 when
+// Events fails, so that till delivers the event again, and 204 otherwise. An
+// event that does not decode is logged and answered 204, since no retry
+// would help.
 func (w Webhook) Handler() (http.Handler, error) {
 	if len(w.Secrets) == 0 {
 		return nil, errors.New("till: a webhook needs a secret")
@@ -38,35 +41,15 @@ func (w Webhook) Handler() (http.Handler, error) {
 		}
 		secrets[i] = secret
 	}
-	logger := w.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			rw.Header().Set("Allow", http.MethodPost)
-			http.Error(rw, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		body, err := io.ReadAll(http.MaxBytesReader(rw, r.Body, maxBody))
-		if err != nil {
-			status := http.StatusBadRequest
-			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				status = http.StatusRequestEntityTooLarge
+	return &hail.Receiver{
+		Verifier: hail.Verifier{Secrets: secrets},
+		Handle: func(ctx context.Context, id string, body []byte) error {
+			err := w.Handle(ctx, id, body)
+			if errors.Is(err, event.ErrMalformed) {
+				return resil.Stop(err)
 			}
-			http.Error(rw, http.StatusText(status), status)
-			return
-		}
-		if hail.Verify(r.Header, body, secrets...) != nil {
-			http.Error(rw, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		id := r.Header.Get(hail.HeaderID)
-		if err := w.Handle(r.Context(), id, body); err != nil {
-			logger.ErrorContext(r.Context(), "till webhook failed", slog.String("id", id), slog.Any("error", err))
-			http.Error(rw, "failed", http.StatusInternalServerError)
-			return
-		}
-		rw.WriteHeader(http.StatusNoContent)
-	}), nil
+			return err
+		},
+		Logger: cmp.Or(w.Logger, slog.Default()).With(slog.String("source", "till")),
+	}, nil
 }
