@@ -13,15 +13,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/luminyra/errs"
-	"github.com/luminyra/seal"
-	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
-	"google.golang.org/grpc/metadata"
 )
 
 // ErrorDomain qualifies till's error reasons.
@@ -36,8 +32,10 @@ var (
 	errNoVerifier = ErrorDomain.Error(trans.Unauthenticated, "TILL_KEY_REQUIRED", "Call till with one of the app's till keys.")
 )
 
-// reasonCodes are the trans codes of till's error codes.
-var reasonCodes = map[string]trans.Code{
+// toPublic turns till's domain errors into trans errors, whose reason is
+// the error's TILL_ code and whose message is its public one. Other errors
+// pass, and trans hides them.
+var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"TILL_INVALID_ARGUMENT":     trans.InvalidArgument,
 	"TILL_NOT_FOUND":            trans.NotFound,
 	"TILL_FORBIDDEN":            trans.PermissionDenied,
@@ -52,20 +50,7 @@ var reasonCodes = map[string]trans.Code{
 	"TILL_PROVIDER_UNAVAILABLE": trans.Unavailable,
 	"TILL_PROVIDER_REJECTED":    trans.FailedPrecondition,
 	"TILL_UNSUPPORTED":          trans.FailedPrecondition,
-}
-
-// ToPublic turns till's domain errors into trans errors, whose reason is
-// the error's TILL_ code and whose message is its public one. Other errors
-// pass, and trans hides them.
-func ToPublic(err error) error {
-	code, _ := errs.Code.Outer(err)
-	status, ok := reasonCodes[code]
-	if !ok {
-		return err
-	}
-	message, _ := errs.Public.Outer(err)
-	return errs.Wrap(ErrorDomain.Error(status, code, message), err.Error())
-}
+})
 
 // Auth authenticates calls: an app's backend by one of the app's till
 // keys, a user by ward's access token or by the identity that a gateway
@@ -78,22 +63,12 @@ type Auth struct {
 	// Verifier checks access tokens and gateway signatures; nil admits
 	// backends alone.
 	Verifier *ward.Verifier
-	// Gateway says that Verifier has gateway secrets.
-	Gateway bool
 }
 
 // HashKey returns the digest of a till key, as Auth.Keys holds it.
 func HashKey(key string) [32]byte { return sha256.Sum256([]byte(key)) }
 
 type backendKey struct{}
-
-// IdentityHeaders are the headers that carry a gateway's signed identity,
-// which the HTTP gateway passes on to the RPCs.
-var IdentityHeaders = []string{
-	pass.HeaderIssuer, pass.HeaderSubject, pass.HeaderApp, pass.HeaderSession, pass.HeaderDevice,
-	pass.HeaderPlatform, pass.HeaderRoles, pass.HeaderOrg, pass.HeaderOrgRoles, pass.HeaderScopes,
-	pass.HeaderAuthMethod, pass.HeaderClientIP, pass.HeaderSignature,
-}
 
 // Authenticate fits mw.Authenticate.
 func (a Auth) Authenticate(ctx context.Context, authorization string) (context.Context, error) {
@@ -111,25 +86,8 @@ func (a Auth) Authenticate(ctx context.Context, authorization string) (context.C
 	if a.Verifier == nil {
 		return ctx, errNoVerifier
 	}
-	md, _ := metadata.FromIncomingContext(ctx)
-	if !a.Gateway || len(md.Get(pass.HeaderSignature)) == 0 {
-		return a.Verifier.Authenticate(ctx, authorization)
-	}
-	id, err := a.Verifier.ReadIdentity(metadataCarrier(md))
-	if err != nil {
-		return ctx, err
-	}
-	p := id.Pass()
-	return pass.WithIdentity(seal.WithClaims(ctx, p.Claims()), p), nil
+	return a.Verifier.Authenticate(ctx, authorization)
 }
-
-// metadataCarrier adapts gRPC metadata for pass.
-type metadataCarrier metadata.MD
-
-func (m metadataCarrier) Get(name string) string { return strings.Join(metadata.MD(m).Get(name), "\n") }
-func (m metadataCarrier) Set(name, value string) { metadata.MD(m).Set(name, value) }
-func (m metadataCarrier) Del(name string)        { metadata.MD(m).Delete(name) }
-func (m metadataCarrier) Keys() []string         { return slices.Collect(maps.Keys(m)) }
 
 // Caller returns the caller of an authenticated call.
 func (a Auth) Caller(ctx context.Context) (service.Caller, error) {
@@ -156,6 +114,6 @@ func Middleware(auth Auth, logger *slog.Logger) []mw.Server {
 	return []mw.Server{
 		mw.Authenticate(auth.Authenticate),
 		mw.Log(logger, mw.LogConfig{}),
-		mw.MapErrors(ToPublic),
+		mw.MapErrors(toPublic),
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/luminyra/seal/pass"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/trans"
 	ward "github.com/luminyra/ward/sdk"
 	"google.golang.org/grpc/metadata"
 )
@@ -41,7 +42,7 @@ func TestAuthenticate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Verifier, a.Gateway = v, true
+	a.Verifier = v
 	if _, err := a.Authenticate(t.Context(), "Bearer eyJ.token"); err == nil {
 		t.Fatal("bad token: want an error")
 	}
@@ -49,24 +50,18 @@ func TestAuthenticate(t *testing.T) {
 	if _, err := a.Authenticate(metadata.NewIncomingContext(t.Context(), md), ""); err == nil {
 		t.Fatal("bad gateway signature: want an error")
 	}
-	carrier := metadataCarrier(metadata.MD{})
-	carrier.Set("a", "1")
-	if carrier.Get("a") != "1" || len(carrier.Keys()) != 1 {
-		t.Fatal("carrier")
-	}
-	carrier.Del("a")
 	if len(Middleware(a, nil)) != 3 {
 		t.Fatal("middleware")
 	}
 }
 
 func TestToPublic(t *testing.T) {
-	in := domain.Fail(domain.ErrNotFound, "", "payment x")
-	if err := ToPublic(in); err == in || !strings.Contains(err.Error(), "payment x") {
-		t.Fatalf("%v", err)
+	err := toPublic(domain.Fail(domain.ErrNotFound, "No payment x.", "payment x of shop"))
+	if p := trans.Public(err); p.Code != trans.NotFound || p.Message != "No payment x." || !strings.Contains(err.Error(), "payment x of shop") {
+		t.Fatalf("%+v of %v", p, err)
 	}
 	other := errors.New("db down")
-	if ToPublic(other) != other {
+	if toPublic(other) != other {
 		t.Fatal("other errors pass")
 	}
 }
@@ -117,7 +112,7 @@ func TestGatewayClientIP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := Auth{Keys: map[string][][32]byte{"shop": {HashKey(key)}}, Apps: []string{"shop"}, Verifier: v, Gateway: true}
+	a := Auth{Keys: map[string][][32]byte{"shop": {HashKey(key)}}, Apps: []string{"shop"}, Verifier: v}
 	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
 	if err != nil {
 		t.Fatal(err)

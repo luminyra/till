@@ -250,7 +250,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		GRPCAddr: cfg.GRPC.Addr, HTTPAddr: cfg.HTTP.Addr, Logger: logger,
 		GRPCTLS: id.ServerTLS(), TLSConfig: id.ServerTLS(), HTTPMiddleware: httpMiddleware,
 		Middleware:      middleware,
-		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders},
+		Gateway:         rest.Options{ForwardHeaders: ward.GatewayHeaders},
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
@@ -413,7 +413,7 @@ func serviceConfig(cfg Config) service.Config {
 // ward's tokens or a gateway's signature. With an identity, ward's keys are
 // read with it.
 func newAuth(cfg Config, id *workload.Identity) (rpc.Auth, error) {
-	auth := rpc.Auth{Keys: map[string][][32]byte{}, Apps: cfg.AppIDs(), Gateway: len(cfg.Auth.GatewaySecrets) > 0}
+	auth := rpc.Auth{Keys: map[string][][32]byte{}, Apps: cfg.AppIDs()}
 	for _, a := range cfg.Apps {
 		for _, k := range a.Keys {
 			auth.Keys[a.ID] = append(auth.Keys[a.ID], rpc.HashKey(k))
