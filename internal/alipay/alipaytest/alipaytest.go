@@ -75,8 +75,10 @@ type Trade struct {
 	// Subject, NotifyURL and ReturnURL are what the cashier's URL or the
 	// app's order named.
 	Subject, NotifyURL, ReturnURL string
-	// Opened is when the cashier was first opened.
-	Opened time.Time
+	// Opened is when the cashier was first opened, and Paid when it was paid.
+	Opened, Paid time.Time
+	// made are the refunds in order, for the bills.
+	made []refund
 }
 
 type failure struct {
@@ -99,6 +101,7 @@ type Server struct {
 	failures []failure
 	requests []string
 	next     int
+	bills
 }
 
 // New starts a fake Alipay.
@@ -115,7 +118,8 @@ func Unstarted() *Server {
 	return &Server{Now: time.Now, trades: map[string]*Trade{}}
 }
 
-// Handler returns the fake's gateway, at /gateway.do.
+// Handler returns the fake's gateway, at /gateway.do, and the files of its
+// bills.
 func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serve) }
 
 // AppPrivateKey returns the application's key, which signs the requests.
@@ -295,7 +299,7 @@ func (s *Server) PayTrade(outTradeNo string) (Trade, error) {
 	if tr.Status != "WAIT_BUYER_PAY" {
 		return *tr, fmt.Errorf("alipaytest: trade %s is %s", outTradeNo, tr.Status)
 	}
-	tr.Status = "TRADE_SUCCESS"
+	tr.Status, tr.Paid = "TRADE_SUCCESS", s.Now()
 	return *tr, nil
 }
 
@@ -357,11 +361,19 @@ func (s *Server) fail(method string) *failure {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil || r.URL.Path != "/gateway.do" {
+	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	if r.Method == http.MethodGet && r.URL.Path == billPath {
+		s.serveBill(w, r)
+		return
+	}
 	v := r.PostForm
+	if r.URL.Path != "/gateway.do" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
 	method := v.Get("method")
 	s.mu.Lock()
 	s.requests = append(s.requests, method)
@@ -398,6 +410,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	nodeName := map[string]string{
 		"alipay.trade.query": "alipay_trade_query_response", "alipay.trade.close": "alipay_trade_close_response",
 		"alipay.trade.refund": "alipay_trade_refund_response", "alipay.trade.fastpay.refund.query": "alipay_trade_fastpay_refund_query_response",
+		"alipay.data.dataservice.bill.downloadurl.query": "alipay_data_dataservice_bill_downloadurl_query_response",
 	}[method]
 	if nodeName == "" {
 		nodeName = "error_response"
@@ -422,6 +435,8 @@ func business(sub string) map[string]any {
 func (s *Server) handle(method string, biz map[string]string) map[string]any {
 	t := s.trades[biz["out_trade_no"]]
 	switch method {
+	case "alipay.data.dataservice.bill.downloadurl.query":
+		return s.billURL(biz["bill_type"], biz["bill_date"])
 	case "alipay.trade.query":
 		if t == nil {
 			return business("ACQ.TRADE_NOT_EXIST")
@@ -462,7 +477,8 @@ func (s *Server) handle(method string, biz map[string]string) map[string]any {
 			if refunded+amount > t.Amount {
 				return business("ACQ.REFUND_AMT_NOT_EQUAL_TOTAL")
 			}
-			t.Refunds[id], change = amount, "Y"
+			change = "Y"
+			s.refund(t, id, amount)
 		}
 		var refunded int64
 		for _, a := range t.Refunds {

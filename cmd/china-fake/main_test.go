@@ -419,7 +419,7 @@ payments = { currencies = ["cny"] }
 		t.Fatal(err)
 	}
 	if !cfg.Alipay.Enabled() || !cfg.WeChatPay.Enabled() || cfg.WeChatPay.BaseURL != "http://127.0.0.1:12112" ||
-		len(cfg.Alipay.Flows) != 3 || cfg.WeChatPay.MiniProgramAppID != wechatpaytest.MiniProgramAppID || cfg.WeChatPay.MobileAppID != wechatpaytest.MobileAppID {
+		!cfg.Alipay.Bills.Enabled || !cfg.WeChatPay.Bills.Enabled || len(cfg.Alipay.Flows) != 3 || cfg.WeChatPay.MiniProgramAppID != wechatpaytest.MiniProgramAppID || cfg.WeChatPay.MobileAppID != wechatpaytest.MobileAppID {
 		t.Fatalf("config: %+v", cfg)
 	}
 	// Another set of keys is refused in the same process.

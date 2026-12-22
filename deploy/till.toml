@@ -60,6 +60,7 @@ api_version = "2026-11-17.clover"
 #   notify_url = "https://pay.example.cn/alipay/notify"
 #   return_url = "https://shop.example.cn/paid"
 #   flows = ["alipay_page", "alipay_wap"]  # and "alipay_app", for mobile apps
+#   bills = { enabled = true }  # read the daily bills: fees and withdrawals; off by default
 
 # WeChat Pay API v3: Native, H5 and JSAPI, and Mini Program and app
 # payments once their app IDs are set, in CNY.
@@ -75,6 +76,7 @@ api_version = "2026-11-17.clover"
 #   public_key_id = "PUB_KEY_ID_..."
 #   public_key_file = "/etc/till/wechatpay/pub_key.pem"  # or platform_cert_file
 #   notify_url = "https://pay.example.cn/wechatpay/notify"
+#   bills = { enabled = true }  # read the daily bills: fees and withdrawals; off by default
 
 [payments]
 currencies = ["usd", "eur"]  # add "cny" with Alipay or WeChat Pay

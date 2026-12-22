@@ -40,12 +40,18 @@ type fake struct {
 	retries []time.Duration
 }
 
+// feeRate is what the fakes keep of a payment in their bills, 0.60%.
+const feeRate = 60
+
 func newFake(cfg config, logger *slog.Logger) *fake {
 	base := strings.TrimSuffix(cfg.publicURL, "/")
 	wx := wechatpaytest.Unstarted()
 	wx.H5URL = base + "/wechatpay/h5/"
 	wx.RefundStatus = cfg.refundStatus
-	return &fake{cfg: cfg, alipay: alipaytest.Unstarted(), wechat: wx, log: logger, notices: make(chan notice, 1024),
+	ali := alipaytest.Unstarted()
+	ali.DownloadBase, wx.DownloadBase = base, base
+	ali.FeeRate, wx.FeeRate = feeRate, feeRate
+	return &fake{cfg: cfg, alipay: ali, wechat: wx, log: logger, notices: make(chan notice, 1024),
 		client:  &http.Client{Timeout: 15 * time.Second},
 		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}
 }
@@ -53,6 +59,7 @@ func newFake(cfg config, logger *slog.Logger) *fake {
 func (f *fake) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/gateway.do", f.gateway)
+	mux.Handle("GET /downloadBillFile.resource", f.alipay.Handler())
 	mux.HandleFunc("/v3/", f.wechatAPI)
 	mux.HandleFunc("GET /{$}", f.home)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })

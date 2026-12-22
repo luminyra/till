@@ -8,10 +8,10 @@
 // It keeps trades in memory and forgets them when it stops. It serves:
 //
 //   - Alipay's gateway at /gateway.do: the RSA2-signed methods till calls
-//     (trade query, close, refund and refund query), and, to a browser that
+//     (trade query, close, refund, refund query and daily bills), and, to a browser that
 //     opens the URL till returned as redirect_url, a cashier page;
 //   - WeChat Pay's API under /v3: Native, H5, JSAPI, Mini Program and app
-//     orders, their query and close, refunds and their query, signed both ways; the h5_url of
+//     orders, their query and close, daily bills, refunds and their query, signed both ways; the h5_url of
 //     an H5 order is a page of the fake;
 //   - a page at / that lists the trades, each with a button to pay it;
 //   - a control API under /fake, for scripts, that pays a trade, also one
@@ -232,6 +232,7 @@ private_key_file = %[3]q
 public_key_file = %[4]q
 gateway = %[5]q
 flows = ["alipay_page", "alipay_wap", "alipay_app"]
+bills = { enabled = true }
 notify_url = "https://till.localhost/alipay/notify"
 
 [wechatpay]
@@ -247,6 +248,7 @@ public_key_id = %[12]q
 public_key_file = %[13]q
 base_url = %[14]q
 notify_url = "https://till.localhost/wechatpay/notify"
+bills = { enabled = true }
 `, alipaytest.AppID, alipaytest.SellerID, filepath.Join(dir, alipayAppKeyFile), filepath.Join(dir, alipayPublicFile), base+"/gateway.do",
 		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MerchantSerial,
 		filepath.Join(dir, wechatpayMerchantFile), wechatpaytest.APIv3Key, wechatpaytest.PublicKeyID, filepath.Join(dir, wechatpayPublicFile), base,

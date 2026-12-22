@@ -44,7 +44,7 @@ const SignatureType = "WECHATPAY2-SHA256-RSA2048"
 const PublicKeyPrefix = "PUB_KEY_ID_"
 
 // China is the time zone of the times till sends.
-var China = time.FixedZone("CST", 8*60*60)
+var China = provider.China
 
 // MaxSkew bounds the age of a signed answer or notification.
 const MaxSkew = 5 * time.Minute

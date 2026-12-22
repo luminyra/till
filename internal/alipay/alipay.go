@@ -40,7 +40,7 @@ const (
 const TimeLayout = "2006-01-02 15:04:05"
 
 // China is the time zone of Alipay's times.
-var China = time.FixedZone("CST", 8*60*60)
+var China = provider.China
 
 // maxBody bounds an answer of Alipay's.
 const maxBody = 1 << 20
@@ -272,6 +272,9 @@ type answer struct {
 	OutRequestNo string `json:"out_request_no"`
 	RefundAmount string `json:"refund_amount"`
 	RefundStatus string `json:"refund_status"`
+
+	BillDownloadURL string `json:"bill_download_url"`
+	BillFileCode    string `json:"bill_file_code"`
 }
 
 func (c *Channel) temporary(code, message string) error {

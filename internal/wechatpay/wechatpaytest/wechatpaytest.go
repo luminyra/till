@@ -127,8 +127,8 @@ type Order struct {
 	Refunds                                map[string]*Refund
 	// Description, NotifyURL, PayerIP and OpenID are what the order named.
 	Description, NotifyURL, PayerIP, OpenID string
-	// Placed is when the order was placed.
-	Placed time.Time
+	// Placed is when the order was placed, and Paid when it was paid.
+	Placed, Paid time.Time
 }
 
 // Refund is a refund of the fake.
@@ -136,6 +136,8 @@ type Refund struct {
 	OutRefundNo, RefundID, OutTradeNo string
 	Amount                            int64
 	Status                            string
+	// Made is when it was asked for.
+	Made time.Time
 }
 
 type failure struct {
@@ -166,6 +168,7 @@ type Server struct {
 	failures []failure
 	requests []string
 	next     int
+	bills
 }
 
 // New starts a fake WeChat Pay.
@@ -264,6 +267,7 @@ func (s *Server) Pay(outTradeNo string) error {
 		return fmt.Errorf("wechatpaytest: order %s cannot be paid", outTradeNo)
 	}
 	s.next++
+	o.Paid = s.Now()
 	o.State, o.TransactionID = "SUCCESS", fmt.Sprintf("42000020262026%010d", s.next)
 	return nil
 }
@@ -422,6 +426,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/v3/bill"):
+		s.serveBill(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/v3/pay/transactions/") && !strings.Contains(path, "out-trade-no"):
 		s.place(w, strings.TrimPrefix(path, "/v3/pay/transactions/"), body)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/v3/pay/transactions/out-trade-no/"):
@@ -580,7 +586,7 @@ func (s *Server) refund(w http.ResponseWriter, body []byte) {
 	}
 	s.next++
 	r := &Refund{OutRefundNo: req.OutRefundNo, RefundID: fmt.Sprintf("5030000%010d", s.next), OutTradeNo: o.OutTradeNo,
-		Amount: req.Amount.Refund, Status: s.RefundStatus}
+		Amount: req.Amount.Refund, Status: s.RefundStatus, Made: s.Now()}
 	if r.Status == "" {
 		r.Status = "PROCESSING"
 	}

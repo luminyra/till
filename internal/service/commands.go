@@ -61,6 +61,7 @@ type commands struct {
 	rejectPayment writ.Command[RejectPayment, domain.Payment]
 	cancelPending writ.Command[CancelPending, domain.Payment]
 	recordFee     writ.Command[RecordFee, struct{}]
+	recordBilled  writ.Command[RecordBilled, Billed]
 	requestRefund writ.Command[RequestRefund, domain.Refund]
 	applyRefund   writ.Command[ApplyRefund, domain.Refund]
 	settleRefund  writ.Command[SettleRefund, domain.Refund]
@@ -119,6 +120,7 @@ func (s *Service) buildCommands(d Deps) {
 		rejectPayment: writ.NewCommand("payments.RejectPayment", rejectPayment{s}, change()...),
 		cancelPending: writ.NewCommand("payments.CancelPending", cancelPending{s}, change()...),
 		recordFee:     writ.NewCommand("payments.RecordFee", recordFee{s}, change()...),
+		recordBilled:  writ.NewCommand("payments.RecordBilled", recordBilled{s}, change()...),
 		requestRefund: writ.NewCommand("refunds.RequestRefund", requestRefund{s}, change()...),
 		applyRefund:   writ.NewCommand("refunds.ApplyRefund", applyRefund{s}, change()...),
 		settleRefund:  writ.NewCommand("refunds.SettleRefund", settleRefund{s}, change()...),

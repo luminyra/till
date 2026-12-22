@@ -49,6 +49,16 @@ type Alipay struct {
 	// alipay_app; empty turns the first two on.
 	Flows   []string      `toml:"flows" env:"FLOWS"`
 	Timeout time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
+	// Bills are Alipay's trade and account bills.
+	Bills Bills `toml:"bills" env:"BILLS"`
+}
+
+// Bills turns on reading a provider's daily bills.
+type Bills struct {
+	// Enabled makes the reconciliation download the provider's bills of each
+	// day, post the fees, withdrawals and other movements they tell of, and
+	// report what does not match.
+	Enabled bool `toml:"enabled" env:"ENABLED"`
 }
 
 // Enabled reports whether Alipay is configured.
@@ -94,6 +104,9 @@ type WeChatPay struct {
 	// first three, and the others whose app ID is set.
 	Flows   []string      `toml:"flows" env:"FLOWS"`
 	Timeout time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
+	// Bills are WeChat Pay's trade bill and the fund flow bill of the
+	// merchant's basic account.
+	Bills Bills `toml:"bills" env:"BILLS"`
 }
 
 // Enabled reports whether WeChat Pay is configured.

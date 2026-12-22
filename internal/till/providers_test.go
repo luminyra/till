@@ -91,6 +91,14 @@ stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }`, 1)
 		t.Fatalf("apps: %v", err)
 	}
 
+	// Bills are read only when they are turned on.
+	if cfg.Alipay.Bills.Enabled || cfg.WeChatPay.Bills.Enabled {
+		t.Fatal("bills are on by default")
+	}
+	if cfg, err := load(t, doc, map[string]string{"TILL_ALIPAY_BILLS_ENABLED": "true"}); err != nil || !cfg.Alipay.Bills.Enabled || cfg.WeChatPay.Bills.Enabled {
+		t.Fatalf("Alipay's bills: %v", err)
+	}
+
 	bad := map[string]struct {
 		doc string
 		env map[string]string

@@ -14,7 +14,7 @@ import (
 //	alipay:CNY           money in the Alipay account (asset)
 //	wechatpay:CNY        money in the WeChat Pay merchant account (asset)
 //	bank:USD             money paid out to the bank (asset)
-//	fees:USD             Stripe's fees (expense)
+//	fees:USD             the providers' fees, less what they give back (expense)
 //	sales:USD            orders paid (income)
 //	refunds:USD          orders refunded (contra-income)
 //	usage:USD            credit spent (income)

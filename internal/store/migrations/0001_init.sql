@@ -237,6 +237,19 @@ CREATE TABLE IF NOT EXISTS reconciliations (
 	ran_at       TIMESTAMPTZ NOT NULL
 );
 
+-- The payments and refunds that the daily bills of Alipay and WeChat Pay had,
+-- each noted once, with the fee kept or given back, in the transaction that
+-- posts the fee. object is the payment's or the refund's ID; day is the
+-- bill's, a day of China.
+CREATE TABLE IF NOT EXISTS bill_entries (
+	provider   TEXT NOT NULL,
+	object     TEXT NOT NULL,
+	payment_id TEXT NOT NULL REFERENCES payments (id),
+	day        DATE NOT NULL,
+	fee        BIGINT NOT NULL,
+	PRIMARY KEY (provider, object)
+);
+
 -- The ledger, github.com/luminyra/book's Schema().
 CREATE TABLE IF NOT EXISTS book_accounts (
 	id              TEXT PRIMARY KEY,

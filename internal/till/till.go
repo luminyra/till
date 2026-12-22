@@ -365,8 +365,16 @@ func serviceConfig(cfg Config) service.Config {
 	for i, c := range cfg.Payments.Currencies {
 		currencies[i] = strings.ToUpper(c)
 	}
+	var bills []domain.Provider
+	if cfg.Alipay.Bills.Enabled {
+		bills = append(bills, domain.Alipay)
+	}
+	if cfg.WeChatPay.Bills.Enabled {
+		bills = append(bills, domain.WeChatPay)
+	}
 	return service.Config{
-		Apps: apps, Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
+		Bills: bills,
+		Apps:  apps, Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
 		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
 }
@@ -454,9 +462,15 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 		list = append(list, tick.Job{
 			Name: "till.reconcile", Schedule: tick.Daily(hour, minute), Timeout: time.Hour,
 			Run: func(ctx context.Context) error {
-				var errs []error
+				today := now().UTC()
+				// Days whose bills were late or refused, then the latest,
+				// from the oldest on, as a later bill settles an earlier.
+				days, err := svc.LateDays(ctx, today.AddDate(0, 0, -cfg.Reconciliation.Days))
+				errs := []error{err}
 				for d := cfg.Reconciliation.Days; d >= 1; d-- {
-					day := now().UTC().AddDate(0, 0, -d)
+					days = append(days, today.AddDate(0, 0, -d))
+				}
+				for _, day := range days {
 					r, err := svc.Reconcile(ctx, day)
 					if err != nil {
 						errs = append(errs, fmt.Errorf("%s: %w", day.Format(time.DateOnly), err))

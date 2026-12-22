@@ -39,6 +39,11 @@ type Channel interface {
 	Refund(ctx context.Context, r RefundOrder) (Refund, error)
 	// QueryRefund reads a refund.
 	QueryRefund(ctx context.Context, r RefundOrder) (Refund, error)
+	// Bill downloads the bills of a day of China, which are made the day
+	// after, verifies and reads them whole. A bill that cannot be trusted
+	// fails with ErrInvalidBill; any other error is of a bill that is not
+	// there yet, or could not be fetched.
+	Bill(ctx context.Context, day time.Time) (Bill, error)
 	// ParseNotification verifies a notification posted to till and returns
 	// what it is about. Its content is not the truth: till reads the trade
 	// or the refund it names from the provider before acting.

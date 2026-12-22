@@ -34,7 +34,7 @@ type china struct {
 	wch    provider.Channel
 }
 
-func newChina(t *testing.T) *china {
+func newChina(t *testing.T, bills ...domain.Provider) *china {
 	t.Helper()
 	db := dbtest.DB(t)
 	clk := newClock(time.Now().UTC().Truncate(time.Second))
@@ -68,7 +68,7 @@ func newChina(t *testing.T) *china {
 	svc := service.New(service.Deps{Store: st, Ledger: ledger, Channels: []provider.Channel{ach, wch}, Events: events, Now: clk.Now,
 		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
 		Apps:       map[string]service.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000}},
-		Currencies: []string{"CNY"},
+		Currencies: []string{"CNY"}, Bills: bills,
 	})
 	e := &env{t: t, ctx: t.Context(), db: db, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 	return &china{env: e, alipay: ali, wechat: wx, ach: ach, wch: wch}

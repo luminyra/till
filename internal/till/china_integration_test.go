@@ -5,6 +5,7 @@ package till_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +36,14 @@ func TestChinaOnly(t *testing.T) {
 	t.Cleanup(ali.Close)
 	wx := wechatpaytest.New()
 	t.Cleanup(wx.Close)
+	// The clock starts at noon in China, and moves on to read the day's bills.
+	var ahead atomic.Int64
+	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	real := time.Now().UTC()
+	noon := time.Date(real.Year(), real.Month(), real.Day()+1, 4, 0, 0, 0, time.UTC)
+	ahead.Store(int64(noon.Sub(real)))
+	ali.Now, wx.Now = now, now
+	ali.FeeRate, wx.FeeRate = 60, 60
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		file := filepath.Join(dir, name)
@@ -56,6 +66,7 @@ gateway = %q
 notify_url = "https://till.example.cn/alipay/notify"
 return_url = "https://shop.example.cn/paid"
 flows = ["alipay_page", "alipay_app"]
+bills = { enabled = true }
 
 [wechatpay]
 mch_id = %q
@@ -70,6 +81,7 @@ public_key = """%s"""
 base_url = %q
 notify_url = "https://till.example.cn/wechatpay/notify"
 flows = ["wechat_native", "wechat_h5", "wechat_mini_program", "wechat_app"]
+bills = { enabled = true }
 `, tillKey, alipaytest.AppID, alipaytest.SellerID, alipaytest.AlipayPublicKeyPEM(), ali.Gateway(),
 		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MiniProgramAppID, wechatpaytest.MobileAppID, wechatpaytest.MerchantSerial, merchantKey,
 		wechatpaytest.PublicKeyID, wechatpaytest.PublicKeyPEM(), wx.URL))
@@ -91,7 +103,7 @@ flows = ["wechat_native", "wechat_h5", "wechat_mini_program", "wechat_app"]
 	done := make(chan error, 1)
 	var logs bytes.Buffer
 	go func() {
-		done <- till.Serve(ctx, cfg, till.Options{Log: &logs, Started: func(a map[string]net.Addr) { started <- a }})
+		done <- till.Serve(ctx, cfg, till.Options{Log: &logs, Now: now, Started: func(a map[string]net.Addr) { started <- a }})
 	}()
 	var addrs map[string]net.Addr
 	select {
@@ -205,6 +217,37 @@ flows = ["wechat_native", "wechat_h5", "wechat_mini_program", "wechat_app"]
 	}
 	if got, _ := payments.GetPayment(call, &paymentv1.GetPaymentRequest{Id: p.Id}); got.GetStatus() != paymentv1.PaymentStatus_PAYMENT_STATUS_SUCCEEDED {
 		t.Fatalf("alipay paid: %v", got)
+	}
+
+	// The day after, its bills tell the fees.
+	day := noon.Format(time.DateOnly)
+	reconcile := func() (r struct {
+		Status   string
+		Posted   int
+		Problems []struct{ Kind, Object string }
+	}) {
+		resp, err := http.Post("http://"+addrs["internal"].String()+"/reconciliations?day="+day, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("reconcile: %d %v", resp.StatusCode, err)
+		}
+		return r
+	}
+	if r := reconcile(); len(r.Problems) != 2 || r.Problems[0].Kind != "bill_unavailable" {
+		t.Fatalf("a day that is not over: %+v", r)
+	}
+	wx.SetRefundStatus(rf.Id, "SUCCESS")
+	ahead.Add(int64(24 * time.Hour))
+	if r := reconcile(); r.Status != "ok" || r.Posted != 3 {
+		t.Fatalf("bills: %+v", r)
+	}
+	for id, fee := range map[string]int64{got.Id: 179, p.Id: 53} {
+		if q, err := payments.GetPayment(call, &paymentv1.GetPaymentRequest{Id: id}); err != nil || q.Fee != fee {
+			t.Fatalf("fee of %s: %d, want %d: %v", id, q.GetFee(), fee, err)
+		}
 	}
 
 	// No Stripe: its flows, its webhook and subscriptions are not served.

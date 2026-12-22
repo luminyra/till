@@ -107,7 +107,7 @@ Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. 
 - **Idempotency.** `idempotency_key` is required. The same key with the same request returns the same payment; with another request it fails with `TILL_IDEMPOTENCY_CONFLICT`. If the provider cannot be reached the payment stays `pending`: retry with the same key, or the poller submits it.
 - **Metadata.** Up to 40 keys; till adds `till_payment`, `till_app`, `till_customer`, `till_purpose` and `till_reference` to Stripe's metadata. `till_payment` only finds a payment that has no PaymentIntent yet or has that one: another intent naming it is ignored.
 - **Amount check.** A payment is posted only when what the provider collected matches it: a Stripe PaymentIntent that succeeded must have received the payment's amount in its currency, and an Alipay or WeChat Pay trade must be paid for them. One that does not is logged as an error and refused with `TILL_PROVIDER_REJECTED`, and posts nothing. Checkout sessions are created with Adaptive Pricing off, so that Stripe collects the payment's own currency.
-- **Fees.** Stripe's fee is read from the charge's balance transaction and posted. A payment settled in another currency gets its fee reported by the reconciliation instead. Alipay's and WeChat Pay's fees are not posted.
+- **Fees.** Stripe's fee is read from the charge's balance transaction and posted. A payment settled in another currency gets its fee reported by the reconciliation instead. Alipay's and WeChat Pay's fees are in their daily bills, and posted from them when the [bills are turned on](#the-bills-of-alipay-and-wechat-pay).
 - **Accounts.** A payment is posted to the account of its provider's money: `stripe:<CUR>`, `alipay:CNY` or `wechatpay:CNY`.
 
 ## Refunds
@@ -213,7 +213,34 @@ Every day at `reconciliation.at` (UTC), till reconciles the previous `reconcilia
 - payouts are posted to `bank`, other movements such as dispute withdrawals to `adjustments`;
 - payments that succeeded with no balance transaction are reported.
 
-With Alipay or WeChat Pay, it reads back the trade of each of their payments made on those days: one paid whose notification was lost is settled and posted, and one that the provider says otherwise of, or of another amount, is reported as `status_mismatch` or `amount_mismatch`. Their statements and fees are not read.
+With Alipay or WeChat Pay, it reads back the trade of each of their payments made on those days: one paid whose notification was lost is settled and posted, and one that the provider says otherwise of, or of another amount, is reported as `status_mismatch` or `amount_mismatch`. Fees and withdrawals are in their bills, which are read when turned on.
+
+### The bills of Alipay and WeChat Pay
+
+With `alipay.bills` or `wechatpay.bills` turned on, till then downloads that provider's bills of the same date, which are of a day of China (UTC+8): Alipay's trade bill (`trade`) and account bill (`signcustomer`), or WeChat Pay's trade bill (`ALL`) and the fund flow bill of the merchant's basic account. It proves each file, WeChat Pay's by the SHA1 in its signed answer, Alipay's by the signed URL at its own host over https, and reads it strictly: every column it needs, every amount to the fen and the totals must be right, or nothing of the bill is used. Then:
+
+- payments are matched, and one the bill proves paid is settled if it was not; its fee is posted to `fees` and becomes the payment's `fee`;
+- refunds are matched, and what the provider gave back of the fee, once the refund succeeded, is posted from `fees`; the payment's `fee` stays what it was;
+- withdrawals and deposits are posted to `bank`, any other movement to `adjustments`, and the latter reported;
+- payments and refunds that succeeded that day but are in no bill are reported.
+
+Every transfer has the ID of the payment, refund or movement it is about, and `bill_entries` notes each payment and refund when its fee is posted, so a bill read again, by one replica or two, posts nothing twice.
+
+| Problem | Meaning |
+| --- | --- |
+| `bill_unavailable` | The bill is not made yet, or could not be fetched. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
+| `bill_invalid` | The bill could not be proved or read, as when the merchant account still has WeChat Pay's old format; nothing of it was posted. |
+| `refund_unsettled` | A refund in the bill has not settled yet; its fee waits. |
+| `unknown_trade`, `unknown_refund` | An order that is not one of till's, as when the merchant account is shared. Nothing is posted for it. At most 50 of each are listed. |
+| `amount_mismatch`, `status_mismatch`, `fee_mismatch` | The bill and till disagree; what till has posted stays. |
+| `settlement_mismatch` | The provider settles less than the order's amount, as for a coupon the merchant pays for. The fee is posted; the difference is not. |
+| `missing_in_bill`, `repeated_in_bill` | A payment or refund that succeeded but no bill has, or one that a bill has again. |
+| `adjustment` | A movement posted to `adjustments`. |
+| `unknown_movement`, `movement_conflict` | A movement of one of till's orders of a kind till does not know, or one posted before with other contents; not posted. |
+
+The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` or `refund_unsettled` again, beyond `reconciliation.days`, for 85 days: the providers keep them for about three months.
+
+### Running a day
 
 Running a day again posts nothing twice. `GET /reconciliations` on the internal listener lists the latest days with their problems; `POST /reconciliations?day=YYYY-MM-DD` reconciles a day now.
 
@@ -275,6 +302,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `alipay.app_cert_file`, `alipay_cert_file`, `root_cert_file` | | The application's certificate, Alipay's and Alipay's root, in certificate mode instead. |
 | `alipay.notify_url`, `notify_path` | , `/alipay/notify` | The public https URL of the path where Alipay posts. |
 | `alipay.return_url`, `gateway`, `flows`, `timeout` | , Alipay's, the cashiers, `30s` | Where customers go back once paid; `https://openapi-sandbox.dl.alipaydev.com/gateway.do` for the sandbox; `alipay_page`, `alipay_wap` and, only when listed, `alipay_app`, which the application must have signed up for. |
+| `alipay.bills.enabled` | off | Read Alipay's daily trade and account bills in the reconciliation. The application needs Alipay's bill product. |
 | `wechatpay.mch_id`, `app_id`, `jsapi_app_id` | | The merchant, which turns WeChat Pay on; the appid of Native and H5; that of JSAPI's official account, `app_id` by default. |
 | `wechatpay.mini_program_app_id`, `mobile_app_id` | | The appid of the Mini Program and of the mobile app; each turns its flow on. |
 | `wechatpay.merchant_serial`, `private_key` or `private_key_file`, `apiv3_key` | | The merchant's API certificate's serial number and key, and its APIv3 key of 32 bytes. |
@@ -282,11 +310,12 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `wechatpay.platform_cert_file` | | WeChat Pay's platform certificates, instead or as well while moving to the public key. |
 | `wechatpay.notify_url`, `notify_path` | , `/wechatpay/notify` | The public https URL of the path where WeChat Pay posts, for payments and refunds. |
 | `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`, and `wechat_mini_program` and `wechat_app`, which need their app IDs. |
+| `wechatpay.bills.enabled` | off | Read WeChat Pay's daily trade and fund flow bills in the reconciliation. |
 | `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
 | `payments.hold_timeout` | `1h` | Default lifetime of a credit hold. |
-| `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation. |
+| `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation, in UTC. |
 | `database.url` | | PostgreSQL. |
 | `events.enabled`, `nats.url`, `subject_prefix`, `stream` | off, , `till.events`, `TILL_EVENTS` | Events to NATS. |
 | `webhooks.timeout`, `lifetime`, `allow_private_networks` | `15s`, `72h`, off | Delivery of the apps' webhooks. |
@@ -307,7 +336,8 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 ## Limitations
 
 - One Stripe account, no Stripe Connect; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
-- Alipay and WeChat Pay take CNY alone. Their fees, settlements and statements are not read or posted; Refunds made in their consoles are not recorded.
+- Alipay and WeChat Pay take CNY alone. Their fees and withdrawals are posted from their bills alone, the day after, and only when the bills are turned on. Refunds made in their consoles are not recorded.
+- Of WeChat Pay's accounts the bills are of the basic one; bills in its old format, without 应结订单金额, are refused. Coupons that the merchant pays for are reported, not posted, and so is what orders that are not till's cost.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
@@ -342,14 +372,14 @@ On its first start it makes its keys in `-keys-dir` (the application's and Alipa
 
 | Path | What |
 | --- | --- |
-| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund` and `fastpay.refund.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. An `order_string` of `ALIPAY_APP` is paid through `/fake/alipay/pay`. |
-| `/v3/...` | WeChat Pay's API v3: Native, H5, JSAPI, Mini Program and app orders, query, close, refunds and refund query, signed both ways. |
+| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund`, `fastpay.refund.query` and the bills' `downloadurl.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. An `order_string` of `ALIPAY_APP` is paid through `/fake/alipay/pay`. |
+| `/v3/...` | WeChat Pay's API v3: Native, H5, JSAPI, Mini Program and app orders, query, close, refunds, refund query and daily bills, signed both ways. |
 | `/wechatpay/h5/<out_trade_no>` | The `redirect_url` of `WECHAT_H5`: pay the order. |
 | `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE`, `WECHAT_JSAPI`, `WECHAT_MINI_PROGRAM` and `WECHAT_APP` here. |
 | `POST /fake/alipay/pay` with `url=<redirect_url>` or `order_string=<order_string>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
 | `POST /fake/wechatpay/orders/<out_trade_no>/pay` | Pays a WeChat Pay order. |
 
-When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID.
+When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID. The bills of a day, with a fee of 0.60%, come when the providers' would: the day after, from 9:00 or 10:00 in China.
 
 ### A fake Stripe for local platforms
 

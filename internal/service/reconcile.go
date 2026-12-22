@@ -31,7 +31,9 @@ const (
 //
 // The trades of Alipay and WeChat Pay made that day are read back from
 // their providers one by one: a payment whose notification was lost is
-// settled, and one that the provider says otherwise of is reported.
+// settled, and one that the provider says otherwise of is reported. With
+// their bills turned on, the bill of the same date, a day of China, tells
+// their fees, withdrawals and other movements.
 func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconciliation, error) {
 	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
@@ -47,6 +49,12 @@ func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconcili
 		}
 		if err := s.reconcileTrades(ctx, p, from, to, &r); err != nil {
 			return r, fmt.Errorf("%s trades of %s: %w", p, from.Format(time.DateOnly), err)
+		}
+		if !s.bills[p] {
+			continue
+		}
+		if err := s.reconcileBill(ctx, p, from, &r); err != nil {
+			return r, fmt.Errorf("%s bill of %s: %w", p, from.Format(time.DateOnly), err)
 		}
 	}
 	r.Status, r.RanAt = ReconciledOK, s.now()

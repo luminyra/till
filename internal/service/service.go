@@ -61,6 +61,8 @@ type Config struct {
 	// TradeTimeout is how long a trade of Alipay or WeChat Pay may be paid,
 	// its time_expire; till closes it after.
 	TradeTimeout time.Duration
+	// Bills are the providers whose daily bills the reconciliation reads.
+	Bills []domain.Provider
 }
 
 // Metrics observes the service. Every method is called with the outcome,
@@ -83,6 +85,7 @@ type Service struct {
 	// stripe is nil without a Stripe account.
 	stripe   *stripe.Client
 	channels map[domain.Provider]provider.Channel
+	bills    map[domain.Provider]bool
 	cfg      Config
 	now      func() time.Time
 	log      *slog.Logger
@@ -156,6 +159,12 @@ func New(d Deps, cfg Config) *Service {
 	}
 	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push}
+	s.bills = map[domain.Provider]bool{}
+	for _, p := range cfg.Bills {
+		if channels[p] != nil {
+			s.bills[p] = true
+		}
+	}
 	s.buildCommands(d)
 	return s
 }
