@@ -656,10 +656,8 @@ func refreshPrices(ctx context.Context, svc *service.Service, logger *slog.Logge
 			logger.WarnContext(ctx, "plans not priced; trying again", slog.Any("error", err))
 			wait = time.Minute
 		}
-		select {
-		case <-ctx.Done():
+		if !resil.Sleep(ctx, wait) {
 			return nil
-		case <-time.After(wait):
 		}
 	}
 }
