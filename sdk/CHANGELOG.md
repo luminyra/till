@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-22
+
+Released as `sdk/v0.6.2`.
+
+### Changed
+
+- Requires hail v0.9.3.
+
 ## [0.6.1] - 2026-12-21
 
 Released as `sdk/v0.6.1`.
