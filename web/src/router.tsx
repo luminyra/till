@@ -1,0 +1,74 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
+import type { Session } from "@/context/session";
+import { NotFound } from "@/features/errors/not-found";
+
+interface RouterContext {
+  session: Session;
+  queryClient: QueryClient;
+}
+
+// Routes live in the URL's hash, so any static host serves one file for
+// every page and a reload never reaches the API's paths. Each page is its
+// own chunk, loaded when the page is first opened.
+const root = createRootRouteWithContext<RouterContext>()({ component: AuthenticatedLayout, notFoundComponent: NotFound });
+const getParentRoute = () => root;
+
+// The filters of a list are in its address. One that makes no sense, as in
+// a link typed by hand, is left out.
+const text = z.coerce.string().optional().catch(undefined);
+const day = z.iso.date().optional().catch(undefined);
+
+const routeTree = root.addChildren([
+  createRoute({
+    getParentRoute,
+    path: "/",
+    validateSearch: z.object({ days: z.union([z.literal(7), z.literal(90)]).optional().catch(undefined), app: text }),
+    component: lazyRouteComponent(() => import("@/features/overview"), "OverviewPage"),
+  }),
+  createRoute({
+    getParentRoute,
+    path: "/payments",
+    validateSearch: z.object({ q: text, app: text, customer: text, status: text, provider: text, currency: text, disputed: z.literal("true").optional().catch(undefined), from: day, to: day }),
+    component: lazyRouteComponent(() => import("@/features/payments"), "Payments"),
+  }),
+  createRoute({ getParentRoute, path: "/payments/$payment", component: lazyRouteComponent(() => import("@/features/payments/payment-detail"), "PaymentDetailPage") }),
+  createRoute({
+    getParentRoute,
+    path: "/subscriptions",
+    validateSearch: z.object({ q: text, app: text, status: text, plan: text }),
+    component: lazyRouteComponent(() => import("@/features/subscriptions"), "Subscriptions"),
+  }),
+  createRoute({ getParentRoute, path: "/subscriptions/$subscription", component: lazyRouteComponent(() => import("@/features/subscriptions/subscription-detail"), "SubscriptionDetailPage") }),
+  createRoute({ getParentRoute, path: "/credit", validateSearch: z.object({ customer: text, app: text, currency: text }), component: lazyRouteComponent(() => import("@/features/credit"), "Credit") }),
+  createRoute({ getParentRoute, path: "/credit/$app/$customer", component: lazyRouteComponent(() => import("@/features/credit/customer-detail"), "CustomerDetail") }),
+  createRoute({ getParentRoute, path: "/disputes", validateSearch: z.object({ state: z.enum(["open", "closed"]).optional().catch(undefined), app: text }), component: lazyRouteComponent(() => import("@/features/disputes"), "Disputes") }),
+  createRoute({ getParentRoute, path: "/reconciliation", component: lazyRouteComponent(() => import("@/features/reconciliation"), "Reconciliation") }),
+  createRoute({ getParentRoute, path: "/reconciliation/$day", component: lazyRouteComponent(() => import("@/features/reconciliation/day-detail"), "DayDetail") }),
+  createRoute({ getParentRoute, path: "/ledger", component: lazyRouteComponent(() => import("@/features/ledger"), "Ledger") }),
+  createRoute({ getParentRoute, path: "/ledger/$account", component: lazyRouteComponent(() => import("@/features/ledger/account-detail"), "AccountDetail") }),
+  createRoute({
+    getParentRoute,
+    path: "/audit",
+    validateSearch: z.object({ app: text, operator: text, action: text, outcome: text, resource: text, from: day, to: day }),
+    component: lazyRouteComponent(() => import("@/features/audit"), "Audit"),
+  }),
+]);
+
+export const router = createRouter({
+  routeTree,
+  history: createHashHistory(),
+  // App passes the session and query client as it renders the router.
+  context: { session: undefined!, queryClient: undefined! },
+  defaultPreload: "intent",
+  scrollRestoration: true,
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

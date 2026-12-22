@@ -1,0 +1,15 @@
+#!/bin/sh
+# Sourced by the nginx image before it renders its templates: writes
+# config.json, and has the Content-Security-Policy admit ward and till.
+set -eu
+: "${WARD_ISSUER:?name the issuer of ward, such as https://auth.example.com}"
+: "${TILL_CONSOLE_APP:?name the console app in ward, which is admin.console_app of till}"
+: "${TILL_SERVER:?name where the admin API of till is, such as https://till-admin.example.com, or / for the same origin}"
+
+# origin prints the origin of an absolute URL, and nothing for a path.
+origin() { printf '%s' "$1" | sed -nE 's#^(https?://[^/]+).*#\1#p'; }
+
+printf '{"issuer":"%s","client_id":"%s","server":"%s"}\n' "$WARD_ISSUER" "$TILL_CONSOLE_APP" "$TILL_SERVER" > /usr/share/nginx/html/config.json
+TILL_CONNECT="$(origin "$WARD_ISSUER") $(origin "$TILL_SERVER")"
+export TILL_CONNECT
+set +eu

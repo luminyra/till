@@ -1,0 +1,25 @@
+# The official nginx image renders this template with envsubst at start,
+# into its http block.
+map $uri $till_cache {
+    default         "no-cache";
+    ~^/assets/      "public, max-age=31536000, immutable";
+    /config.json    "no-store";
+}
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    # Keep the console to itself: no framing, no script or style from
+    # elsewhere, no referrer, and calls only to its origin, ward and till
+    # (signing in and out are navigations, which connect-src does not cover).
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' ${TILL_CONNECT}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Cache-Control $till_cache always;
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

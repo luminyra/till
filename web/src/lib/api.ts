@@ -1,0 +1,374 @@
+import i18next from "i18next";
+
+import { serverURL } from "./server";
+import { bearer, SessionOver, type WardProvider } from "./ward";
+
+// ApiError is a refusal of till's: its HTTP status, its code, such as
+// TILL_NOT_REFUNDABLE, and what it says.
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// ConsoleConfig is config.json, beside index.html: the ward to sign in at,
+// the console's app there, and where till's admin API is. A server is
+// resolved against the console's own address, so "/" is its own origin, as
+// behind one reverse proxy.
+export interface ConsoleConfig extends WardProvider {
+  server: string;
+}
+
+let settings: ConsoleConfig = { issuer: "", client_id: "", server: "" };
+
+export async function config(): Promise<ConsoleConfig> {
+  const res = await fetch(new URL("config.json", document.baseURI), { cache: "no-store" });
+  // A host that answers every path with index.html, as single-page hosts
+  // and the dev server do, has no config.json either.
+  const json = res.headers.get("content-type")?.includes("json") ?? false;
+  if (!res.ok && res.status !== 404) throw new ApiError(res.status, "", res.statusText);
+  const cfg: Partial<ConsoleConfig> = res.ok && json ? await res.json() : {};
+  if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18next.t("login.unconfigured"));
+  settings = { issuer: cfg.issuer, client_id: cfg.client_id, server: serverURL(cfg.server, window.location.href).href };
+  return settings;
+}
+
+export type Query = Record<string, string | number | undefined>;
+
+// request calls till's admin API as the signed-in operator.
+async function request<T>(method: string, path: string, { body, query }: { body?: unknown; query?: Query } = {}): Promise<T> {
+  let token: string;
+  try {
+    token = await bearer();
+  } catch (e) {
+    throw e instanceof SessionOver ? new ApiError(401, "", e.message) : e;
+  }
+  const url = new URL(path.replace(/^\//, ""), settings.server);
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await reach(url, { method, headers, credentials: "omit", body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  if (!res.ok) throw refusal(res.status, text || res.statusText);
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+// reach fetches from till. Browsers say only that they failed to, each in
+// words of its own; the console says it in its language. The error has no
+// status, as whether till got the request is not known.
+async function reach(url: URL, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    throw new Error(i18next.t("errors.unreachable"), { cause: e });
+  }
+}
+
+// refusal reads the body of an error, {code, message}. till's messages are
+// in English; those the console knows by their code it says in its own
+// language, with till's words where they tell more.
+function refusal(status: number, text: string): ApiError {
+  let code = "";
+  let message = text.trim() || String(status);
+  try {
+    const v = JSON.parse(text) as { code?: unknown; message?: unknown };
+    code = String(v?.code ?? "");
+    message = String(v?.message ?? message);
+  } catch {
+    // Not till's own answer, such as a proxy's.
+  }
+  const key = `errors.${code}`;
+  return new ApiError(status, code, code && i18next.exists(key) ? i18next.t(key as "errors.TILL_INTERNAL", { message }) : message);
+}
+
+export const api = {
+  get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
+  post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, { body }),
+};
+
+export const enc = encodeURIComponent;
+
+// me is who signed in, and what they may do.
+export const me = () => api.get<Me>("/v1/me");
+
+// --- shapes of till's admin API ---
+// Amounts are whole numbers in the currency's smallest unit, and times
+// RFC 3339; a time that is not there is left out.
+
+export type Role = "viewer" | "admin";
+
+export interface Me {
+  id: string;
+  name: string;
+  role: Role;
+  apps: string[];
+  currencies: string[];
+}
+
+export interface Overview {
+  from: string;
+  to: string;
+  totals: Total[];
+  days: DayTotal[];
+  attention: { open_disputes: number; pending_refunds: number; past_due: number };
+  reconciliation?: { day: string; status: string; problems: number };
+}
+
+export interface Total {
+  currency: string;
+  provider: string;
+  payments: number;
+  amount: number;
+  fees: number;
+  refunds: number;
+  refunded: number;
+}
+
+export interface DayTotal {
+  day: string;
+  currency: string;
+  payments: number;
+  amount: number;
+  refunded: number;
+}
+
+export interface Payment {
+  id: string;
+  app: string;
+  customer_id: string;
+  purpose: string;
+  provider: string;
+  flow: string;
+  status: string;
+  amount: number;
+  currency: string;
+  amount_refunded: number;
+  fee: number;
+  disputed: boolean;
+  description?: string;
+  reference?: string;
+  pack?: string;
+  credit?: number;
+  credit_currency?: string;
+  provider_id?: string;
+  charge_id?: string;
+  checkout_session_id?: string;
+  failure_code?: string;
+  failure_message?: string;
+  create_time: string;
+  update_time: string;
+  succeed_time?: string;
+}
+
+export interface Refund {
+  id: string;
+  payment_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  category?: string;
+  failure_reason?: string;
+  provider_id?: string;
+  external: boolean;
+  create_time: string;
+  update_time: string;
+}
+
+export interface Dispute {
+  id: string;
+  app: string;
+  payment_id: string;
+  amount: number;
+  currency: string;
+  reason: string;
+  status: string;
+  open: boolean;
+  due_time?: string;
+  create_time: string;
+  check_time: string;
+}
+
+export interface Transfer {
+  id: string;
+  debit: string;
+  credit: string;
+  amount: number;
+  currency: string;
+  code: string;
+  state: string;
+  created_at: string;
+}
+
+// Moment is one step of a payment's timeline.
+export interface Moment {
+  time: string;
+  kind: string;
+  object?: string;
+  amount?: number;
+  currency?: string;
+  operator?: string;
+  reason?: string;
+  external?: boolean;
+}
+
+export interface PaymentDetail {
+  payment: Payment;
+  metadata: Record<string, string>;
+  refundable: number;
+  refunds: Refund[];
+  disputes: Dispute[];
+  transfers: Transfer[];
+  timeline: Moment[];
+}
+
+export interface CreditAccount {
+  app: string;
+  customer_id: string;
+  currency: string;
+  balance: number;
+  available: number;
+  held: number;
+  create_time: string;
+}
+
+export interface Lot {
+  id: string;
+  kind: string;
+  amount: number;
+  remaining: number;
+  expire_time?: string;
+  create_time: string;
+}
+
+export interface CreditBalance {
+  currency: string;
+  balance: number;
+  available: number;
+  held: number;
+  granted: number;
+  purchased: number;
+  lots: Lot[];
+}
+
+export interface CreditCustomer {
+  app: string;
+  customer_id: string;
+  balances: CreditBalance[];
+}
+
+export interface CreditEntry {
+  seq: number;
+  kind: string;
+  amount: number;
+  balance: number;
+  reference: string;
+  description?: string;
+  create_time: string;
+}
+
+export interface Subscription {
+  id: string;
+  app: string;
+  customer_id: string;
+  plan: string;
+  flow: string;
+  status: string;
+  reference?: string;
+  cancel_at_period_end: boolean;
+  stripe_subscription_id?: string;
+  stripe_customer_id?: string;
+  current_period_start?: string;
+  current_period_end?: string;
+  trial_end?: string;
+  cancel_time?: string;
+  create_time: string;
+}
+
+export interface Invoice {
+  id: string;
+  payment_id?: string;
+  stripe_invoice_id: string;
+  amount_due: number;
+  amount_paid: number;
+  currency: string;
+  status: string;
+  attempt_count: number;
+  next_attempt_time?: string;
+  create_time: string;
+  pay_time?: string;
+}
+
+export interface SubscriptionDetail {
+  subscription: Subscription;
+  metadata: Record<string, string>;
+  invoices: Invoice[];
+}
+
+export interface ReconciledDay {
+  day: string;
+  status?: string;
+  transactions: number;
+  matched: number;
+  posted: number;
+  problems: Problem[];
+  run_time?: string;
+  running: boolean;
+  error?: string;
+}
+
+export interface Problem {
+  kind: string;
+  object: string;
+  detail: string;
+  payment?: string;
+}
+
+export interface LedgerAccount {
+  id: string;
+  currency: string;
+  normal: string;
+  balance: number;
+  held: number;
+  create_time: string;
+}
+
+export interface CreditTotal {
+  currency: string;
+  accounts: number;
+  balance: number;
+  held: number;
+}
+
+export interface LedgerEntry {
+  seq: number;
+  transfer: string;
+  code: string;
+  side: string;
+  debit: string;
+  credit: string;
+  change: number;
+  balance: number;
+  payment_id?: string;
+  note?: string;
+  create_time: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  time: string;
+  app?: string;
+  operator_id: string;
+  operator_name: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  outcome: string;
+  reason?: string;
+  request_id?: string;
+  client_ip?: string;
+  details: Record<string, unknown>;
+}

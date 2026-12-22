@@ -1,0 +1,58 @@
+{
+  "name": "till-console",
+  "private": true,
+  "description": "till's web console, a static site deployed apart from till.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "lint": "oxlint",
+    "types:check": "tsc --noEmit",
+    "test": "node --test 'src/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "@fontsource-variable/ibm-plex-sans": "5.3.1",
+    "@hookform/resolvers": "7.0.18",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-table": "9.3.1",
+    "class-variance-authority": "0.7.1",
+    "cmdk": "1.1.1",
+    "cn": "0.5.2",
+    "i18next": "27.2.13",
+    "i18next-browser-languagedetector": "8.3.1",
+    "lucide-react": "1.93.0",
+    "motion": "15.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.93.0",
+    "react-i18next": "18.0.3",
+    "recharts": "3.11.3",
+    "sonner": "2.0.8",
+    "tw-animate-css": "1.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@luminyra/theme": "github:luminyra/theme#b73918af85a09f4ac65e9e965e1c9f89074e1ff9",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.97.0",
+    "shadcn": "4.24.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.x",
+      "onFail": "warn"
+    }
+  },
+  "packageManager": "pnpm@12.29.0"
+}

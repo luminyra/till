@@ -1,0 +1,59 @@
+import { infiniteQueryOptions, queryOptions, useInfiniteQuery } from "@tanstack/react-query";
+
+import type { Cursor } from "@/components/data-table/data-table";
+import { api, type AuditEvent, type CreditAccount, type CreditCustomer, type CreditEntry, type CreditTotal, type Dispute, enc, type LedgerAccount, type LedgerEntry, type Overview, type Payment, type PaymentDetail, type Query, type ReconciledDay, type Subscription, type SubscriptionDetail } from "@/lib/api";
+import { qk } from "@/lib/query-keys";
+
+// How many rows a page of a table has, which is one page of the API.
+export const pageSize = 25;
+
+// A day's reconciliation runs in the background: the console asks again
+// while one does.
+const whileRunning = 2_000;
+
+// till's lists come in pages, each with the token of the next.
+function pages<T>(key: readonly unknown[], path: string, name: string, query?: Query, interval?: (items: T[]) => number | false) {
+  return infiniteQueryOptions({
+    queryKey: key,
+    queryFn: async ({ pageParam }) => {
+      const r = await api.get<Record<string, unknown>>(path, { ...query, page_size: pageSize, page_token: pageParam });
+      return { items: (r[name] ?? []) as T[], next: String(r.next_page_token ?? "") };
+    },
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
+    refetchInterval: interval && ((q) => interval(q.state.data?.pages.flatMap((p) => p.items) ?? [])),
+  });
+}
+
+// usePages reads such a list as a table's cursor.
+export function usePages<T>(options: ReturnType<typeof pages<T>>): { cursor: Cursor<T>; error: Error | null; loading: boolean } {
+  const q = useInfiniteQuery(options);
+  return {
+    cursor: { pages: q.data?.pages.map((p) => p.items) ?? [], hasMore: q.hasNextPage, loading: q.isFetching, load: () => q.fetchNextPage() },
+    error: q.error,
+    loading: q.isPending,
+  };
+}
+
+export const overviewQuery = (filter: { days: number; app?: string }) => queryOptions({ queryKey: qk.overview(filter), queryFn: () => api.get<Overview>("/v1/overview", filter), placeholderData: (last) => last });
+
+export const paymentsQuery = (filter: Record<string, string | undefined>) => pages<Payment>(qk.payments(filter), "/v1/payments", "payments", filter);
+export const paymentQuery = (id: string) => queryOptions({ queryKey: qk.payment(id), queryFn: () => api.get<PaymentDetail>(`/v1/payments/${enc(id)}`) });
+
+export const creditQuery = (filter: Record<string, string | undefined>) => pages<CreditAccount>(qk.credit(filter), "/v1/credit", "accounts", filter);
+export const creditCustomerQuery = (app: string, customer: string) => queryOptions({ queryKey: qk.creditCustomer(app, customer), queryFn: () => api.get<CreditCustomer>("/v1/credit/customer", { app, customer_id: customer }) });
+export const creditEntriesQuery = (app: string, customer: string, currency: string) => pages<CreditEntry>(qk.creditEntries(app, customer, currency), "/v1/credit/entries", "entries", { app, customer_id: customer, currency });
+
+export const subscriptionsQuery = (filter: Record<string, string | undefined>) => pages<Subscription>(qk.subscriptions(filter), "/v1/subscriptions", "subscriptions", filter);
+export const subscriptionQuery = (id: string) => queryOptions({ queryKey: qk.subscription(id), queryFn: () => api.get<SubscriptionDetail>(`/v1/subscriptions/${enc(id)}`) });
+
+export const disputesQuery = (filter: Record<string, string | undefined>) => pages<Dispute>(qk.disputes(filter), "/v1/disputes", "disputes", filter);
+
+export const reconciliationsQuery = pages<ReconciledDay>(qk.reconciliations(), "/v1/reconciliations", "days", undefined, (days) => (days.some((d) => d.running) ? whileRunning : false));
+export const reconciliationQuery = (day: string) =>
+  queryOptions({ queryKey: qk.reconciliation(day), queryFn: () => api.get<ReconciledDay>(`/v1/reconciliations/${enc(day)}`), refetchInterval: (q) => (q.state.data?.running ? whileRunning : false) });
+
+export const ledgerAccountsQuery = queryOptions({ queryKey: qk.ledgerAccounts(), queryFn: () => api.get<{ accounts: LedgerAccount[]; credit: CreditTotal[] }>("/v1/ledger/accounts") });
+export const ledgerEntriesQuery = (account: string) => pages<LedgerEntry>(qk.ledgerEntries(account), "/v1/ledger/entries", "entries", { account });
+
+export const auditQuery = (filter: Record<string, string | undefined>) => pages<AuditEvent>(qk.audit(filter), "/v1/audit", "events", filter);
