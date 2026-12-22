@@ -7,6 +7,9 @@
 package event
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -238,4 +241,32 @@ type Invoice struct {
 	StripeInvoiceID string    `json:"stripe_invoice_id,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	PaidAt          time.Time `json:"paid_at,omitzero"`
+}
+
+// ErrMalformed marks a body that is not an event, which no retry can handle:
+// a consumer should drop it.
+var ErrMalformed = errors.New("till/event: malformed event body")
+
+// TypeOf returns the type of the event in body.
+func TypeOf(body []byte) (Type, error) {
+	var head struct {
+		Type Type `json:"type"`
+	}
+	if err := json.Unmarshal(body, &head); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrMalformed, err)
+	}
+	return head.Type, nil
+}
+
+// Decode decodes body, the event whose ID is id, as a Message of D, the data
+// of its type. An empty id leaves the one in body.
+func Decode[D any](id string, body []byte) (Message[D], error) {
+	var m Message[D]
+	if err := json.Unmarshal(body, &m); err != nil {
+		return Message[D]{}, fmt.Errorf("%w: %w", ErrMalformed, err)
+	}
+	if id != "" {
+		m.ID = id
+	}
+	return m, nil
 }

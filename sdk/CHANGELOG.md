@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `Events.Dove` and `NewConsumer` drop an event whose type or data does not decode as permanent, as they did a body that is not JSON. It was delivered again up to `MaxAttempts`. A handler's own error is still delivered again, unless it matches `event.ErrMalformed`. `Events.Handle` fails with an error matching `event.ErrMalformed`. This needs the next release of till/api.
 - The README and the example cover payments in WeChat Mini Programs and in mobile apps, which need the next release of till/api.
 
 ## [0.6.2] - 2026-12-22

@@ -2,7 +2,6 @@ package till
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -45,15 +44,14 @@ type Events struct {
 }
 
 // Handle handles the body of an event whose delivery ID is id. Events of
-// types it does not know are dropped.
+// types it does not know are dropped. A body that is not an event fails with
+// an error matching event.ErrMalformed.
 func (e Events) Handle(ctx context.Context, id string, body []byte) error {
-	var head struct {
-		Type event.Type `json:"type"`
+	t, err := event.TypeOf(body)
+	if err != nil {
+		return fmt.Errorf("till: %w", err)
 	}
-	if err := json.Unmarshal(body, &head); err != nil {
-		return fmt.Errorf("till: event body: %w", err)
-	}
-	switch head.Type {
+	switch t {
 	case event.PaymentSucceeded:
 		return deliver(ctx, id, body, e.PaymentSucceeded)
 	case event.PaymentFailed:
@@ -84,24 +82,23 @@ func deliver[D any](ctx context.Context, id string, body []byte, fn func(context
 	if fn == nil {
 		return nil
 	}
-	var m event.Message[D]
-	if err := json.Unmarshal(body, &m); err != nil {
-		return fmt.Errorf("till: event body: %w", err)
-	}
-	if id != "" {
-		m.ID = id
+	m, err := event.Decode[D](id, body)
+	if err != nil {
+		return fmt.Errorf("till: %w", err)
 	}
 	return fn(ctx, m)
 }
 
 // Dove returns a dove handler of the events, for a consumer of the stream
-// that till publishes to. A body that is not JSON is dropped for good.
+// that till publishes to. A body that is not an event can never be handled,
+// so its error is marked dove.Permanent.
 func (e Events) Dove() dove.Handler {
 	return func(ctx context.Context, m dove.Message) error {
-		if !json.Valid(m.Payload) {
-			return dove.Permanent(errors.New("till: event body is not JSON"))
+		err := e.Handle(ctx, m.ID, m.Payload)
+		if errors.Is(err, event.ErrMalformed) {
+			return dove.Permanent(err)
 		}
-		return e.Handle(ctx, m.ID, m.Payload)
+		return err
 	}
 }
 

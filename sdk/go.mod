@@ -6,6 +6,7 @@ require (
 	github.com/luminyra/disc v0.5.2
 	github.com/luminyra/dove v0.5.2
 	github.com/luminyra/hail v0.9.3
+	github.com/luminyra/resil v0.7.0
 	github.com/luminyra/till/api v0.4.2-0.20261222190822-7769ea8fae42
 	github.com/luminyra/trans/rpc v0.7.1
 	google.golang.org/grpc v1.86.0
@@ -18,7 +19,6 @@ require (
 	github.com/luminyra/conc v0.5.0 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
-	github.com/luminyra/resil v0.7.0 // indirect
 	github.com/luminyra/rx v0.3.1 // indirect
 	github.com/luminyra/trans v0.7.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect

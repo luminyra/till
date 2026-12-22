@@ -54,6 +54,6 @@ handler, err := till.Webhook{
 http.Handle("POST /hooks/till", handler)
 ```
 
-or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled.
+or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
 
 The module depends on [till/api](../api), dove, hail and gRPC, not on till itself.

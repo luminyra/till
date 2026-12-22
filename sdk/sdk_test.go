@@ -16,6 +16,7 @@ import (
 	"github.com/luminyra/disc"
 	"github.com/luminyra/dove"
 	"github.com/luminyra/hail"
+	"github.com/luminyra/resil"
 	"github.com/luminyra/till/api/event"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	till "github.com/luminyra/till/sdk"
@@ -203,8 +204,15 @@ func TestEvents(t *testing.T) {
 	if err := h(ctx, dove.Message{ID: "m1", Payload: message(event.PaymentSucceeded, pay)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h(ctx, dove.Message{Payload: []byte("nope")}); err == nil {
-		t.Fatal("not JSON: want an error")
+	// A body that is not an event is never delivered again; a function's
+	// error is.
+	for _, body := range []string{`nope`, `{"type":5}`, `{"type":"payment.succeeded","data":[]}`, `{"type":"payment.succeeded","data":{"payment":{"id":1}}}`} {
+		if err := h(ctx, dove.Message{Payload: []byte(body)}); !resil.IsStop(err) {
+			t.Fatalf("%s: %v is not permanent", body, err)
+		}
+	}
+	if err := h(ctx, dove.Message{ID: "m2", Payload: message(event.PaymentCanceled, pay)}); err == nil || resil.IsStop(err) {
+		t.Fatalf("a failing handler: %v", err)
 	}
 	if r.got[len(r.got)-1] != "succeeded:m1:pay_1" {
 		t.Fatalf("dove %v", r.got)
