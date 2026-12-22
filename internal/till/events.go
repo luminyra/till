@@ -3,34 +3,40 @@ package till
 import (
 	"context"
 	"errors"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/dove"
+	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 // streamPublisher makes sure that the stream exists before it publishes the
-// first message, and tries again on the next publication when it could not.
+// first message, and tries again on the next publication when it could not. A
+// publication that finds no stream, as when it was deleted, makes the next one
+// make sure again; other failures, such as a lost connection, do not.
 type streamPublisher struct {
 	next   dove.Publisher
 	ensure func(context.Context) error
 
-	mu    sync.Mutex
-	ready bool
+	ready atomic.Bool
 }
 
+// Publish publishes msgs once the stream exists. ensure runs without a lock:
+// publications that find the stream unchecked at once each check it, which is
+// harmless.
 func (p *streamPublisher) Publish(ctx context.Context, msgs ...dove.Message) error {
-	p.mu.Lock()
-	if !p.ready {
+	if !p.ready.Load() {
 		if err := p.ensure(ctx); err != nil {
-			p.mu.Unlock()
 			return err
 		}
-		p.ready = true
+		p.ready.Store(true)
 	}
-	p.mu.Unlock()
-	return p.next.Publish(ctx, msgs...)
+	err := p.next.Publish(ctx, msgs...)
+	if errors.Is(err, jetstream.ErrNoStreamResponse) || errors.Is(err, natsgo.ErrNoResponders) {
+		p.ready.Store(false)
+	}
+	return err
 }
 
 // System returns "nats", for the telemetry of the relay.

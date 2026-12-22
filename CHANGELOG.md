@@ -57,6 +57,7 @@ The `api` and `sdk` modules keep their own changelogs.
 ### Fixed
 
 - Canceling a subscription whose customer finishes the checkout at the same moment cancels it at Stripe. It used to stay active.
+- till creates its NATS stream again when the stream is deleted while till runs. Events stayed in the outbox until a restart.
 
 ## [0.10.1] - 2026-12-22
 
