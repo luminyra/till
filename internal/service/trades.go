@@ -105,8 +105,8 @@ func (s *Service) submitTrade(ctx context.Context, p domain.Payment) (domain.Pay
 }
 
 // applyCheckout records what the customer pays a trade with.
-func (s *Service) applyCheckout(ctx context.Context, ch provider.Channel, id string, co provider.Checkout) (domain.Payment, error) {
-	p, err := s.cmd.applyCheckout.Handle(ctx, ApplyCheckout{Payment: id, RedirectURL: co.RedirectURL, CodeURL: co.CodeURL, JSAPI: co.JSAPI})
+func (s *Service) applyCheckout(ctx context.Context, ch provider.Channel, id string, co domain.Checkout) (domain.Payment, error) {
+	p, err := s.cmd.applyCheckout.Handle(ctx, ApplyCheckout{Payment: id, Checkout: co})
 	if err == nil && p.Status == domain.Canceled {
 		// Canceled here while it was being made: close what was made.
 		if cerr := ch.Close(ctx, p.ID()); cerr != nil {

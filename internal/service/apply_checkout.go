@@ -6,14 +6,11 @@ import (
 	"github.com/luminyra/till/internal/domain"
 )
 
-// ApplyCheckout records what the customer pays a payment's trade with: the
-// page of Alipay's cashier or WeChat Pay's H5, the URL of WeChat Pay's QR
-// code, or the parameters of its JSAPI. A payment that is final takes
-// none.
+// ApplyCheckout records what the customer pays a payment's trade with. A
+// payment that is final takes none.
 type ApplyCheckout struct {
-	Payment              string
-	RedirectURL, CodeURL string
-	JSAPI                *domain.JSAPIParams
+	Payment  string
+	Checkout domain.Checkout
 }
 
 type applyCheckout struct{ s *Service }
@@ -24,7 +21,7 @@ func (h applyCheckout) Handle(ctx context.Context, in ApplyCheckout) (domain.Pay
 	if err != nil {
 		return domain.Payment{}, err
 	}
-	o, ok := p.ApplyCheckout(in.RedirectURL, in.CodeURL, in.JSAPI, s.now())
+	o, ok := p.ApplyCheckout(in.Checkout, s.now())
 	if !ok {
 		return p, nil
 	}

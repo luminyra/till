@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS payments (
 	-- The payment's version: each write moves it up by one, and only from
 	-- the version the writer read.
 	version                 BIGINT NOT NULL DEFAULT 1,
+	-- What an app hands to Alipay's SDK, and to WeChat's.
+	order_string            TEXT NOT NULL DEFAULT '',
+	wechat_app              JSONB NULL,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS payments_customer ON payments (app, customer, created_at DESC, id DESC);

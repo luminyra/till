@@ -80,13 +80,14 @@ func TestProviderFlows(t *testing.T) {
 	for f, want := range map[domain.Flow]domain.Provider{
 		domain.IntentFlow: domain.Stripe, domain.CheckoutFlow: domain.Stripe, domain.AlipayPage: domain.Alipay,
 		domain.AlipayWap: domain.Alipay, domain.WeChatNative: domain.WeChatPay, domain.WeChatH5: domain.WeChatPay,
-		domain.WeChatJSAPI: domain.WeChatPay, "wire": "",
+		domain.WeChatJSAPI: domain.WeChatPay, domain.AlipayApp: domain.Alipay, domain.WeChatMiniProgram: domain.WeChatPay,
+		domain.WeChatApp: domain.WeChatPay, "wire": "",
 	} {
 		if got := f.Provider(); got != want {
 			t.Errorf("%s: provider %q, want %q", f, got, want)
 		}
 	}
-	for _, f := range []domain.Flow{domain.AlipayPage, domain.AlipayWap, domain.WeChatNative} {
+	for _, f := range []domain.Flow{domain.AlipayPage, domain.AlipayWap, domain.AlipayApp, domain.WeChatNative, domain.WeChatApp} {
 		if err := cny(f).Validate(); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}
@@ -95,9 +96,11 @@ func TestProviderFlows(t *testing.T) {
 	h5.ClientIP = "203.0.113.7"
 	jsapi := cny(domain.WeChatJSAPI)
 	jsapi.PayerOpenID = "oUpF8uMuAJO_M2pxb1Q9zNjWeS6o"
+	mini := cny(domain.WeChatMiniProgram)
+	mini.PayerOpenID = "o6zAJs_1"
 	page := cny(domain.AlipayPage)
 	page.SuccessURL = "https://shop.example/paid"
-	for _, r := range []domain.PaymentRequest{h5, jsapi, page} {
+	for _, r := range []domain.PaymentRequest{h5, jsapi, mini, page} {
 		if err := r.Validate(); err != nil {
 			t.Errorf("%s: %v", r.Flow, err)
 		}
@@ -111,6 +114,10 @@ func TestProviderFlows(t *testing.T) {
 	noZone.ClientIP = "fe80::1%eth0"
 	bad["h5 zone"] = noZone
 	bad["jsapi without openid"] = cny(domain.WeChatJSAPI)
+	bad["mini program without openid"] = cny(domain.WeChatMiniProgram)
+	strayApp := cny(domain.WeChatApp)
+	strayApp.PayerOpenID = "o1"
+	bad["openid in an app"] = strayApp
 	stray := page
 	stray.PayerOpenID = "o1"
 	bad["openid elsewhere"] = stray

@@ -88,7 +88,7 @@ func (c *china) create(caller service.Caller, flow domain.Flow, key string, amou
 	switch flow {
 	case domain.WeChatH5:
 		r.ClientIP = "203.0.113.7"
-	case domain.WeChatJSAPI:
+	case domain.WeChatJSAPI, domain.WeChatMiniProgram:
 		r.PayerOpenID = "oUpF8uMuAJO_M2pxb1Q9zNjWeS6o"
 	}
 	p, err := c.svc.CreatePayment(c.ctx, caller, r)
@@ -216,6 +216,52 @@ func TestChinaWeChatPayLifecycle(t *testing.T) {
 	}
 	if events := c.events("shop"); !slices.Equal(events, []string{"payment.succeeded", "refund.succeeded", "refund.failed"}) {
 		t.Fatalf("events %v", events)
+	}
+}
+
+func TestChinaApps(t *testing.T) {
+	c := newChina(t)
+	mini := c.create(backend, domain.WeChatMiniProgram, "mini", 100, domain.Order)
+	if mini.JSAPI == nil || mini.JSAPI.AppID != wechatpaytest.MiniProgramAppID {
+		t.Fatalf("mini program: %+v", mini)
+	}
+	app := c.create(backend, domain.WeChatApp, "app", 200, domain.Order)
+	if app.WeChatApp == nil || app.WeChatApp.PartnerID != wechatpaytest.MerchantID || app.WeChatApp.Sign == "" {
+		t.Fatalf("app: %+v", app)
+	}
+	// Asked again, the app gets parameters signed afresh for the same order.
+	if again := c.create(backend, domain.WeChatApp, "app", 200, domain.Order); again.ID() != app.ID() || again.WeChatApp == nil ||
+		again.WeChatApp.PrepayID != app.WeChatApp.PrepayID {
+		t.Fatalf("app again: %+v", again)
+	}
+	ali := c.create(backend, domain.AlipayApp, "ali", 300, domain.Order)
+	if ali.OrderString == "" || ali.RedirectURL != "" {
+		t.Fatalf("alipay app: %+v", ali)
+	}
+	// The stored payment keeps them until it is paid.
+	if got := c.payment(ali.ID()); got.OrderString != ali.OrderString {
+		t.Fatalf("stored: %+v", got)
+	}
+	for _, id := range []string{mini.ID(), app.ID()} {
+		if err := c.wechat.Pay(id); err != nil {
+			t.Fatal(err)
+		}
+		c.notifyWeChat(id)
+	}
+	if _, err := c.alipay.OpenOrder(ali.OrderString); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.alipay.PayTrade(ali.ID()); err != nil {
+		t.Fatal(err)
+	}
+	c.notifyAlipay(ali.ID())
+	for _, id := range []string{mini.ID(), app.ID(), ali.ID()} {
+		if got := c.payment(id); got.Status != domain.Succeeded || got.JSAPI != nil || got.WeChatApp != nil || got.OrderString != "" {
+			t.Fatalf("paid: %+v", got)
+		}
+	}
+	if c.balance("wechatpay:CNY") != 300 || c.balance("alipay:CNY") != 300 {
+		t.Fatalf("ledger: %d %d", c.balance("wechatpay:CNY"), c.balance("alipay:CNY"))
 	}
 }
 

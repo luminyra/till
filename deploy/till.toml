@@ -59,13 +59,16 @@ api_version = "2026-11-17.clover"
 #   public_key_file = "/etc/till/alipay/alipay_public_key.pem"
 #   notify_url = "https://pay.example.cn/alipay/notify"
 #   return_url = "https://shop.example.cn/paid"
-#   flows = ["alipay_page", "alipay_wap"]
+#   flows = ["alipay_page", "alipay_wap"]  # and "alipay_app", for mobile apps
 
-# WeChat Pay API v3: Native, H5 and JSAPI, in CNY.
+# WeChat Pay API v3: Native, H5 and JSAPI, and Mini Program and app
+# payments once their app IDs are set, in CNY.
 #   [wechatpay]
 #   mch_id = "1900000001"
 #   app_id = "wx..."
 #   jsapi_app_id = "wx..."  # the official account's, for JSAPI
+#   mini_program_app_id = "wx..."  # turns wechat_mini_program on
+#   mobile_app_id = "wx..."  # the mobile app's on the open platform; turns wechat_app on
 #   merchant_serial = "5157F09EFDC096DE15EBE81A47057A7232F1B8E1"
 #   private_key_file = "/etc/till/wechatpay/apiclient_key.pem"
 #   apiv3_key = "..."  # or TILL_WECHATPAY_APIV3_KEY

@@ -132,15 +132,34 @@ func (p *Payment) ApplySession(cs SessionState, now time.Time) Outcome {
 	return o
 }
 
-// ApplyCheckout records what the customer pays the payment's trade with:
-// a page to open, the URL of a QR code or the parameters of WeChat's
-// JSAPI. A payment that is final takes none, and ok is false.
-func (p *Payment) ApplyCheckout(redirectURL, codeURL string, jsapi *JSAPIParams, now time.Time) (o Outcome, ok bool) {
+// Checkout is what the customer pays a trade with: a page to open, the URL
+// of a QR code, the parameters of WeChat's JSAPI or Mini Program, or the
+// signed order that an app hands to Alipay's or WeChat's SDK.
+type Checkout struct {
+	// RedirectURL is the page to open: Alipay's cashier or WeChat Pay's H5.
+	RedirectURL string
+	// CodeURL is the content of WeChat Pay's Native QR code.
+	CodeURL string
+	// JSAPI are the parameters of WeChat Pay's JSAPI or Mini Program.
+	JSAPI *JSAPIParams
+	// OrderString is the signed order of Alipay's app payment.
+	OrderString string
+	// WeChatApp is what a mobile app pays WeChat Pay with.
+	WeChatApp *WeChatAppParams
+}
+
+func (p *Payment) setCheckout(c Checkout) {
+	p.RedirectURL, p.CodeURL, p.JSAPI, p.OrderString, p.WeChatApp = c.RedirectURL, c.CodeURL, c.JSAPI, c.OrderString, c.WeChatApp
+}
+
+// ApplyCheckout records what the customer pays the payment's trade with.
+// A payment that is final takes none, and ok is false.
+func (p *Payment) ApplyCheckout(c Checkout, now time.Time) (o Outcome, ok bool) {
 	if p.Status.Final() {
 		return o, false
 	}
 	old := *p
-	p.RedirectURL, p.CodeURL, p.JSAPI = redirectURL, codeURL, jsapi
+	p.setCheckout(c)
 	if p.Status == Pending {
 		p.Status = RequiresPayment
 	}
@@ -183,14 +202,14 @@ func (p *Payment) ApplyTrade(t TradeState, now time.Time) Outcome {
 	if p.Status == Succeeded && old.Status != Succeeded {
 		p.SucceededAt = now
 		// The payer has paid: what they paid with is no longer needed.
-		p.CodeURL, p.JSAPI = "", nil
+		p.setCheckout(Checkout{RedirectURL: p.RedirectURL})
 		o.Succeeded = true
 		events = append(events, event.PaymentSucceeded)
 	}
 	if p.Status == Canceled && old.Status != Canceled {
 		// What the customer would pay with is withdrawn; a trade paid all
 		// the same still succeeds, by notification or reconciliation.
-		p.RedirectURL, p.CodeURL, p.JSAPI = "", "", nil
+		p.setCheckout(Checkout{})
 		events = append(events, event.PaymentCanceled)
 	}
 	if p.FailureCode != "" && p.FailureCode != old.FailureCode {
@@ -270,7 +289,8 @@ func changed(a, b Payment) bool {
 		a.StripeCharge != b.StripeCharge || a.AmountRefunded != b.AmountRefunded || a.Fee != b.Fee ||
 		a.FailureCode != b.FailureCode || a.FailureMessage != b.FailureMessage || a.Disputed != b.Disputed ||
 		!a.SucceededAt.Equal(b.SucceededAt) || a.ProviderTrade != b.ProviderTrade || a.RedirectURL != b.RedirectURL ||
-		a.CodeURL != b.CodeURL || !reflect.DeepEqual(a.JSAPI, b.JSAPI)
+		a.CodeURL != b.CodeURL || !reflect.DeepEqual(a.JSAPI, b.JSAPI) || a.OrderString != b.OrderString ||
+		!reflect.DeepEqual(a.WeChatApp, b.WeChatApp)
 }
 
 // SubscriptionState is what Stripe says of a subscription.

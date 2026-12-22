@@ -85,6 +85,12 @@ stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }`, 1)
 		t.Fatalf("both: %v", err)
 	}
 
+	// Apps' flows: Alipay's when listed, WeChat Pay's with their app IDs.
+	if _, err := load(t, doc, map[string]string{"TILL_ALIPAY_FLOWS": "alipay_app", "TILL_WECHATPAY_FLOWS": "wechat_app,wechat_mini_program",
+		"TILL_WECHATPAY_MOBILE_APP_ID": "wx0000000000000004", "TILL_WECHATPAY_MINI_PROGRAM_APP_ID": "wx0000000000000003"}); err != nil {
+		t.Fatalf("apps: %v", err)
+	}
+
 	bad := map[string]struct {
 		doc string
 		env map[string]string
@@ -98,7 +104,7 @@ stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }`, 1)
 		"alipay modes":         {doc: doc, env: map[string]string{"TILL_ALIPAY_ROOT_CERT_FILE": "/nowhere.crt"}},
 		"alipay cert mode":     {doc: without(doc, "[alipay]", "public_key"), env: map[string]string{"TILL_ALIPAY_ALIPAY_CERT_FILE": "/nowhere.crt"}},
 		"alipay notify":        {doc: doc, env: map[string]string{"TILL_ALIPAY_NOTIFY_URL": "http://till.example.cn/n"}},
-		"alipay flows":         {doc: doc, env: map[string]string{"TILL_ALIPAY_FLOWS": "alipay_app"}},
+		"alipay flows":         {doc: doc, env: map[string]string{"TILL_ALIPAY_FLOWS": "alipay_face"}},
 		"alipay return":        {doc: doc, env: map[string]string{"TILL_ALIPAY_RETURN_URL": "ftp://x"}},
 		"alipay path":          {doc: doc, env: map[string]string{"TILL_ALIPAY_NOTIFY_PATH": "notify"}},
 		"same path":            {doc: doc, env: map[string]string{"TILL_ALIPAY_NOTIFY_PATH": "/wechatpay/notify"}},
@@ -111,7 +117,9 @@ stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }`, 1)
 		"wechat no verifier":   {doc: without(doc, "[wechatpay]", "platform_cert_file")},
 		"wechat cert file":     {doc: doc, env: map[string]string{"TILL_WECHATPAY_PLATFORM_CERT_FILE": "/nowhere.pem"}},
 		"wechat private":       {doc: doc, env: map[string]string{"TILL_WECHATPAY_PRIVATE_KEY_FILE": "/nowhere.pem"}},
-		"wechat flows":         {doc: doc, env: map[string]string{"TILL_WECHATPAY_FLOWS": "wechat_app"}},
+		"wechat flows":         {doc: doc, env: map[string]string{"TILL_WECHATPAY_FLOWS": "wechat_code"}},
+		"wechat mini program":  {doc: doc, env: map[string]string{"TILL_WECHATPAY_FLOWS": "wechat_mini_program"}},
+		"wechat mobile app":    {doc: doc, env: map[string]string{"TILL_WECHATPAY_FLOWS": "wechat_app"}},
 		"wechat base":          {doc: doc, env: map[string]string{"TILL_WECHATPAY_BASE_URL": "nowhere"}},
 		"trade timeout":        {doc: doc, env: map[string]string{"TILL_PAYMENTS_TRADE_TIMEOUT": "100h"}},
 		"partial stripe":       {doc: doc, env: map[string]string{"TILL_STRIPE_WEBHOOK_SECRETS": "whsec_abc"}},

@@ -7,6 +7,10 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- WeChat Pay in Mini Programs (`wechat_mini_program`, whose `jsapi` a Mini Program passes to `wx.requestPayment`) and in mobile apps (`wechat_app`, whose `wechat_app` is the signed `PayReq` of WeChat's OpenSDK), turned on by `wechatpay.mini_program_app_id` and `wechatpay.mobile_app_id`; and Alipay's app payment (`alipay_app`, alipay.trade.app.pay), whose `order_string` goes to Alipay's SDK, turned on by listing it in `alipay.flows`. `cmd/china-fake` takes them. An existing database needs `ALTER TABLE payments ADD COLUMN order_string TEXT NOT NULL DEFAULT '', ADD COLUMN wechat_app JSONB NULL;`.
+
 ## [0.10.1] - 2026-12-22
 
 Released as `v0.10.1`.

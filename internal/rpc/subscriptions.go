@@ -252,10 +252,10 @@ func BalancePush(b service.Balance, e *service.Entry) *paymentv1.BalancePush {
 }
 
 // PaymentPush returns the push of a payment, without its client secret or
-// WeChat Pay's signed JSAPI parameters.
+// the signed parameters and orders of WeChat Pay and Alipay.
 func PaymentPush(p domain.Payment) *paymentv1.PaymentPush {
 	out := PaymentProto(p)
-	out.ClientSecret, out.Jsapi = "", nil
+	out.ClientSecret, out.Jsapi, out.OrderString, out.WechatApp = "", nil, "", nil
 	return &paymentv1.PaymentPush{Payment: out}
 }
 

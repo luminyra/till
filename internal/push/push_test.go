@@ -83,7 +83,8 @@ func TestPushes(t *testing.T) {
 	p := start(t, push.Config{Router: func(context.Context) (push.Router, error) { return r, nil }, Credit: credit})
 	p.Balance("shop", "alice", "USD", "grant:shop:g1")
 	p.Payment(domain.Payment{Root: writ.NewRoot("pay_1"), App: "shop", Customer: "alice", Purpose: domain.Order, Status: domain.RequiresPayment,
-		Amount: 100, Currency: "USD", ClientSecret: "pi_secret"})
+		Amount: 100, Currency: "USD", ClientSecret: "pi_secret",
+		OrderString: "app_id=1&sign=2", WeChatApp: &domain.WeChatAppParams{Sign: "s"}, JSAPI: &domain.JSAPIParams{PaySign: "p"}})
 	p.Subscription(domain.Subscription{Root: writ.NewRoot("sub_1"), App: "shop", Customer: "a:b", Plan: "pro", Status: domain.SubIncomplete,
 		ClientSecret: "pi_secret"})
 	p.Balance("shop", "broke", "USD", "")
@@ -106,7 +107,8 @@ func TestPushes(t *testing.T) {
 		t.Fatalf("balance %v, %v", &b, err)
 	}
 	var pay paymentv1.PaymentPush
-	if err := proto.Unmarshal(got[1].frame.Payload, &pay); err != nil || pay.Payment.GetId() != "pay_1" || pay.Payment.ClientSecret != "" {
+	if err := proto.Unmarshal(got[1].frame.Payload, &pay); err != nil || pay.Payment.GetId() != "pay_1" || pay.Payment.ClientSecret != "" ||
+		pay.Payment.OrderString != "" || pay.Payment.WechatApp != nil || pay.Payment.Jsapi != nil {
 		t.Fatalf("payment %v, %v", &pay, err)
 	}
 	var sub paymentv1.SubscriptionPush

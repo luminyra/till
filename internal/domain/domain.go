@@ -100,19 +100,27 @@ const (
 	// WeChatJSAPI is WeChat Pay inside WeChat, in an official account's
 	// pages, for a payer known by their openid.
 	WeChatJSAPI Flow = "wechat_jsapi"
+	// AlipayApp is Alipay's app payment, alipay.trade.app.pay.
+	AlipayApp Flow = "alipay_app"
+	// WeChatMiniProgram is WeChat Pay in a Mini Program,
+	// wx.requestPayment, for a payer known by their openid.
+	WeChatMiniProgram Flow = "wechat_mini_program"
+	// WeChatApp is WeChat Pay in a mobile app, through WeChat's OpenSDK.
+	WeChatApp Flow = "wechat_app"
 )
 
 // Flows are the flows till knows.
-var Flows = []Flow{IntentFlow, CheckoutFlow, AlipayPage, AlipayWap, WeChatNative, WeChatH5, WeChatJSAPI}
+var Flows = []Flow{IntentFlow, CheckoutFlow, AlipayPage, AlipayWap, AlipayApp, WeChatNative, WeChatH5, WeChatJSAPI,
+	WeChatMiniProgram, WeChatApp}
 
 // Provider returns the provider of a flow; empty for an unknown flow.
 func (f Flow) Provider() Provider {
 	switch f {
 	case IntentFlow, CheckoutFlow:
 		return Stripe
-	case AlipayPage, AlipayWap:
+	case AlipayPage, AlipayWap, AlipayApp:
 		return Alipay
-	case WeChatNative, WeChatH5, WeChatJSAPI:
+	case WeChatNative, WeChatH5, WeChatJSAPI, WeChatMiniProgram, WeChatApp:
 		return WeChatPay
 	}
 	return ""
@@ -122,7 +130,8 @@ func (f Flow) Provider() Provider {
 const CNY = "CNY"
 
 // JSAPIParams are what WeChat's JSAPI, WeixinJSBridge's
-// getBrandWCPayRequest or wx.chooseWXPay, needs to pay.
+// getBrandWCPayRequest or wx.chooseWXPay, needs to pay, and a Mini
+// Program's wx.requestPayment, which takes all but AppID.
 type JSAPIParams struct {
 	AppID     string `json:"appId"`
 	TimeStamp string `json:"timeStamp"`
@@ -130,6 +139,18 @@ type JSAPIParams struct {
 	Package   string `json:"package"`
 	SignType  string `json:"signType"`
 	PaySign   string `json:"paySign"`
+}
+
+// WeChatAppParams are the PayReq that a mobile app sends with WeChat's
+// OpenSDK.
+type WeChatAppParams struct {
+	AppID     string `json:"appId"`
+	PartnerID string `json:"partnerId"`
+	PrepayID  string `json:"prepayId"`
+	Package   string `json:"package"`
+	NonceStr  string `json:"nonceStr"`
+	TimeStamp string `json:"timeStamp"`
+	Sign      string `json:"sign"`
 }
 
 // Status is where a payment stands.
@@ -186,11 +207,16 @@ type Payment struct {
 	RedirectURL string
 	// CodeURL is the weixin:// URL of WeChat Pay's Native QR code.
 	CodeURL string
-	// JSAPI are the parameters of WeChat Pay's JSAPI.
+	// JSAPI are the parameters of WeChat Pay's JSAPI or Mini Program.
 	JSAPI *JSAPIParams
+	// OrderString is the signed order of Alipay's app payment.
+	OrderString string
+	// WeChatApp is what a mobile app pays WeChat Pay with.
+	WeChatApp *WeChatAppParams
 	// ClientIP is the payer's IP address, which WeChat Pay's H5 needs.
 	ClientIP string
-	// PayerOpenID is the payer's openid, which WeChat Pay's JSAPI needs.
+	// PayerOpenID is the payer's openid, which WeChat Pay's JSAPI and Mini
+	// Program need.
 	PayerOpenID string
 	// ExpiresAt is when an Alipay or WeChat Pay trade can no longer be
 	// paid; zero for Stripe.
@@ -229,7 +255,8 @@ type PaymentRequest struct {
 	// ClientIP is the payer's IP address, for WeChat Pay's H5. A retry
 	// may come from another address: it is not part of the request's hash.
 	ClientIP string
-	// PayerOpenID is the payer's openid, for WeChat Pay's JSAPI.
+	// PayerOpenID is the payer's openid, for WeChat Pay's JSAPI and Mini
+	// Program.
 	PayerOpenID string
 	// Pack buys a credit pack. The service fills in Amount, Currency,
 	// Credit and CreditCurrency from it.
@@ -267,7 +294,7 @@ func (r PaymentRequest) Validate() error {
 	case r.Purpose != Order && r.Purpose != TopUp:
 		return invalid("purpose must be order or top_up")
 	case r.Flow.Provider() == "":
-		return invalid("flow must be payment_intent, checkout, alipay_page, alipay_wap, wechat_native, wechat_h5 or wechat_jsapi")
+		return invalid("flow must be payment_intent, checkout, alipay_page, alipay_wap, alipay_app, wechat_native, wechat_h5, wechat_jsapi, wechat_mini_program or wechat_app")
 	case r.Amount <= 0 || r.Amount > 99_999_999:
 		return invalid("amount must be from 1 to 99999999 in the currency's smallest unit")
 	case !ValidCurrency(r.Currency):
@@ -288,10 +315,12 @@ func (r PaymentRequest) Validate() error {
 		return invalid("Alipay and WeChat Pay take payments in CNY alone")
 	case r.Flow == WeChatH5 && !validIP(r.ClientIP):
 		return invalid("wechat_h5 needs client_ip, the payer's IP address")
-	case r.Flow == WeChatJSAPI && (r.PayerOpenID == "" || len(r.PayerOpenID) > 128 || !keyPattern.MatchString(r.PayerOpenID)):
+	case r.Flow == WeChatJSAPI && !keyPattern.MatchString(r.PayerOpenID):
 		return invalid("wechat_jsapi needs payer_openid, the payer's openid in the official account")
-	case r.Flow != WeChatJSAPI && r.PayerOpenID != "":
-		return invalid("payer_openid is for wechat_jsapi alone")
+	case r.Flow == WeChatMiniProgram && !keyPattern.MatchString(r.PayerOpenID):
+		return invalid("wechat_mini_program needs payer_openid, the payer's openid in the Mini Program")
+	case r.Flow != WeChatJSAPI && r.Flow != WeChatMiniProgram && r.PayerOpenID != "":
+		return invalid("payer_openid is for wechat_jsapi and wechat_mini_program alone")
 	}
 	return ValidMetadata(r.Metadata)
 }

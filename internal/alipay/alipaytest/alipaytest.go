@@ -3,8 +3,9 @@
 // alipay.trade.close, alipay.trade.refund and
 // alipay.trade.fastpay.refund.query, with the requests' RSA2 signatures
 // checked and the answers signed, as Alipay signs them; the cashier of
-// alipay.trade.page.pay and alipay.trade.wap.pay, which makes a trade when
-// a customer opens it; and Alipay's signed asynchronous notifications.
+// alipay.trade.page.pay and alipay.trade.wap.pay, and Alipay's app, which
+// takes the signed order of alipay.trade.app.pay, which make a trade when a
+// customer opens them; and Alipay's signed asynchronous notifications.
 package alipaytest
 
 import (
@@ -71,7 +72,8 @@ type Trade struct {
 	Status              string
 	Method              string
 	Refunds             map[string]int64
-	// Subject, NotifyURL and ReturnURL are what the cashier's URL named.
+	// Subject, NotifyURL and ReturnURL are what the cashier's URL or the
+	// app's order named.
 	Subject, NotifyURL, ReturnURL string
 	// Opened is when the cashier was first opened.
 	Opened time.Time
@@ -141,12 +143,12 @@ func AlipayPublicKeyPEM() string {
 // Gateway returns the fake gateway's URL.
 func (s *Server) Gateway() string { return s.URL + "/gateway.do" }
 
-// Config returns the configuration of a channel of the fake, with both
-// cashiers on.
+// Config returns the configuration of a channel of the fake, with every
+// flow on.
 func (s *Server) Config() alipay.Config {
 	return alipay.Config{AppID: AppID, SellerID: SellerID, PrivateKey: AppPrivateKey(), PublicKey: AlipayPublicKey(),
 		Gateway: s.Gateway(), NotifyURL: "https://till.example/alipay/notify", ReturnURL: "https://shop.example/paid",
-		Page: true, Wap: true, HTTP: s.Client(), Now: s.Now}
+		Page: true, Wap: true, App: true, HTTP: s.Client(), Now: s.Now}
 }
 
 // Channel returns a channel of the fake.
@@ -198,9 +200,29 @@ func (s *Server) Open(redirectURL string) (Trade, error) {
 	if err != nil {
 		return Trade{}, err
 	}
-	q := u.Query()
+	return s.open(u.Query())
+}
+
+// OpenOrder is Alipay's app taking the signed order string that a mobile
+// app handed to Alipay's SDK: its signature is checked and its trade made.
+func (s *Server) OpenOrder(orderString string) (Trade, error) {
+	q, err := url.ParseQuery(orderString)
+	if err != nil {
+		return Trade{}, err
+	}
+	if q.Get("method") != "alipay.trade.app.pay" {
+		return Trade{}, fmt.Errorf("alipaytest: not an app's order: method %q", q.Get("method"))
+	}
+	return s.open(q)
+}
+
+// products are the product codes of the methods that open a cashier.
+var products = map[string]string{"alipay.trade.page.pay": "FAST_INSTANT_TRADE_PAY", "alipay.trade.wap.pay": "QUICK_WAP_WAY",
+	"alipay.trade.app.pay": "QUICK_MSECURITY_PAY"}
+
+func (s *Server) open(q url.Values) (Trade, error) {
 	if q.Get("app_id") != AppID || !provider.Verify(&AppPrivateKey().PublicKey, alipay.SignContent(q, false), q.Get("sign")) {
-		return Trade{}, fmt.Errorf("alipaytest: the cashier's URL is not signed by the application")
+		return Trade{}, fmt.Errorf("alipaytest: the order is not signed by the application")
 	}
 	var biz struct {
 		OutTradeNo  string `json:"out_trade_no"`
@@ -211,6 +233,12 @@ func (s *Server) Open(redirectURL string) (Trade, error) {
 	}
 	if err := json.Unmarshal([]byte(q.Get("biz_content")), &biz); err != nil {
 		return Trade{}, err
+	}
+	if product := products[q.Get("method")]; product == "" || biz.ProductCode != product {
+		return Trade{}, fmt.Errorf("alipaytest: %s with the product code %q", q.Get("method"), biz.ProductCode)
+	}
+	if q.Get("method") == "alipay.trade.app.pay" && strings.ContainsAny(biz.Subject, "/=&") {
+		return Trade{}, fmt.Errorf("alipaytest: an app's order takes no /, = or & in its subject %q", biz.Subject)
 	}
 	amount, err := provider.Fen(biz.TotalAmount)
 	if err != nil {

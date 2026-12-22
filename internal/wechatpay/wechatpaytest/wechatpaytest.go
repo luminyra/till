@@ -38,12 +38,14 @@ import (
 
 // The fake's merchant.
 const (
-	MerchantID     = "1900000001"
-	AppID          = "wx0000000000000001"
-	JSAPIAppID     = "wx0000000000000002"
-	MerchantSerial = "5157F09EFDC096DE15EBE81A47057A7232F1B8E1"
-	APIv3Key       = "0123456789abcdef0123456789ABCDEF"
-	PublicKeyID    = "PUB_KEY_ID_0119000000012026121700000000000001"
+	MerchantID       = "1900000001"
+	AppID            = "wx0000000000000001"
+	JSAPIAppID       = "wx0000000000000002"
+	MiniProgramAppID = "wx0000000000000003"
+	MobileAppID      = "wx0000000000000004"
+	MerchantSerial   = "5157F09EFDC096DE15EBE81A47057A7232F1B8E1"
+	APIv3Key         = "0123456789abcdef0123456789ABCDEF"
+	PublicKeyID      = "PUB_KEY_ID_0119000000012026121700000000000001"
 )
 
 var (
@@ -211,10 +213,11 @@ func (s *Server) Refund(outRefundNo string) (Refund, bool) {
 // Config returns the configuration of a channel of the fake, with every
 // flow on and both of WeChat Pay's keys trusted.
 func (s *Server) Config() wechatpay.Config {
-	return wechatpay.Config{MerchantID: MerchantID, AppID: AppID, JSAPIAppID: JSAPIAppID, MerchantSerial: MerchantSerial,
+	return wechatpay.Config{MerchantID: MerchantID, AppID: AppID, JSAPIAppID: JSAPIAppID,
+		MiniProgramAppID: MiniProgramAppID, MobileAppID: MobileAppID, MerchantSerial: MerchantSerial,
 		PrivateKey: MerchantKey(), APIv3Key: APIv3Key, PublicKeyID: PublicKeyID, PublicKey: PublicKey(),
 		PlatformCerts: []*x509.Certificate{PlatformCert()}, NotifyURL: "https://till.example/wechatpay/notify",
-		BaseURL: s.URL, Native: true, H5: true, JSAPI: true, HTTP: s.Client(), Now: s.Now}
+		BaseURL: s.URL, Native: true, H5: true, JSAPI: true, MiniProgram: true, App: true, HTTP: s.Client(), Now: s.Now}
 }
 
 // Channel returns a channel of the fake.
@@ -481,8 +484,10 @@ func (s *Server) place(w http.ResponseWriter, kind string, body []byte) {
 		req.Amount.Currency != "CNY", req.NotifyURL == "", req.Description == "":
 		s.reply(w, http.StatusBadRequest, errorBody("PARAM_ERROR", "参数错误"))
 		return
-	case kind == "jsapi" && (req.AppID != JSAPIAppID || req.Payer == nil || req.Payer.OpenID == ""),
-		kind != "jsapi" && req.AppID != AppID:
+	case kind == "jsapi" && req.AppID != JSAPIAppID && req.AppID != MiniProgramAppID,
+		kind == "jsapi" && (req.Payer == nil || req.Payer.OpenID == ""),
+		kind == "app" && req.AppID != MobileAppID,
+		kind != "jsapi" && kind != "app" && req.AppID != AppID:
 		s.reply(w, http.StatusBadRequest, errorBody("APPID_MCHID_NOT_MATCH", "appid和mch_id不匹配"))
 		return
 	case kind == "h5" && (req.SceneInfo == nil || req.SceneInfo.IP == ""):
@@ -507,7 +512,7 @@ func (s *Server) place(w http.ResponseWriter, kind string, body []byte) {
 			o.OpenID = req.Payer.OpenID
 		}
 		s.orders[req.OutTradeNo] = o
-	case o.Amount != req.Amount.Total || o.Kind != kind:
+	case o.Amount != req.Amount.Total || o.Kind != kind || o.AppID != req.AppID:
 		s.reply(w, http.StatusBadRequest, errorBody("INVALID_REQUEST", "201 商户订单号重复"))
 		return
 	case o.State == "SUCCESS":

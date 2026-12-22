@@ -1,5 +1,5 @@
 // Package wechatpay is till's client of WeChat Pay's API v3: Native (QR
-// code), H5 and JSAPI orders, their query and close, refunds and their
+// code), H5, JSAPI, Mini Program and app orders, their query and close, refunds and their
 // query, and the verification and decryption of WeChat Pay's
 // notifications. Requests are signed with the merchant's key
 // (WECHATPAY2-SHA256-RSA2048); answers and notifications are verified with
@@ -58,6 +58,9 @@ type Config struct {
 	// AppID is the appid that Native and H5 orders are made for; JSAPIAppID
 	// that of JSAPI's official account, AppID when empty.
 	AppID, JSAPIAppID string
+	// MiniProgramAppID is the Mini Program's appid, and MobileAppID the
+	// mobile app's on WeChat's open platform; each flow needs its own.
+	MiniProgramAppID, MobileAppID string
 	// MerchantSerial is the serial number of the merchant's API
 	// certificate, whose key PrivateKey is.
 	MerchantSerial string
@@ -77,12 +80,23 @@ type Config struct {
 	NotifyURL string
 	// BaseURL is WeChat Pay's API; empty means BaseURL.
 	BaseURL string
-	// Native, H5 and JSAPI turn the flows on.
-	Native, H5, JSAPI bool
+	// Native, H5, JSAPI, MiniProgram and App turn the flows on.
+	Native, H5, JSAPI, MiniProgram, App bool
 	// HTTP sends the requests; nil uses a client with a 30 second timeout.
 	HTTP *http.Client
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Nonce returns the random string of a payer's parameters; nil means
+	// crypto/rand.Text.
+	Nonce func() string
+}
+
+// nonce returns a random string of at most 32 characters.
+func (c Config) nonce() string {
+	if c.Nonce != nil {
+		return c.Nonce()
+	}
+	return rand.Text()
 }
 
 type verifier struct {
@@ -111,6 +125,8 @@ func New(cfg Config) (*Channel, error) {
 		return nil, errors.New("wechatpay: the APIv3 key must be 32 bytes")
 	case cfg.NotifyURL == "":
 		return nil, errors.New("wechatpay: notify URL is required")
+	case cfg.MiniProgram && cfg.MiniProgramAppID == "" || cfg.App && cfg.MobileAppID == "":
+		return nil, errors.New("wechatpay: the Mini Program and app flows need their app IDs")
 	case cfg.PublicKeyID != "" && (!strings.HasPrefix(cfg.PublicKeyID, PublicKeyPrefix) || cfg.PublicKey == nil):
 		return nil, errors.New("wechatpay: a public key needs its ID, PUB_KEY_ID_")
 	}
@@ -161,6 +177,10 @@ func (c *Channel) Supports(f domain.Flow) bool {
 		return c.cfg.H5
 	case domain.WeChatJSAPI:
 		return c.cfg.JSAPI
+	case domain.WeChatMiniProgram:
+		return c.cfg.MiniProgram
+	case domain.WeChatApp:
+		return c.cfg.App
 	}
 	return false
 }
@@ -172,19 +192,24 @@ type Amount struct {
 	Currency string `json:"currency,omitempty"`
 }
 
-// Create places a Native, H5 or JSAPI order. WeChat Pay answers an order
+// Create places an order; a Mini Program's is a JSAPI order of its appid. WeChat Pay answers an order
 // placed again, with the same out_trade_no and parameters, with the same
 // trade.
-func (c *Channel) Create(ctx context.Context, o provider.Order) (provider.Checkout, error) {
+func (c *Channel) Create(ctx context.Context, o provider.Order) (domain.Checkout, error) {
 	if !c.Supports(o.Flow) {
-		return provider.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "FLOW_DISABLED", Message: string(o.Flow) + " is not turned on"}
+		return domain.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "FLOW_DISABLED", Message: string(o.Flow) + " is not turned on"}
 	}
 	if o.Currency != domain.CNY || o.Amount <= 0 {
-		return provider.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "INVALID_AMOUNT", Message: "WeChat Pay takes positive amounts of CNY"}
+		return domain.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "INVALID_AMOUNT", Message: "WeChat Pay takes positive amounts of CNY"}
 	}
 	app := c.cfg.AppID
-	if o.Flow == domain.WeChatJSAPI {
+	switch o.Flow {
+	case domain.WeChatJSAPI:
 		app = c.cfg.JSAPIAppID
+	case domain.WeChatMiniProgram:
+		app = c.cfg.MiniProgramAppID
+	case domain.WeChatApp:
+		app = c.cfg.MobileAppID
 	}
 	order := map[string]any{
 		"appid": app, "mchid": c.cfg.MerchantID, "description": truncateBytes(cmp.Or(o.Description, "Payment"), 127),
@@ -200,23 +225,25 @@ func (c *Channel) Create(ctx context.Context, o provider.Order) (provider.Checko
 	case domain.WeChatH5:
 		ip, err := netip.ParseAddr(o.ClientIP)
 		if err != nil {
-			return provider.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "PARAM_ERROR", Message: "H5 needs the payer's IP address"}
+			return domain.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "PARAM_ERROR", Message: "H5 needs the payer's IP address"}
 		}
 		order["scene_info"] = map[string]any{"payer_client_ip": ip.Unmap().String(), "h5_info": map[string]string{"type": "Wap"}}
 		path = "/v3/pay/transactions/h5"
-	case domain.WeChatJSAPI:
+	case domain.WeChatApp:
+		path = "/v3/pay/transactions/app"
+	case domain.WeChatJSAPI, domain.WeChatMiniProgram:
 		if o.OpenID == "" {
-			return provider.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "PARAM_ERROR", Message: "JSAPI needs the payer's openid"}
+			return domain.Checkout{}, &provider.Error{Provider: domain.WeChatPay, Code: "PARAM_ERROR", Message: "JSAPI and the Mini Program need the payer's openid"}
 		}
 		order["payer"] = map[string]string{"openid": o.OpenID}
 		path = "/v3/pay/transactions/jsapi"
 	}
 	status, body, err := c.call(ctx, http.MethodPost, path, order)
 	if err != nil {
-		return provider.Checkout{}, err
+		return domain.Checkout{}, err
 	}
 	if status != http.StatusOK {
-		return provider.Checkout{}, c.failure(status, body)
+		return domain.Checkout{}, c.failure(status, body)
 	}
 	var prepay struct {
 		CodeURL  string `json:"code_url"`
@@ -224,29 +251,46 @@ func (c *Channel) Create(ctx context.Context, o provider.Order) (provider.Checko
 		PrepayID string `json:"prepay_id"`
 	}
 	if err := json.Unmarshal(body, &prepay); err != nil {
-		return provider.Checkout{}, c.untrusted("the order's answer cannot be read")
+		return domain.Checkout{}, c.untrusted("the order's answer cannot be read")
 	}
 	switch {
 	case o.Flow == domain.WeChatNative && prepay.CodeURL != "":
-		return provider.Checkout{CodeURL: prepay.CodeURL}, nil
+		return domain.Checkout{CodeURL: prepay.CodeURL}, nil
 	case o.Flow == domain.WeChatH5 && prepay.H5URL != "":
-		return provider.Checkout{RedirectURL: prepay.H5URL}, nil
-	case o.Flow == domain.WeChatJSAPI && prepay.PrepayID != "":
+		return domain.Checkout{RedirectURL: prepay.H5URL}, nil
+	case o.Flow == domain.WeChatApp && prepay.PrepayID != "":
+		params, err := c.AppParams(app, prepay.PrepayID)
+		if err != nil {
+			return domain.Checkout{}, err
+		}
+		return domain.Checkout{WeChatApp: &params}, nil
+	case (o.Flow == domain.WeChatJSAPI || o.Flow == domain.WeChatMiniProgram) && prepay.PrepayID != "":
 		params, err := c.JSAPIParams(app, prepay.PrepayID)
 		if err != nil {
-			return provider.Checkout{}, err
+			return domain.Checkout{}, err
 		}
-		return provider.Checkout{JSAPI: &params}, nil
+		return domain.Checkout{JSAPI: &params}, nil
 	}
-	return provider.Checkout{}, c.untrusted("the order's answer has nothing to pay with")
+	return domain.Checkout{}, c.untrusted("the order's answer has nothing to pay with")
 }
 
-// JSAPIParams signs the parameters of JSAPI's payment of a prepay_id.
+// JSAPIParams signs the parameters of the payment of a prepay_id by JSAPI or
+// by a Mini Program's wx.requestPayment, which are signed alike.
 func (c *Channel) JSAPIParams(appID, prepayID string) (domain.JSAPIParams, error) {
-	p := domain.JSAPIParams{AppID: appID, TimeStamp: strconv.FormatInt(c.cfg.Now().Unix(), 10), NonceStr: rand.Text(),
+	p := domain.JSAPIParams{AppID: appID, TimeStamp: strconv.FormatInt(c.cfg.Now().Unix(), 10), NonceStr: c.cfg.nonce(),
 		Package: "prepay_id=" + prepayID, SignType: "RSA"}
 	sig, err := provider.Sign(c.cfg.PrivateKey, []byte(p.AppID+"\n"+p.TimeStamp+"\n"+p.NonceStr+"\n"+p.Package+"\n"))
 	p.PaySign = sig
+	return p, err
+}
+
+// AppParams signs the PayReq that a mobile app pays a prepay_id with. What
+// is signed is the prepay_id itself, not the package.
+func (c *Channel) AppParams(appID, prepayID string) (domain.WeChatAppParams, error) {
+	p := domain.WeChatAppParams{AppID: appID, PartnerID: c.cfg.MerchantID, PrepayID: prepayID, Package: "Sign=WXPay",
+		NonceStr: c.cfg.nonce(), TimeStamp: strconv.FormatInt(c.cfg.Now().Unix(), 10)}
+	sig, err := provider.Sign(c.cfg.PrivateKey, []byte(p.AppID+"\n"+p.TimeStamp+"\n"+p.NonceStr+"\n"+p.PrepayID+"\n"))
+	p.Sign = sig
 	return p, err
 }
 
@@ -398,7 +442,8 @@ func TradeStatus(s string) provider.TradeStatus {
 }
 
 func (c *Channel) ours(t Transaction) bool {
-	return t.MerchantID == c.cfg.MerchantID && (t.AppID == c.cfg.AppID || t.AppID == c.cfg.JSAPIAppID)
+	return t.MerchantID == c.cfg.MerchantID && t.AppID != "" &&
+		(t.AppID == c.cfg.AppID || t.AppID == c.cfg.JSAPIAppID || t.AppID == c.cfg.MiniProgramAppID || t.AppID == c.cfg.MobileAppID)
 }
 
 // Query reads an order by out_trade_no.

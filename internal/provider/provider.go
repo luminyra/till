@@ -28,7 +28,7 @@ type Channel interface {
 	// Create makes the trade of an order, or makes it again with the same
 	// out_trade_no and parameters, which the provider answers with the same
 	// trade, and returns what the customer pays with.
-	Create(ctx context.Context, o Order) (Checkout, error)
+	Create(ctx context.Context, o Order) (domain.Checkout, error)
 	// Query reads the trade of an order.
 	Query(ctx context.Context, orderID string) (Trade, error)
 	// Close closes a trade that was not paid, so that it can no longer be.
@@ -62,20 +62,10 @@ type Order struct {
 	ReturnURL, CancelURL string
 	// ClientIP is the payer's address, for WeChat Pay's H5.
 	ClientIP string
-	// OpenID is the payer's openid, for WeChat Pay's JSAPI.
+	// OpenID is the payer's openid, for WeChat Pay's JSAPI and Mini Program.
 	OpenID string
 	// ExpiresAt is when the trade can no longer be paid.
 	ExpiresAt time.Time
-}
-
-// Checkout is what the customer pays with.
-type Checkout struct {
-	// RedirectURL is the page to open: Alipay's cashier or WeChat Pay's H5.
-	RedirectURL string
-	// CodeURL is the content of WeChat Pay's Native QR code.
-	CodeURL string
-	// JSAPI are the parameters of WeChat Pay's JSAPI.
-	JSAPI *domain.JSAPIParams
 }
 
 // TradeStatus is where a trade stands.

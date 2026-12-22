@@ -1,6 +1,7 @@
 // Package alipay is till's client of Alipay's open platform: the cashier
 // for computers (alipay.trade.page.pay) and for phones' browsers
-// (alipay.trade.wap.pay), trade query and close, refunds and their query,
+// (alipay.trade.wap.pay), the signed orders of app payments
+// (alipay.trade.app.pay), trade query and close, refunds and their query,
 // and the verification of Alipay's asynchronous notifications. Requests are
 // signed with RSA2, SHA256withRSA, and Alipay's answers and notifications
 // verified with Alipay's public key, given as a key or, in certificate
@@ -67,8 +68,9 @@ type Config struct {
 	// ReturnURL is where the customer goes back once paid, unless the
 	// payment names its own success_url.
 	ReturnURL string
-	// Page and Wap turn the cashiers for computers and for phones on.
-	Page, Wap bool
+	// Page and Wap turn the cashiers for computers and for phones on, and
+	// App the payments in mobile apps.
+	Page, Wap, App bool
 	// HTTP sends the requests; nil uses a client with a 30 second timeout.
 	HTTP *http.Client
 	// Now is the clock; nil means time.Now.
@@ -134,25 +136,39 @@ func (c *Channel) Provider() domain.Provider { return domain.Alipay }
 
 // Supports reports whether the channel's configuration turns f on.
 func (c *Channel) Supports(f domain.Flow) bool {
-	return f == domain.AlipayPage && c.cfg.Page || f == domain.AlipayWap && c.cfg.Wap
+	switch f {
+	case domain.AlipayPage:
+		return c.cfg.Page
+	case domain.AlipayWap:
+		return c.cfg.Wap
+	case domain.AlipayApp:
+		return c.cfg.App
+	}
+	return false
 }
 
-// Create returns the signed URL of Alipay's cashier. Alipay makes the trade
-// when the customer opens it, so Create calls nothing.
-func (c *Channel) Create(_ context.Context, o provider.Order) (provider.Checkout, error) {
+// Create returns the signed URL of Alipay's cashier, or the signed order
+// that an app hands to Alipay's SDK. Alipay makes the trade when the
+// customer opens either, so Create calls nothing.
+func (c *Channel) Create(_ context.Context, o provider.Order) (domain.Checkout, error) {
 	if !c.Supports(o.Flow) {
-		return provider.Checkout{}, &provider.Error{Provider: domain.Alipay, Code: "FLOW_DISABLED", Message: string(o.Flow) + " is not turned on"}
+		return domain.Checkout{}, &provider.Error{Provider: domain.Alipay, Code: "FLOW_DISABLED", Message: string(o.Flow) + " is not turned on"}
 	}
 	if o.Currency != domain.CNY || o.Amount <= 0 {
-		return provider.Checkout{}, &provider.Error{Provider: domain.Alipay, Code: "INVALID_AMOUNT", Message: "Alipay takes positive amounts of CNY"}
+		return domain.Checkout{}, &provider.Error{Provider: domain.Alipay, Code: "INVALID_AMOUNT", Message: "Alipay takes positive amounts of CNY"}
 	}
-	method, product := "alipay.trade.page.pay", "FAST_INSTANT_TRADE_PAY"
-	if o.Flow == domain.AlipayWap {
+	method, product, subject := "alipay.trade.page.pay", "FAST_INSTANT_TRADE_PAY", cmp.Or(o.Description, "Payment")
+	switch o.Flow {
+	case domain.AlipayWap:
 		method, product = "alipay.trade.wap.pay", "QUICK_WAP_WAY"
+	case domain.AlipayApp:
+		method, product = "alipay.trade.app.pay", "QUICK_MSECURITY_PAY"
+		// Alipay takes no /, = or & in the subject of an app's order.
+		subject = strings.NewReplacer("/", " ", "=", " ", "&", " ").Replace(subject)
 	}
 	returnURL := cmp.Or(o.ReturnURL, c.cfg.ReturnURL)
 	biz := map[string]string{
-		"out_trade_no": o.ID, "product_code": product, "subject": truncate(cmp.Or(o.Description, "Payment"), 256),
+		"out_trade_no": o.ID, "product_code": product, "subject": truncate(subject, 256),
 		"total_amount": provider.Yuan(o.Amount),
 	}
 	if !o.ExpiresAt.IsZero() {
@@ -165,16 +181,19 @@ func (c *Channel) Create(_ context.Context, o provider.Order) (provider.Checkout
 	}
 	params, err := c.params(method, biz)
 	if err != nil {
-		return provider.Checkout{}, err
+		return domain.Checkout{}, err
 	}
 	params.Set("notify_url", c.cfg.NotifyURL)
-	if returnURL != "" {
+	if returnURL != "" && o.Flow != domain.AlipayApp {
 		params.Set("return_url", returnURL)
 	}
 	if err := c.sign(params); err != nil {
-		return provider.Checkout{}, err
+		return domain.Checkout{}, err
 	}
-	return provider.Checkout{RedirectURL: c.cfg.Gateway + "?" + params.Encode()}, nil
+	if o.Flow == domain.AlipayApp {
+		return domain.Checkout{OrderString: params.Encode()}, nil
+	}
+	return domain.Checkout{RedirectURL: c.cfg.Gateway + "?" + params.Encode()}, nil
 }
 
 func truncate(s string, runes int) string {

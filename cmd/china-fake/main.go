@@ -1,7 +1,7 @@
 // Command china-fake is a fake of the parts of Alipay's open platform and
 // WeChat Pay's API v3 that till calls, so that till takes payments of the
-// flows alipay_page, alipay_wap, wechat_native, wechat_h5 and wechat_jsapi
-// on a development or test platform without a merchant account. It is NOT
+// flows alipay_page, alipay_wap, alipay_app, wechat_native, wechat_h5,
+// wechat_jsapi, wechat_mini_program and wechat_app on a development or test platform without a merchant account. It is NOT
 // Alipay or WeChat Pay and never moves money: do not point a production
 // till at it.
 //
@@ -10,11 +10,12 @@
 //   - Alipay's gateway at /gateway.do: the RSA2-signed methods till calls
 //     (trade query, close, refund and refund query), and, to a browser that
 //     opens the URL till returned as redirect_url, a cashier page;
-//   - WeChat Pay's API under /v3: Native, H5 and JSAPI orders, their query
-//     and close, refunds and their query, signed both ways; the h5_url of
+//   - WeChat Pay's API under /v3: Native, H5, JSAPI, Mini Program and app
+//     orders, their query and close, refunds and their query, signed both ways; the h5_url of
 //     an H5 order is a page of the fake;
 //   - a page at / that lists the trades, each with a button to pay it;
-//   - a control API under /fake, for scripts, that pays a trade.
+//   - a control API under /fake, for scripts, that pays a trade, also one
+//     of an app's signed order.
 //
 // When a trade is paid, or a WeChat Pay refund succeeds, it posts the
 // signed asynchronous notification the provider would, to the notify_url
@@ -230,12 +231,15 @@ seller_id = %[2]q
 private_key_file = %[3]q
 public_key_file = %[4]q
 gateway = %[5]q
+flows = ["alipay_page", "alipay_wap", "alipay_app"]
 notify_url = "https://till.localhost/alipay/notify"
 
 [wechatpay]
 mch_id = %[6]q
 app_id = %[7]q
 jsapi_app_id = %[8]q
+mini_program_app_id = %[15]q
+mobile_app_id = %[16]q
 merchant_serial = %[9]q
 private_key_file = %[10]q
 apiv3_key = %[11]q
@@ -245,7 +249,8 @@ base_url = %[14]q
 notify_url = "https://till.localhost/wechatpay/notify"
 `, alipaytest.AppID, alipaytest.SellerID, filepath.Join(dir, alipayAppKeyFile), filepath.Join(dir, alipayPublicFile), base+"/gateway.do",
 		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MerchantSerial,
-		filepath.Join(dir, wechatpayMerchantFile), wechatpaytest.APIv3Key, wechatpaytest.PublicKeyID, filepath.Join(dir, wechatpayPublicFile), base)
+		filepath.Join(dir, wechatpayMerchantFile), wechatpaytest.APIv3Key, wechatpaytest.PublicKeyID, filepath.Join(dir, wechatpayPublicFile), base,
+		wechatpaytest.MiniProgramAppID, wechatpaytest.MobileAppID)
 }
 
 // warning is printed at start.

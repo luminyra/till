@@ -114,6 +114,52 @@ func TestNotificationVector(t *testing.T) {
 	}
 }
 
+func TestAppOrder(t *testing.T) {
+	fake := alipaytest.New()
+	t.Cleanup(fake.Close)
+	ch := fake.Channel()
+	co, err := ch.Create(t.Context(), provider.Order{ID: "pay_app", Flow: domain.AlipayApp, Amount: 29900, Currency: "CNY",
+		Description: "A/B = C&D 包", ReturnURL: "https://shop.example/x", ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil || co.RedirectURL != "" {
+		t.Fatalf("app: %+v %v", co, err)
+	}
+	q, err := url.ParseQuery(co.OrderString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var biz map[string]string
+	_ = json.Unmarshal([]byte(q.Get("biz_content")), &biz)
+	if q.Get("method") != "alipay.trade.app.pay" || biz["product_code"] != "QUICK_MSECURITY_PAY" || biz["subject"] != "A B   C D 包" ||
+		biz["total_amount"] != "299.00" || q.Has("return_url") || q.Get("notify_url") == "" {
+		t.Fatalf("order: %v %v", q, biz)
+	}
+	// Alipay takes the order as it is, and no other.
+	if _, err := fake.OpenOrder(strings.Replace(co.OrderString, "299.00", "0.01", 1)); err == nil {
+		t.Error("a tampered order was taken")
+	}
+	if tr, err := fake.OpenOrder(co.OrderString); err != nil || tr.Amount != 29900 {
+		t.Fatalf("open: %+v %v", tr, err)
+	}
+	page, err := ch.Create(t.Context(), provider.Order{ID: "pay_page", Flow: domain.AlipayPage, Amount: 1, Currency: "CNY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, query, _ := strings.Cut(page.RedirectURL, "?")
+	if _, err := fake.OpenOrder(query); err == nil {
+		t.Error("a cashier's URL was taken as an app's order")
+	}
+	// Turned off, the flow is refused.
+	cfg := fake.Config()
+	cfg.App = false
+	off, err := alipay.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := off.Create(t.Context(), provider.Order{ID: "x", Flow: domain.AlipayApp, Amount: 1, Currency: "CNY"}); provider.Rejected(err) == nil {
+		t.Errorf("turned off: %v", err)
+	}
+}
+
 func TestCashier(t *testing.T) {
 	fake := alipaytest.New()
 	t.Cleanup(fake.Close)

@@ -94,12 +94,16 @@ Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. 
   | `CHECKOUT` | Stripe | `checkout_url` | `success_url` |
   | `ALIPAY_PAGE` | Alipay, `alipay.trade.page.pay` | `redirect_url`, the cashier for computers | CNY |
   | `ALIPAY_WAP` | Alipay, `alipay.trade.wap.pay` | `redirect_url`, the cashier for phones | CNY |
+  | `ALIPAY_APP` | Alipay, `alipay.trade.app.pay` | `order_string`, for Alipay's SDK in a mobile app | CNY |
   | `WECHAT_NATIVE` | WeChat Pay | `code_url`, to show as a QR code | CNY |
   | `WECHAT_H5` | WeChat Pay | `redirect_url`, for phones' browsers | CNY, `client_ip` (from the gateway, for users behind one) |
-  | `WECHAT_JSAPI` | WeChat Pay | `jsapi`, for `WeixinJSBridge` inside WeChat | CNY, `payer_openid` |
+  | `WECHAT_JSAPI` | WeChat Pay | `jsapi`, for `WeixinJSBridge` inside WeChat | CNY, `payer_openid`, of the official account |
+  | `WECHAT_MINI_PROGRAM` | WeChat Pay | `jsapi`, for a Mini Program's `wx.requestPayment` | CNY, `payer_openid`, of the Mini Program |
+  | `WECHAT_APP` | WeChat Pay | `wechat_app`, a `PayReq` for WeChat's OpenSDK in a mobile app | CNY |
 
   A flow of a provider the till is not configured with fails with `TILL_UNSUPPORTED`.
-- **Alipay and WeChat Pay.** Their trade's `out_trade_no` is the payment's ID, and a refund's `out_request_no` or `out_refund_no` the refund's. A trade may be paid until `expire_time`, `payments.trade_timeout` after the payment was created; till closes it after. For Alipay, `success_url` is the cashier's `return_url` and `cancel_url` its `quit_url` on phones, `alipay.return_url` by default. WeChat's H5 page lasts five minutes: call `CreatePayment` again with the same key for a fresh one, and for JSAPI parameters signed afresh. Alipay makes the trade when the customer opens the cashier, so till has nothing to ask until then.
+- **Alipay and WeChat Pay.** Their trade's `out_trade_no` is the payment's ID, and a refund's `out_request_no` or `out_refund_no` the refund's. A trade may be paid until `expire_time`, `payments.trade_timeout` after the payment was created; till closes it after. For Alipay, `success_url` is the cashier's `return_url` and `cancel_url` its `quit_url` on phones, `alipay.return_url` by default. WeChat's H5 page lasts five minutes: call `CreatePayment` again with the same key for a fresh one, and for the parameters of JSAPI, a Mini Program or an app signed afresh. Alipay makes the trade when the customer opens the cashier, or the app hands `order_string` to its SDK, so till has nothing to ask until then.
+- **Apps.** A mobile app passes `order_string` to Alipay's SDK unchanged; as Alipay takes no `/`, `=` or `&` in its subject, till puts spaces for them there. For WeChat's OpenSDK it fills a `PayReq` from `wechat_app`: `app_id`, `partner_id`, `prepay_id`, `package` (`packageValue` on Android), `nonce_str`, `time_stamp` and `sign`. A Mini Program calls `wx.requestPayment` with `jsapi`'s `timeStamp`, `nonceStr`, `package`, `signType` and `paySign`. What the SDK or `wx.requestPayment` returns on the device proves nothing: wait for the payment to be `succeeded`. The Mini Program and the mobile app each have an appid of their own, which must be bound to the merchant.
 - **Idempotency.** `idempotency_key` is required. The same key with the same request returns the same payment; with another request it fails with `TILL_IDEMPOTENCY_CONFLICT`. If the provider cannot be reached the payment stays `pending`: retry with the same key, or the poller submits it.
 - **Metadata.** Up to 40 keys; till adds `till_payment`, `till_app`, `till_customer`, `till_purpose` and `till_reference` to Stripe's metadata. `till_payment` only finds a payment that has no PaymentIntent yet or has that one: another intent naming it is ignored.
 - **Amount check.** A payment is posted only when what the provider collected matches it: a Stripe PaymentIntent that succeeded must have received the payment's amount in its currency, and an Alipay or WeChat Pay trade must be paid for them. One that does not is logged as an error and refused with `TILL_PROVIDER_REJECTED`, and posts nothing. Checkout sessions are created with Adaptive Pricing off, so that Stripe collects the payment's own currency.
@@ -179,7 +183,7 @@ With `push.enabled`, till tells a customer's connected devices at once when thei
 
 till opens pier's routes bucket read-only and never creates it: until a pier node has created it, pushes are dropped and the SDK binds again later, so till's NATS user needs only to read the bucket and publish to the node inboxes.
 
-`service` is `push.service`, 16 by default, which pier must not route to a backend. Client secrets are left out. Pushes are sent after commit, at most once and best effort: one that cannot be delivered is dropped, and a client reads the state again when it reconnects.
+`service` is `push.service`, 16 by default, which pier must not route to a backend. Client secrets, `jsapi`, `order_string` and `wechat_app` are left out. Pushes are sent after commit, at most once and best effort: one that cannot be delivered is dropped, and a client reads the state again when it reconnects.
 
 ## Events
 
@@ -270,13 +274,14 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `alipay.public_key` or `public_key_file` | | Alipay's public key, in public-key mode. |
 | `alipay.app_cert_file`, `alipay_cert_file`, `root_cert_file` | | The application's certificate, Alipay's and Alipay's root, in certificate mode instead. |
 | `alipay.notify_url`, `notify_path` | , `/alipay/notify` | The public https URL of the path where Alipay posts. |
-| `alipay.return_url`, `gateway`, `flows`, `timeout` | , Alipay's, both, `30s` | Where customers go back once paid; `https://openapi-sandbox.dl.alipaydev.com/gateway.do` for the sandbox; `alipay_page`, `alipay_wap`. |
+| `alipay.return_url`, `gateway`, `flows`, `timeout` | , Alipay's, the cashiers, `30s` | Where customers go back once paid; `https://openapi-sandbox.dl.alipaydev.com/gateway.do` for the sandbox; `alipay_page`, `alipay_wap` and, only when listed, `alipay_app`, which the application must have signed up for. |
 | `wechatpay.mch_id`, `app_id`, `jsapi_app_id` | | The merchant, which turns WeChat Pay on; the appid of Native and H5; that of JSAPI's official account, `app_id` by default. |
+| `wechatpay.mini_program_app_id`, `mobile_app_id` | | The appid of the Mini Program and of the mobile app; each turns its flow on. |
 | `wechatpay.merchant_serial`, `private_key` or `private_key_file`, `apiv3_key` | | The merchant's API certificate's serial number and key, and its APIv3 key of 32 bytes. |
 | `wechatpay.public_key_id`, `public_key` or `public_key_file` | | WeChat Pay's public key, `PUB_KEY_ID_…`. |
 | `wechatpay.platform_cert_file` | | WeChat Pay's platform certificates, instead or as well while moving to the public key. |
 | `wechatpay.notify_url`, `notify_path` | , `/wechatpay/notify` | The public https URL of the path where WeChat Pay posts, for payments and refunds. |
-| `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`. |
+| `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`, and `wechat_mini_program` and `wechat_app`, which need their app IDs. |
 | `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
@@ -302,7 +307,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 ## Limitations
 
 - One Stripe account, no Stripe Connect; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
-- Alipay and WeChat Pay take CNY alone. Their fees, settlements and statements are not read or posted; Alipay's app pay and WeChat Pay's app and Mini Program flows are not offered. Refunds made in their consoles are not recorded.
+- Alipay and WeChat Pay take CNY alone. Their fees, settlements and statements are not read or posted; Refunds made in their consoles are not recorded.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
@@ -337,11 +342,11 @@ On its first start it makes its keys in `-keys-dir` (the application's and Alipa
 
 | Path | What |
 | --- | --- |
-| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund` and `fastpay.refund.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. |
-| `/v3/...` | WeChat Pay's API v3: Native, H5 and JSAPI orders, query, close, refunds and refund query, signed both ways. |
+| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund` and `fastpay.refund.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. An `order_string` of `ALIPAY_APP` is paid through `/fake/alipay/pay`. |
+| `/v3/...` | WeChat Pay's API v3: Native, H5, JSAPI, Mini Program and app orders, query, close, refunds and refund query, signed both ways. |
 | `/wechatpay/h5/<out_trade_no>` | The `redirect_url` of `WECHAT_H5`: pay the order. |
-| `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE` and `WECHAT_JSAPI` here. |
-| `POST /fake/alipay/pay` with `url=<redirect_url>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
+| `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE`, `WECHAT_JSAPI`, `WECHAT_MINI_PROGRAM` and `WECHAT_APP` here. |
+| `POST /fake/alipay/pay` with `url=<redirect_url>` or `order_string=<order_string>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
 | `POST /fake/wechatpay/orders/<out_trade_no>/pay` | Pays a WeChat Pay order. |
 
 When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID.

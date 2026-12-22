@@ -55,20 +55,23 @@ public_key = """%s"""
 gateway = %q
 notify_url = "https://till.example.cn/alipay/notify"
 return_url = "https://shop.example.cn/paid"
+flows = ["alipay_page", "alipay_app"]
 
 [wechatpay]
 mch_id = %q
 app_id = %q
 jsapi_app_id = %q
+mini_program_app_id = %q
+mobile_app_id = %q
 merchant_serial = %q
 private_key_file = %q
 public_key_id = %q
 public_key = """%s"""
 base_url = %q
 notify_url = "https://till.example.cn/wechatpay/notify"
-flows = ["wechat_native", "wechat_h5"]
+flows = ["wechat_native", "wechat_h5", "wechat_mini_program", "wechat_app"]
 `, tillKey, alipaytest.AppID, alipaytest.SellerID, alipaytest.AlipayPublicKeyPEM(), ali.Gateway(),
-		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MerchantSerial, merchantKey,
+		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MiniProgramAppID, wechatpaytest.MobileAppID, wechatpaytest.MerchantSerial, merchantKey,
 		wechatpaytest.PublicKeyID, wechatpaytest.PublicKeyPEM(), wx.URL))
 	env := map[string]string{
 		"TILL_ALIPAY_PRIVATE_KEY":    alipaytest.AppPrivateKeyPEM(),
@@ -163,6 +166,27 @@ flows = ["wechat_native", "wechat_h5"]
 	_, err = payments.CreatePayment(call, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
 		Flow: paymentv1.Flow_FLOW_WECHAT_JSAPI, Amount: 100, Currency: "CNY", IdempotencyKey: "js", PayerOpenid: "o1"})
 	wantCode(t, err, codes.FailedPrecondition, "TILL_UNSUPPORTED")
+
+	// Payments in a Mini Program and in mobile apps.
+	mini, err := payments.CreatePayment(call, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+		Flow: paymentv1.Flow_FLOW_WECHAT_MINI_PROGRAM, Amount: 100, Currency: "CNY", IdempotencyKey: "mini", PayerOpenid: "o1"})
+	if err != nil || mini.Jsapi.GetAppId() != wechatpaytest.MiniProgramAppID || mini.Jsapi.GetPaySign() == "" {
+		t.Fatalf("mini program: %v %v", mini, err)
+	}
+	app, err := payments.CreatePayment(call, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+		Flow: paymentv1.Flow_FLOW_WECHAT_APP, Amount: 100, Currency: "CNY", IdempotencyKey: "app"})
+	if a := app.GetWechatApp(); err != nil || a.GetAppId() != wechatpaytest.MobileAppID || a.GetPartnerId() != wechatpaytest.MerchantID ||
+		a.GetPrepayId() == "" || a.GetPackage() != "Sign=WXPay" || a.GetNonceStr() == "" || a.GetTimeStamp() == "" || a.GetSign() == "" {
+		t.Fatalf("app: %v %v", app, err)
+	}
+	aliApp, err := payments.CreatePayment(call, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+		Flow: paymentv1.Flow_FLOW_ALIPAY_APP, Amount: 100, Currency: "CNY", IdempotencyKey: "ali-app"})
+	if err != nil || aliApp.Flow != paymentv1.Flow_FLOW_ALIPAY_APP {
+		t.Fatalf("alipay app: %v %v", aliApp, err)
+	}
+	if _, err := ali.OpenOrder(aliApp.OrderString); err != nil {
+		t.Fatal(err)
+	}
 
 	// Alipay's cashier for computers.
 	p, err = payments.CreatePayment(call, &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,

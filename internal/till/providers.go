@@ -45,8 +45,8 @@ type Alipay struct {
 	// ReturnURL is where the customer goes back once paid, unless the
 	// payment names its own success_url.
 	ReturnURL string `toml:"return_url" env:"RETURN_URL"`
-	// Flows are the flows turned on, alipay_page and alipay_wap; empty
-	// turns both on.
+	// Flows are the flows turned on, alipay_page, alipay_wap and
+	// alipay_app; empty turns the first two on.
 	Flows   []string      `toml:"flows" env:"FLOWS"`
 	Timeout time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
 }
@@ -63,6 +63,11 @@ type WeChatPay struct {
 	// official account whose pages pay with JSAPI, AppID when empty.
 	AppID      string `toml:"app_id" env:"APP_ID"`
 	JSAPIAppID string `toml:"jsapi_app_id" env:"JSAPI_APP_ID"`
+	// MiniProgramAppID is the appid of the Mini Program that pays with
+	// wx.requestPayment, and MobileAppID that of the mobile app that pays
+	// with WeChat's OpenSDK. Their flows need them.
+	MiniProgramAppID string `toml:"mini_program_app_id" env:"MINI_PROGRAM_APP_ID"`
+	MobileAppID      string `toml:"mobile_app_id" env:"MOBILE_APP_ID"`
 	// MerchantSerial is the serial number of the merchant's API
 	// certificate; PrivateKey or PrivateKeyFile its key.
 	MerchantSerial string `toml:"merchant_serial" env:"MERCHANT_SERIAL"`
@@ -84,8 +89,9 @@ type WeChatPay struct {
 	// NotifyURL is the public URL of NotifyPath, where WeChat Pay posts.
 	NotifyURL  string `toml:"notify_url" env:"NOTIFY_URL"`
 	NotifyPath string `toml:"notify_path" env:"NOTIFY_PATH" default:"/wechatpay/notify"`
-	// Flows are the flows turned on, wechat_native, wechat_h5 and
-	// wechat_jsapi; empty turns all three on.
+	// Flows are the flows turned on, wechat_native, wechat_h5,
+	// wechat_jsapi, wechat_mini_program and wechat_app; empty turns on the
+	// first three, and the others whose app ID is set.
 	Flows   []string      `toml:"flows" env:"FLOWS"`
 	Timeout time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
 }
@@ -110,9 +116,11 @@ func pemOf(inline, file string) ([]byte, error) {
 	return nil, errors.New("is required")
 }
 
-func flowsOf(names []string, all []domain.Flow) ([]domain.Flow, error) {
+// flowsOf returns the flows that names turn on, out of all; without names,
+// the defaults.
+func flowsOf(names []string, defaults, all []domain.Flow) ([]domain.Flow, error) {
 	if len(names) == 0 {
-		return all, nil
+		return defaults, nil
 	}
 	var out []domain.Flow
 	for _, n := range names {
@@ -164,11 +172,12 @@ func (a Alipay) config(hc *http.Client) (alipay.Config, error) {
 	if u, err := url.Parse(a.Gateway); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 		return cfg, bad("gateway", "must be an http or https URL")
 	}
-	flows, err := flowsOf(a.Flows, []domain.Flow{domain.AlipayPage, domain.AlipayWap})
+	flows, err := flowsOf(a.Flows, []domain.Flow{domain.AlipayPage, domain.AlipayWap},
+		[]domain.Flow{domain.AlipayPage, domain.AlipayWap, domain.AlipayApp})
 	if err != nil {
 		return cfg, bad("flows", "%s", err)
 	}
-	cfg.Page, cfg.Wap = slices.Contains(flows, domain.AlipayPage), slices.Contains(flows, domain.AlipayWap)
+	cfg.Page, cfg.Wap, cfg.App = slices.Contains(flows, domain.AlipayPage), slices.Contains(flows, domain.AlipayWap), slices.Contains(flows, domain.AlipayApp)
 	data, err := pemOf(a.PrivateKey, a.PrivateKeyFile)
 	if err != nil {
 		return cfg, bad("private_key", "%s", err)
@@ -238,7 +247,8 @@ func (w WeChatPay) validate(p *problems) {
 
 // config reads WeChat Pay's keys and certificates.
 func (w WeChatPay) config(hc *http.Client) (wechatpay.Config, error) {
-	cfg := wechatpay.Config{MerchantID: w.MchID, AppID: w.AppID, JSAPIAppID: w.JSAPIAppID, MerchantSerial: w.MerchantSerial,
+	cfg := wechatpay.Config{MerchantID: w.MchID, AppID: w.AppID, JSAPIAppID: w.JSAPIAppID, MiniProgramAppID: w.MiniProgramAppID,
+		MobileAppID: w.MobileAppID, MerchantSerial: w.MerchantSerial,
 		APIv3Key: w.APIv3Key, PublicKeyID: w.PublicKeyID, NotifyURL: w.NotifyURL, BaseURL: w.BaseURL, HTTP: hc}
 	switch {
 	case w.AppID == "":
@@ -253,9 +263,24 @@ func (w WeChatPay) config(hc *http.Client) (wechatpay.Config, error) {
 	if u, err := url.Parse(w.BaseURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 		return cfg, bad("base_url", "must be an http or https URL")
 	}
-	flows, err := flowsOf(w.Flows, []domain.Flow{domain.WeChatNative, domain.WeChatH5, domain.WeChatJSAPI})
+	defaults := []domain.Flow{domain.WeChatNative, domain.WeChatH5, domain.WeChatJSAPI}
+	all := append(slices.Clone(defaults), domain.WeChatMiniProgram, domain.WeChatApp)
+	if w.MiniProgramAppID != "" {
+		defaults = append(defaults, domain.WeChatMiniProgram)
+	}
+	if w.MobileAppID != "" {
+		defaults = append(defaults, domain.WeChatApp)
+	}
+	flows, err := flowsOf(w.Flows, defaults, all)
 	if err != nil {
 		return cfg, bad("flows", "%s", err)
+	}
+	cfg.MiniProgram, cfg.App = slices.Contains(flows, domain.WeChatMiniProgram), slices.Contains(flows, domain.WeChatApp)
+	if cfg.MiniProgram && w.MiniProgramAppID == "" {
+		return cfg, bad("mini_program_app_id", "is required with the flow wechat_mini_program")
+	}
+	if cfg.App && w.MobileAppID == "" {
+		return cfg, bad("mobile_app_id", "is required with the flow wechat_app")
 	}
 	cfg.Native, cfg.H5, cfg.JSAPI = slices.Contains(flows, domain.WeChatNative), slices.Contains(flows, domain.WeChatH5), slices.Contains(flows, domain.WeChatJSAPI)
 	data, err := pemOf(w.PrivateKey, w.PrivateKeyFile)

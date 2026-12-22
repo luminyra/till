@@ -163,13 +163,14 @@ func TestApplyCheckoutAndTrade(t *testing.T) {
 	p := saved(t, repo, domain.Pending)
 	jsapi := &domain.JSAPIParams{AppID: "wx1"}
 	got, _, _ := change(t, repo, p.ID(), func(p *domain.Payment) domain.Outcome {
-		o, ok := p.ApplyCheckout("", "weixin://1", jsapi, now)
+		o, ok := p.ApplyCheckout(domain.Checkout{CodeURL: "weixin://1", JSAPI: jsapi, OrderString: "app_id=1", WeChatApp: &domain.WeChatAppParams{PrepayID: "wx1"}}, now)
 		if !ok {
 			t.Error("checkout refused")
 		}
 		return o
 	})
-	if got.Status != domain.RequiresPayment || got.CodeURL != "weixin://1" {
+	if got.Status != domain.RequiresPayment || got.CodeURL != "weixin://1" ||
+		got.OrderString != "app_id=1" || got.WeChatApp == nil {
 		t.Fatalf("checkout %+v", got)
 	}
 	// A pending trade the provider knows nothing of yet does not move.
@@ -184,20 +185,20 @@ func TestApplyCheckoutAndTrade(t *testing.T) {
 		return p.ApplyTrade(domain.TradeState{Status: domain.Succeeded}, now)
 	})
 	writtest.AssertNames(t, events, "payment.succeeded")
-	if !o.Succeeded || got.CodeURL != "" || got.JSAPI != nil || got.ProviderTrade != "t1" {
+	if !o.Succeeded || got.CodeURL != "" || got.JSAPI != nil || got.OrderString != "" || got.WeChatApp != nil || got.ProviderTrade != "t1" {
 		t.Fatalf("paid %+v", got)
 	}
-	if _, ok := got.ApplyCheckout("x", "", nil, now); ok {
+	if _, ok := got.ApplyCheckout(domain.Checkout{RedirectURL: "x"}, now); ok {
 		t.Error("checkout of a payment that succeeded")
 	}
 
 	q := saved(t, repo, domain.RequiresPayment)
 	got, _, events = change(t, repo, q.ID(), func(p *domain.Payment) domain.Outcome {
-		p.RedirectURL = "https://cashier"
+		p.RedirectURL, p.OrderString = "https://cashier", "app_id=1"
 		return p.ApplyTrade(domain.TradeState{Status: domain.Canceled, Failed: true, State: "PAYERROR"}, now)
 	})
 	writtest.AssertNames(t, events, "payment.canceled", "payment.failed")
-	if got.FailureCode != "PAYERROR" || got.RedirectURL != "" {
+	if got.FailureCode != "PAYERROR" || got.RedirectURL != "" || got.OrderString != "" {
 		t.Fatalf("failed %+v", got)
 	}
 	pending := saved(t, repo, domain.Pending)

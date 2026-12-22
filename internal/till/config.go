@@ -46,10 +46,11 @@ type Config struct {
 	// flows payment_intent and checkout, and bills the subscriptions. It
 	// may be left out when Alipay or WeChat Pay is configured.
 	Stripe Stripe `toml:"stripe" env:"STRIPE"`
-	// Alipay takes the payments of the flows alipay_page and alipay_wap.
+	// Alipay takes the payments of the flows alipay_page, alipay_wap and
+	// alipay_app.
 	Alipay Alipay `toml:"alipay" env:"ALIPAY"`
-	// WeChatPay takes the payments of the flows wechat_native, wechat_h5
-	// and wechat_jsapi.
+	// WeChatPay takes the payments of the flows wechat_native, wechat_h5,
+	// wechat_jsapi, wechat_mini_program and wechat_app.
 	WeChatPay WeChatPay `toml:"wechatpay" env:"WECHATPAY"`
 	// Payments tunes the payments and the polling for what webhooks missed.
 	Payments Payments `toml:"payments" env:"PAYMENTS"`

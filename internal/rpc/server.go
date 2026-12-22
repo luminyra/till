@@ -317,7 +317,16 @@ func PaymentProto(p domain.Payment) *paymentv1.Payment {
 		SucceedTime: timestamp(p.SucceededAt), Provider: providerProto(p.Provider), ProviderTradeId: p.ProviderTrade,
 		RedirectUrl: p.RedirectURL, CodeUrl: p.CodeURL, Jsapi: jsapiProto(p.JSAPI), ExpireTime: timestamp(p.ExpiresAt),
 		Pack: p.Pack, Credit: p.Credit, CreditCurrency: p.CreditCurrency,
+		OrderString: p.OrderString, WechatApp: wechatAppProto(p.WeChatApp),
 	}
+}
+
+func wechatAppProto(a *domain.WeChatAppParams) *paymentv1.WeChatAppParams {
+	if a == nil {
+		return nil
+	}
+	return &paymentv1.WeChatAppParams{AppId: a.AppID, PartnerId: a.PartnerID, PrepayId: a.PrepayID, Package: a.Package,
+		NonceStr: a.NonceStr, TimeStamp: a.TimeStamp, Sign: a.Sign}
 }
 
 func jsapiProto(j *domain.JSAPIParams) *paymentv1.WeChatJSAPIParams {
@@ -404,6 +413,9 @@ var flows = []struct {
 	{domain.WeChatNative, paymentv1.Flow_FLOW_WECHAT_NATIVE},
 	{domain.WeChatH5, paymentv1.Flow_FLOW_WECHAT_H5},
 	{domain.WeChatJSAPI, paymentv1.Flow_FLOW_WECHAT_JSAPI},
+	{domain.AlipayApp, paymentv1.Flow_FLOW_ALIPAY_APP},
+	{domain.WeChatMiniProgram, paymentv1.Flow_FLOW_WECHAT_MINI_PROGRAM},
+	{domain.WeChatApp, paymentv1.Flow_FLOW_WECHAT_APP},
 }
 
 // flowOf maps a flow; unspecified is empty, which the payment's and the

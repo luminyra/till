@@ -158,6 +158,33 @@ func TestDecryptVector(t *testing.T) {
 	}
 }
 
+// TestAppParamsVector signs the example of WeChat Pay's documentation, with
+// the test key it publishes, and wants the signature it gives:
+// https://pay.weixin.qq.com/doc/v3/merchant/4012365340
+func TestAppParamsVector(t *testing.T) {
+	priv, err := provider.ParsePrivateKey(read(t, "wechatpay_docs_private.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := configOf(t)
+	c.PrivateKey, c.App, c.MobileAppID = priv, true, "wx2421b1c4370ec43b"
+	c.Now = func() time.Time { return time.Unix(1554208460, 0) }
+	c.Nonce = func() string { return "593BEC0C930BF1AFEB40B4A08C8FB242" }
+	ch, err := wechatpay.New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ch.AppParams("wx2421b1c4370ec43b", "wx201410272009395522657a690389285100")
+	const want = "gXx9KhTP6IooKV1SuG3OCGlBIgZbKtubCZvnau6khw1iffvNT28IzLbKmztq2xA/RCNbZa1XOsoiuVmAEeTZQicWfhv4P+O4oBRIrx0X9f3cnWFkMBU9alTWs0nyQ1N9fcILOTe0f4kxOhVh+/Xhn5hOiUK7Sz3XA1mcpa3R2NCWf/e+0ow/RDf15iTymOHgDrEkT/gedg/3E0iXfDX3mFicSZhrHESZDOTXcl9RzELREBUFznd/o2NQM99WcL86m23HY0cTy+QGWU4QDmNrbQ9ihmLW71qPb0Cx/d7EQvw/Kyx0A6s64ZQp3hHdcmiRcLnjVXrKCk7LShaCK+lS3Q=="
+	if err != nil || p.Sign != want || p.TimeStamp != "1554208460" {
+		t.Fatalf("AppParams = %+v, %v", p, err)
+	}
+	c.MobileAppID = ""
+	if _, err := wechatpay.New(c); err == nil {
+		t.Error("the app flow without its app ID")
+	}
+}
+
 func TestOrders(t *testing.T) {
 	fake := wechatpaytest.New()
 	t.Cleanup(fake.Close)
@@ -181,6 +208,36 @@ func TestOrders(t *testing.T) {
 		!provider.Verify(&wechatpaytest.MerchantKey().PublicKey, []byte(j.AppID+"\n"+j.TimeStamp+"\n"+j.NonceStr+"\n"+j.Package+"\n"), j.PaySign) {
 		t.Fatalf("jsapi params: %+v", j)
 	}
+	// A Mini Program's order is JSAPI's, under its own appid.
+	co, err = ch.Create(ctx, provider.Order{ID: "pay_m", Flow: domain.WeChatMiniProgram, Amount: 100, Currency: "CNY", OpenID: "o-2"})
+	if err != nil || co.JSAPI == nil || co.JSAPI.AppID != wechatpaytest.MiniProgramAppID {
+		t.Fatalf("mini program: %+v %v", co, err)
+	}
+	if o, _ := fake.Order("pay_m"); o.Kind != "jsapi" || o.AppID != wechatpaytest.MiniProgramAppID || o.OpenID != "o-2" {
+		t.Fatalf("mini program order: %+v", o)
+	}
+	co, err = ch.Create(ctx, provider.Order{ID: "pay_p", Flow: domain.WeChatApp, Amount: 100, Currency: "CNY"})
+	if err != nil || co.WeChatApp == nil || co.JSAPI != nil {
+		t.Fatalf("app: %+v %v", co, err)
+	}
+	a := co.WeChatApp
+	if a.AppID != wechatpaytest.MobileAppID || a.PartnerID != wechatpaytest.MerchantID || a.PrepayID != "wxpay_p" || a.Package != "Sign=WXPay" ||
+		!provider.Verify(&wechatpaytest.MerchantKey().PublicKey, []byte(a.AppID+"\n"+a.TimeStamp+"\n"+a.NonceStr+"\n"+a.PrepayID+"\n"), a.Sign) {
+		t.Fatalf("app params: %+v", a)
+	}
+	// Their trades are till's, whichever appid placed them.
+	for _, id := range []string{"pay_m", "pay_p"} {
+		if err := fake.Pay(id); err != nil {
+			t.Fatal(err)
+		}
+		if tr, err := ch.Query(ctx, id); err != nil || tr.Status != provider.TradePaid {
+			t.Fatalf("query %s: %+v %v", id, tr, err)
+		}
+		h, body := fake.Notification(id)
+		if n, err := ch.ParseNotification(h, body); err != nil || n.OrderID != id {
+			t.Fatalf("notification %s: %+v %v", id, n, err)
+		}
+	}
 	// Placed again, the same order answers alike.
 	if again, err := ch.Create(ctx, provider.Order{ID: "pay_n", Flow: domain.WeChatNative, Amount: 29900, Currency: "CNY"}); err != nil || again.CodeURL == "" {
 		t.Fatalf("again: %v", err)
@@ -190,10 +247,11 @@ func TestOrders(t *testing.T) {
 		t.Fatalf("another amount: %v", err)
 	}
 	for name, o := range map[string]provider.Order{
-		"h5 without ip":    {ID: "x", Flow: domain.WeChatH5, Amount: 1, Currency: "CNY"},
-		"jsapi without id": {ID: "x", Flow: domain.WeChatJSAPI, Amount: 1, Currency: "CNY"},
-		"usd":              {ID: "x", Flow: domain.WeChatNative, Amount: 1, Currency: "USD"},
-		"alipay":           {ID: "x", Flow: domain.AlipayPage, Amount: 1, Currency: "CNY"},
+		"h5 without ip":           {ID: "x", Flow: domain.WeChatH5, Amount: 1, Currency: "CNY"},
+		"jsapi without id":        {ID: "x", Flow: domain.WeChatJSAPI, Amount: 1, Currency: "CNY"},
+		"mini program without id": {ID: "x", Flow: domain.WeChatMiniProgram, Amount: 1, Currency: "CNY"},
+		"usd":                     {ID: "x", Flow: domain.WeChatNative, Amount: 1, Currency: "USD"},
+		"alipay":                  {ID: "x", Flow: domain.AlipayPage, Amount: 1, Currency: "CNY"},
 	} {
 		if _, err := ch.Create(ctx, o); provider.Rejected(err) == nil {
 			t.Errorf("%s: %v", name, err)

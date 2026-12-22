@@ -125,14 +125,15 @@ func newTillSide(t *testing.T, fakeURL string) *tillSide {
 	}
 	ali, err := alipay.New(alipay.Config{AppID: alipaytest.AppID, SellerID: alipaytest.SellerID, PrivateKey: appKey, PublicKey: aliPub,
 		Gateway: fakeURL + "/gateway.do", NotifyURL: "https://till.localhost/alipay/notify", ReturnURL: "https://shop.example/paid",
-		Page: true, Wap: true})
+		Page: true, Wap: true, App: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wx, err := wechatpay.New(wechatpay.Config{MerchantID: wechatpaytest.MerchantID, AppID: wechatpaytest.AppID,
-		JSAPIAppID: wechatpaytest.JSAPIAppID, MerchantSerial: wechatpaytest.MerchantSerial, PrivateKey: merchant,
+		JSAPIAppID: wechatpaytest.JSAPIAppID, MiniProgramAppID: wechatpaytest.MiniProgramAppID, MobileAppID: wechatpaytest.MobileAppID, MerchantSerial: wechatpaytest.MerchantSerial, PrivateKey: merchant,
 		APIv3Key: wechatpaytest.APIv3Key, PublicKeyID: wechatpaytest.PublicKeyID, PublicKey: wxPub,
-		NotifyURL: "https://till.localhost/wechatpay/notify", BaseURL: fakeURL, Native: true, H5: true, JSAPI: true})
+		NotifyURL: "https://till.localhost/wechatpay/notify", BaseURL: fakeURL, Native: true, H5: true, JSAPI: true,
+		MiniProgram: true, App: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +307,30 @@ func TestChinaFake(t *testing.T) {
 		t.Fatalf("forged cashier: %d", status)
 	}
 
-	// WeChat Pay: Native, H5 and JSAPI orders.
+	// An app's signed order, which a script hands over as Alipay's SDK does.
+	app, err := side.ali.Create(ctx, provider.Order{ID: "pay_a4", Flow: domain.AlipayApp, Amount: 100, Currency: "CNY", Description: "a/b"})
+	if err != nil || app.OrderString == "" {
+		t.Fatalf("app: %+v %v", app, err)
+	}
+	if status, body := post(t, base+"/fake/alipay/pay", url.Values{"order_string": {app.OrderString}}); status != http.StatusOK || !strings.Contains(body, "TRADE_SUCCESS") {
+		t.Fatalf("control pay of an app's order: %d %s", status, body)
+	}
+	side.wait("pay_a4", "TRADE_SUCCESS")
+	if status, _ := post(t, base+"/fake/alipay/pay", url.Values{"order_string": {strings.Replace(app.OrderString, "pay_a4", "pay_a5", 1)}}); status != http.StatusBadRequest {
+		t.Fatalf("control pay of a tampered order: %d", status)
+	}
+
+	// WeChat Pay: Native, H5, JSAPI, Mini Program and app orders.
+	if mp, err := side.wx.Create(ctx, provider.Order{ID: "pay_w4", Flow: domain.WeChatMiniProgram, Amount: 100, Currency: "CNY", OpenID: "o2"}); err != nil || mp.JSAPI == nil {
+		t.Fatalf("mini program: %+v %v", mp, err)
+	}
+	if a, err := side.wx.Create(ctx, provider.Order{ID: "pay_w5", Flow: domain.WeChatApp, Amount: 100, Currency: "CNY"}); err != nil || a.WeChatApp == nil {
+		t.Fatalf("app: %+v %v", a, err)
+	}
+	if status, _ := post(t, base+"/fake/wechatpay/orders/pay_w5/pay", nil); status != http.StatusOK {
+		t.Fatalf("app pay: %d", status)
+	}
+	side.wait("pay_w5", "TRANSACTION.SUCCESS")
 	if _, err := side.wx.Create(ctx, provider.Order{ID: "pay_w1", Flow: domain.WeChatNative, Amount: 29900, Currency: "CNY"}); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +418,8 @@ payments = { currencies = ["cny"] }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Alipay.Enabled() || !cfg.WeChatPay.Enabled() || cfg.WeChatPay.BaseURL != "http://127.0.0.1:12112" {
+	if !cfg.Alipay.Enabled() || !cfg.WeChatPay.Enabled() || cfg.WeChatPay.BaseURL != "http://127.0.0.1:12112" ||
+		len(cfg.Alipay.Flows) != 3 || cfg.WeChatPay.MiniProgramAppID != wechatpaytest.MiniProgramAppID || cfg.WeChatPay.MobileAppID != wechatpaytest.MobileAppID {
 		t.Fatalf("config: %+v", cfg)
 	}
 	// Another set of keys is refused in the same process.

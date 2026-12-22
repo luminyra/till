@@ -233,12 +233,16 @@ func (f *fake) send(ctx context.Context, to string, h http.Header, body []byte) 
 }
 
 // controlAlipayPay pays a trade: one whose cashier was opened, by its
-// out_trade_no, or the trade of the redirect_url in the form field url,
-// which it opens first.
+// out_trade_no, or the trade of the redirect_url in the form field url or
+// of the order_string in the field order_string, which it opens first.
 func (f *fake) controlAlipayPay(w http.ResponseWriter, r *http.Request) {
 	no := r.PathValue("no")
 	if no == "" {
-		t, err := f.alipay.Open(r.FormValue("url"))
+		open, order := f.alipay.Open, r.FormValue("url")
+		if s := r.FormValue("order_string"); s != "" {
+			open, order = f.alipay.OpenOrder, s
+		}
+		t, err := open(order)
 		if err != nil {
 			reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return

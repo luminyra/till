@@ -41,7 +41,7 @@ code { font-size: .85em; }
 {{if .Next}}<p><a href="{{.Next}}">Back to the shop</a></p>{{end}}
 {{if .Home}}
 <h2>Alipay trades</h2>
-<p>A trade appears once its cashier, till's <code>redirect_url</code>, is opened.</p>
+<p>A trade appears once its cashier, till's <code>redirect_url</code>, is opened, or its <code>order_string</code> is posted to <code>/fake/alipay/pay</code>.</p>
 <div class="table"><table>
 <tr><th>out_trade_no</th><th>Amount</th><th>Status</th><th>Subject</th><th></th></tr>
 {{range .Trades}}<tr><td><code>{{.OutTradeNo}}</code></td><td>¥{{.Amount}}</td><td>{{.Status}}</td><td>{{.Subject}}</td>
