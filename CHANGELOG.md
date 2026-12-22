@@ -9,6 +9,37 @@ The `api` and `sdk` modules keep their own changelogs.
 
 ### Added
 
+- A web console in `web/`, a static site in English and Simplified Chinese: an overview by currency and provider, search of payments with their timeline and ledger entries, refunds, customers' credit with grants, subscriptions with cancel and resume, disputes, the daily reconciliation with a button to run a day again, the ledger's accounts and an audit log. Operators sign in at ward; the role `till.admin` may change things and `till.viewer` may read.
+- The admin API it calls, on a listener of its own (`admin.addr`, `:8081`), off until `admin.console_app` names the console's app in ward. `admin.admin_roles`, `admin.viewer_roles` and `admin.cors_origins` set who may call it and from where. Every change is recorded with the operator, the reason and the outcome, a refund or grant in the same transaction. Requires wake v0.2.2.
+- Disputes are kept with their reason, state and evidence deadline, read from Stripe on `charge.dispute.*` events, daily while they are open, and when a reconciliation finds one. A restricted Stripe key needs permission to read disputes.
+
+  An existing database needs new tables and indexes for the three entries above, with or without the console. Run this SQL, then `Schema()` of [wake v0.2.2](https://github.com/luminyra/wake), which is the part of `0001_init.sql` from `CREATE TABLE IF NOT EXISTS wake_events` to its trigger:
+
+  ```sql
+  CREATE INDEX IF NOT EXISTS payments_created ON payments (created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS payments_any_customer ON payments (customer, created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS payments_reference ON payments (reference) WHERE reference <> '';
+  CREATE INDEX IF NOT EXISTS payments_trade ON payments (provider_trade) WHERE provider_trade <> '';
+  CREATE INDEX IF NOT EXISTS refunds_succeeded ON refunds (updated_at) WHERE status = 'succeeded';
+  CREATE TABLE IF NOT EXISTS disputes (
+    id         TEXT PRIMARY KEY,
+    app        TEXT NOT NULL,
+    payment_id TEXT NOT NULL REFERENCES payments (id),
+    amount     BIGINT NOT NULL,
+    currency   TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    due_at     TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    checked_at TIMESTAMPTZ NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS disputes_created ON disputes (created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS disputes_payment ON disputes (payment_id);
+  CREATE INDEX IF NOT EXISTS disputes_open ON disputes (checked_at) WHERE status NOT IN ('won', 'lost', 'warning_closed', 'prevented');
+  CREATE INDEX IF NOT EXISTS subscriptions_created ON subscriptions (created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS book_accounts_credit ON book_accounts (id text_pattern_ops) WHERE no_overdraft;
+  CREATE INDEX IF NOT EXISTS book_transfers_payment ON book_transfers ((metadata->>'payment')) WHERE metadata->>'payment' IS NOT NULL;
+  ```
 - WeChat Pay in Mini Programs (`wechat_mini_program`, whose `jsapi` a Mini Program passes to `wx.requestPayment`) and in mobile apps (`wechat_app`, whose `wechat_app` is the signed `PayReq` of WeChat's OpenSDK), turned on by `wechatpay.mini_program_app_id` and `wechatpay.mobile_app_id`; and Alipay's app payment (`alipay_app`, alipay.trade.app.pay), whose `order_string` goes to Alipay's SDK, turned on by listing it in `alipay.flows`. `cmd/china-fake` takes them. An existing database needs `ALTER TABLE payments ADD COLUMN order_string TEXT NOT NULL DEFAULT '', ADD COLUMN wechat_app JSONB NULL;`.
 - The daily bills of Alipay (trade and account) and WeChat Pay (trade and fund flow), turned on by `alipay.bills.enabled` and `wechatpay.bills.enabled`, both off by default. The reconciliation downloads and proves them, reads them strictly, posts the fees of payments, what refunds give back of them, withdrawals and other movements once each, settles a payment that only the bill tells of, and reports what does not match. Bills that were late or refused are read again on later days. An existing database needs `CREATE TABLE bill_entries (provider TEXT NOT NULL, object TEXT NOT NULL, payment_id TEXT NOT NULL REFERENCES payments (id), day DATE NOT NULL, fee BIGINT NOT NULL, PRIMARY KEY (provider, object));`.
 - Refunds made in the consoles of Alipay and WeChat Pay are found by their notifications and their daily bills, and recorded and posted once, with the credit handling and events of other refunds. What cannot be recorded for sure is reported, with the new problem `refund_exceeds_payment` for a refund of more than is left. `cmd/china-fake` makes such refunds. No SQL is needed.

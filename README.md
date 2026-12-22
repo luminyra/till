@@ -20,13 +20,14 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps t
 - **Daily reconciliation.** Each day's Stripe balance transactions are matched against payments and refunds, and each day's Alipay and WeChat Pay trades are read back. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
 - **Pushed to devices.** With `push.enabled`, changes of a customer's balance, payments and subscriptions reach their connected devices through [pier](https://github.com/luminyra/pier), at once.
+- **A console for operators.** [`web/`](web) is a static site where people who sign in at ward look into payments, credit, subscriptions, disputes, reconciliations and the ledger, refund and grant, with every change in an audit log.
 - **Replicas.** till keeps its state in PostgreSQL; run as many replicas as you like. Jobs run once per occurrence across them.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
 
 ## Contents
 
-[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
+[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
 
 ## Status
 
@@ -251,7 +252,39 @@ The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` o
 
 ### Running a day
 
-Running a day again posts nothing twice. `GET /reconciliations` on the internal listener lists the latest days with their problems; `POST /reconciliations?day=YYYY-MM-DD` reconciles a day now.
+Running a day again posts nothing twice. `GET /reconciliations` on the internal listener lists the latest days with their problems; `POST /reconciliations?day=YYYY-MM-DD` reconciles a day now. The [console](#the-web-console) does both.
+
+## The web console
+
+[`web/`](web) is a static site, built and deployed apart from till, in English and Simplified Chinese. It shows:
+
+| Page | What it has |
+| --- | --- |
+| Overview | Payments, refunds, fees and volume by currency and provider over 7, 30 or 90 days; open disputes, past-due subscriptions, pending refunds and the last reconciliation. |
+| Payments | Search by the ID of a payment, customer, refund or dispute, by reference or by the provider's IDs, and by state, provider, app, currency and date. A payment has its timeline, refunds, disputes and ledger entries. **Refund** in full or in part. |
+| Subscriptions | With their invoices. **Cancel** at the period's end or now, and **resume**. |
+| Credit | Customers' balances, lots and statements. **Grant** credit, which may expire. |
+| Disputes | What Stripe tells of each: reason, state and when evidence is due. They are answered in Stripe's dashboard. |
+| Reconciliation | Each day's result and problems. **Run again**. |
+| Ledger | till's accounts, their balances and entries, read-only. |
+| Audit log | Who changed what, when, why and with what outcome. |
+
+Operators sign in at [ward](https://github.com/luminyra/ward) by OpenID Connect with an app of the console's own. Turn it on by naming that app:
+
+```toml
+[admin]
+console_app = "pay-console"                             # its ID in ward; not one of [[apps]]
+cors_origins = ["https://pay-console.example.com"]      # where the console is served
+```
+
+The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles` or `viewer_roles`, and every change needs one of `admin_roles`. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
+
+- **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
+- **Audited.** Every change but a reconciliation needs a reason. It is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
+- **Reasons.** The reason of a grant is also the note of its ledger entry, which the customer's app may show in `ListEntries`.
+- **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
+
+See [web/README.md](web/README.md) for the app in ward, building and deploying.
 
 ## API
 
@@ -322,6 +355,9 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `wechatpay.bills.enabled` | off | Read WeChat Pay's daily trade and fund flow bills in the reconciliation. |
 | `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
+| `admin.console_app` | | The ID in ward of the [web console](#the-web-console)'s app, not one of `apps`. Turns the admin API on; needs `auth.issuer`. |
+| `admin.admin_roles`, `viewer_roles` | `["till.admin"]`, `["till.viewer"]` | The roles in that app that may change things, and those that may only read. |
+| `admin.addr`, `cors_origins` | `:8081`, | The admin API's listener, and the origins the console is served from. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
 | `payments.hold_timeout` | `1h` | Default lifetime of a credit hold. |
 | `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation, in UTC. |
@@ -333,13 +369,14 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 | `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
-| `identity` | off | till's identity among the platform's services ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)): both listeners serve mutual TLS as `spiffe://<trust_domain>/till` and learn the calling service from its certificate or a service token, and till reads ward's keys with its certificate. A listener that Stripe posts to directly needs `client_certs = "optional"`; behind a gateway, `require`. |
+| `identity` | off | till's identity among the platform's services ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)): every listener for callers serves mutual TLS as `spiffe://<trust_domain>/till` and learn the calling service from its certificate or a service token, and till reads ward's keys with its certificate. A listener that Stripe posts to directly needs `client_certs = "optional"`; behind a gateway, `require`. |
 
 ## Operating till
 
 - **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay and WeChat Pay on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
+- **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
 - **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
-- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`) and the webhook queue (`till_webhooks*`).
+- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
 - **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both. WeChat Pay's platform certificates and public key may be set together while moving from one to the other.
 
 ## Limitations
@@ -350,6 +387,9 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
+- The console searches by whole IDs, customers' credit by the start of the customer's ID, and has no export. It does not answer disputes, post to the ledger or change the configuration. A grant from it is promotional and of at most 1,000,000,000 of the currency's smallest unit; what a grant gave cannot be taken back there. It runs a day again that is over and at most 400 days old.
+- Disputes from before till kept them appear once Stripe sends an event of theirs or the day their money was withdrawn is reconciled again. Alipay's and WeChat Pay's complaints are not read.
+- The audit log covers what operators do in the console, not calls with till keys or the internal listener. It grows forever; till deletes nothing of it.
 - A user's access token names one app; a user tops up and spends in that app only.
 
 ## Development
@@ -360,6 +400,7 @@ make integration   # with a disposable PostgreSQL in Docker and an embedded NATS
 make check         # formatting, tidy, vet, go fix, tests and coverage
 make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
 make generate      # the API's Go bindings, with buf
+make web-check     # lint, types, tests and build of the web console, with Node 24 and pnpm
 ```
 
 The use cases are in `internal/service`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/notify` turns the events into webhooks and outbox messages.

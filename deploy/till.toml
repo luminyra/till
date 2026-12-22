@@ -39,6 +39,15 @@ user_selectable = true  # users may buy it themselves
 [auth]
 issuer = "https://auth.example.com"  # ward; leave out to serve backends only
 
+# The API of the web console in web/, for operators who sign in at ward with
+# an app of its own. Without console_app it is off.
+#   [admin]
+#   console_app = "pay-console"  # the console's app ID in ward, not one of the apps above
+#   admin_roles = ["till.admin"]  # may change things: refund, grant, cancel
+#   viewer_roles = ["till.viewer"]  # may only read
+#   addr = ":8081"
+#   cors_origins = ["https://pay-console.example.com"]
+
 # Each provider is optional; configure one or more. A till for China may
 # leave [stripe], and the plans, out.
 [stripe]
