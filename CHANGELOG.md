@@ -59,6 +59,10 @@ The `api` and `sdk` modules keep their own changelogs.
 - Canceling a subscription whose customer finishes the checkout at the same moment cancels it at Stripe. It used to stay active.
 - till creates its NATS stream again when the stream is deleted while till runs. Events stayed in the outbox until a restart.
 
+### Security
+
+- `success_url` and `cancel_url` must be an https URL, or an http one whose host is `localhost` or a loopback address. The check compared the start of the text, so it also took `http://localhost.evil.com` and `http://localhost@evil.com`. URLs with a user name or password, or without a host, are refused too, and `http://[::1]` is taken.
+
 ## [0.10.1] - 2026-12-22
 
 Released as `v0.10.1`.

@@ -329,3 +329,31 @@ func TestInvoiceStatus(t *testing.T) {
 		t.Fatal("final")
 	}
 }
+
+// The URLs a customer is sent back to are https, or http on this machine
+// alone: a host that only starts like localhost is someone else's.
+func TestReturnURLs(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://shop.example/ok?session={CHECKOUT_SESSION_ID}": true,
+		"http://localhost:3000/ok":                              true,
+		"http://127.0.0.1/ok":                                   true,
+		"http://[::1]:3000/ok":                                  true,
+		"http://localhost.evil.com/ok":                          false,
+		"http://127.0.0.1.evil.com/ok":                          false,
+		"http://localhost@evil.com/ok":                          false,
+		"https://user:password@shop.example/ok":                 false,
+		"http://shop.example/ok":                                false,
+		"https://":                                              false,
+		"https://" + strings.Repeat("a", 2048):                  false,
+	} {
+		pay := valid()
+		pay.Normalize()
+		pay.Flow, pay.SuccessURL = domain.CheckoutFlow, url
+		sub := domain.SubscriptionRequest{Customer: "user-1", Plan: "pro", Flow: domain.CheckoutFlow, IdempotencyKey: "k", SuccessURL: url}
+		for name, err := range map[string]error{"payment": pay.Validate(), "subscription": sub.Validate()} {
+			if want && err != nil || !want && !errors.Is(err, domain.ErrInvalid) {
+				t.Errorf("%s with success_url %.60s: %v", name, url, err)
+			}
+		}
+	}
+}

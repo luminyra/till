@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/luminyra/errs"
+	"github.com/luminyra/veto"
 	"github.com/luminyra/writ"
 )
 
@@ -330,9 +331,11 @@ func validIP(s string) bool {
 	return err == nil && a.Zone() == ""
 }
 
-func absoluteURL(s string) bool {
-	return len(s) <= 2048 && (strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://localhost") || strings.HasPrefix(s, "http://127.0.0.1"))
-}
+var httpsURL = veto.HTTPS(veto.Loopback)
+
+// absoluteURL reports whether s is an https URL, or an http one on this
+// machine.
+func absoluteURL(s string) bool { return httpsURL(s) == nil }
 
 // ValidMetadata checks metadata against Stripe's limits, keeping the till_
 // keys for till.
