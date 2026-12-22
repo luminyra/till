@@ -307,6 +307,38 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// Only REFUND_SUCCESS is a refund that was made.
+func TestQueryRefundStatus(t *testing.T) {
+	fake := alipaytest.New()
+	t.Cleanup(fake.Close)
+	for answer, want := range map[string]provider.RefundStatus{
+		`"out_request_no":"re_1","refund_amount":"1.00","refund_status":"REFUND_SUCCESS"`: provider.RefundSucceeded,
+		`"out_request_no":"re_1","refund_amount":"1.00"`:                                  provider.RefundNotFound,
+		`"out_request_no":"re_2","refund_amount":"1.00","refund_status":"REFUND_SUCCESS"`: provider.RefundNotFound,
+		`"trade_no":"1"`: provider.RefundNotFound,
+	} {
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			raw := `{"code":"10000","msg":"Success","out_trade_no":"pay_1",` + answer + `}`
+			sig, _ := provider.Sign(alipaytest.AlipayPrivateKey(), []byte(raw))
+			_, _ = w.Write([]byte(`{"alipay_trade_fastpay_refund_query_response":` + raw + `,"sign":"` + sig + `"}`))
+		}))
+		cfg := fake.Config()
+		cfg.Gateway = gateway.URL
+		ch, err := alipay.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ch.QueryRefund(t.Context(), provider.RefundOrder{ID: "re_1", OrderID: "pay_1"})
+		if err != nil || got.Status != want {
+			t.Errorf("%s: %+v %v; want %v", answer, got, err, want)
+		}
+		if want == provider.RefundSucceeded && (got.Amount != 100 || got.OrderID != "pay_1") {
+			t.Errorf("%s: %+v", answer, got)
+		}
+		gateway.Close()
+	}
+}
+
 func TestNotification(t *testing.T) {
 	fake := alipaytest.New()
 	t.Cleanup(fake.Close)

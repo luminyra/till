@@ -52,6 +52,19 @@ func (s *Store) Unbilled(ctx context.Context, provider domain.Provider, from, to
 	return rows, errs.Wrap(err, "till: list unbilled payments")
 }
 
+// UnbilledExternalRefund returns the ID of a refund of a payment that was
+// made in the provider's console, did not fail, is of amount and is in no bill; empty when
+// there is none.
+func (s *Store) UnbilledExternalRefund(ctx context.Context, payment string, amount int64) (string, error) {
+	ids, err := s.db.List[string](ctx, `SELECT r.id FROM refunds r WHERE r.payment_id = @p AND r.external AND r.amount = @amount
+		AND r.status <> 'failed' AND NOT EXISTS (SELECT 1 FROM bill_entries b WHERE b.payment_id = r.payment_id AND b.object = r.id)
+		ORDER BY r.created_at LIMIT 1`, cask.Args{"p": payment, "amount": amount})
+	if err != nil || len(ids) == 0 {
+		return "", errs.Wrap(err, "till: find external refund")
+	}
+	return ids[0], nil
+}
+
 // DaysWithProblems returns the days reconciled in [from, to), the oldest
 // first, that have a problem of one of kinds.
 func (s *Store) DaysWithProblems(ctx context.Context, from, to time.Time, kinds ...string) ([]time.Time, error) {

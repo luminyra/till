@@ -73,6 +73,19 @@ func (s *Server) ConsoleRefund(outTradeNo string, amount int64, status string) R
 	return *r
 }
 
+// Refunded returns what was refunded of an order.
+func (s *Server) Refunded(outTradeNo string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, r := range s.refunds {
+		if r.OutTradeNo == outTradeNo && r.Status != "CLOSED" {
+			n += r.Amount
+		}
+	}
+	return n
+}
+
 // ForgetRefund makes the fake's API not know a refund that its bills have.
 func (s *Server) ForgetRefund(outRefundNo string) {
 	s.mu.Lock()

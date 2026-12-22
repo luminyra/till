@@ -227,6 +227,22 @@ func TestFail(t *testing.T) {
 	}
 }
 
+func TestRefundRequestID(t *testing.T) {
+	for _, c := range []struct {
+		r    domain.Refund
+		want string
+	}{
+		{domain.Refund{ID: "re_1", IdempotencyKey: "order-7"}, "re_1"},
+		{domain.Refund{ID: "re_1", IdempotencyKey: "a:b:c"}, "re_1"},
+		{domain.Refund{ID: "re_1", External: true, IdempotencyKey: domain.ExternalRefundKey(domain.WeChatPay, "pay_1", "BO:1")}, "BO:1"},
+		{domain.Refund{ID: "re_1", External: true, IdempotencyKey: "re_stripe"}, "re_1"},
+	} {
+		if got := c.r.RequestID(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.r, got, c.want)
+		}
+	}
+}
+
 func TestLedgerAccounts(t *testing.T) {
 	accounts := domain.Accounts("USD")
 	if len(accounts) != 13 || accounts[0].ID != "stripe:USD" || accounts[0].Normal != book.Debit ||

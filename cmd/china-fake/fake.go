@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,6 +71,8 @@ func (f *fake) handler() http.Handler {
 	mux.HandleFunc("POST /fake/alipay/pay", f.controlAlipayPay)
 	mux.HandleFunc("POST /fake/alipay/trades/{no}/pay", f.controlAlipayPay)
 	mux.HandleFunc("POST /fake/wechatpay/orders/{no}/pay", f.controlWeChatPay)
+	mux.HandleFunc("POST /fake/alipay/trades/{no}/refund", f.controlAlipayRefund)
+	mux.HandleFunc("POST /fake/wechatpay/orders/{no}/refund", f.controlWeChatRefund)
 	return mux
 }
 
@@ -272,6 +276,55 @@ func (f *fake) controlWeChatPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"out_trade_no": o.OutTradeNo, "transaction_id": o.TransactionID, "trade_state": o.State})
+}
+
+// refundAmount returns the form field amount, in fen, if it can be refunded of
+// what is left.
+func refundAmount(r *http.Request, left int64) (int64, bool) {
+	n, err := strconv.ParseInt(r.FormValue("amount"), 10, 64)
+	return n, err == nil && n > 0 && n <= left
+}
+
+// controlAlipayRefund refunds a trade as the merchant's console does, which
+// till did not ask for, and posts its notification.
+func (f *fake) controlAlipayRefund(w http.ResponseWriter, r *http.Request) {
+	no := r.PathValue("no")
+	t, ok := f.alipay.Trade(no)
+	left := t.Amount
+	for _, n := range t.Refunds {
+		left -= n
+	}
+	amount, valid := refundAmount(r, left)
+	if !ok || !valid || t.Status != "TRADE_SUCCESS" {
+		reply(w, http.StatusConflict, map[string]string{"error": "no such trade, or not that much to refund"})
+		return
+	}
+	id := "console" + rand.Text()
+	f.alipay.ConsoleRefund(no, id, amount)
+	f.emit(notice{name: "alipay refund " + id, url: t.NotifyURL, alipay: true, make: func() (http.Header, []byte) {
+		h := http.Header{}
+		h.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+		return h, f.alipay.RefundNotification(no, id)
+	}})
+	reply(w, http.StatusOK, map[string]any{"out_trade_no": no, "out_request_no": id, "amount": amount})
+}
+
+// controlWeChatRefund refunds an order as the merchant's console does.
+func (f *fake) controlWeChatRefund(w http.ResponseWriter, r *http.Request) {
+	no := r.PathValue("no")
+	o, ok := f.wechat.Order(no)
+	amount, valid := refundAmount(r, o.Amount-f.wechat.Refunded(no))
+	if !ok || !valid || o.State != "SUCCESS" && o.State != "REFUND" {
+		reply(w, http.StatusConflict, map[string]string{"error": "no such order, or not that much to refund"})
+		return
+	}
+	rf := f.wechat.ConsoleRefund(no, amount, "SUCCESS")
+	f.emit(notice{name: "wechatpay REFUND.SUCCESS " + rf.OutRefundNo, url: o.NotifyURL, make: func() (http.Header, []byte) {
+		h, body := f.wechat.RefundNotification(rf.OutRefundNo)
+		h.Set("Content-Type", "application/json")
+		return h, body
+	}})
+	reply(w, http.StatusOK, map[string]any{"out_trade_no": no, "out_refund_no": rf.OutRefundNo, "amount": amount})
 }
 
 func reply(w http.ResponseWriter, status int, v any) {

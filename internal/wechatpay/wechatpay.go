@@ -505,7 +505,7 @@ func (c *Channel) refund(status int, body []byte, id string) (provider.Refund, e
 	if err := json.Unmarshal(body, &a); err != nil || a.OutRefundNo != id {
 		return provider.Refund{}, c.untrusted("the refund is of another out_refund_no")
 	}
-	out := provider.Refund{ID: id, ProviderID: a.RefundID, Amount: a.Amount.Refund, Status: RefundStatus(a.Status)}
+	out := provider.Refund{ID: id, OrderID: a.OutTradeNo, ProviderID: a.RefundID, Amount: a.Amount.Refund, Status: RefundStatus(a.Status)}
 	if out.Status == provider.RefundFailed {
 		out.FailureReason = a.Status
 	}

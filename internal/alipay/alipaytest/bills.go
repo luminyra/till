@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -96,6 +97,15 @@ func (s *Server) ConsoleRefund(outTradeNo, id string, amount int64) {
 	if refunded >= t.Amount {
 		t.Status = "TRADE_CLOSED"
 	}
+}
+
+// RefundNotification returns the body of Alipay's notification of a refund,
+// whose number is its out_biz_no.
+func (s *Server) RefundNotification(outTradeNo, id string) []byte {
+	v, _ := url.ParseQuery(string(s.Notification(outTradeNo)))
+	v.Set("out_biz_no", id)
+	v.Del("sign")
+	return []byte(Sign(v).Encode())
 }
 
 // ForgetRefund makes the refund query not find a refund that the bills have.
@@ -259,7 +269,7 @@ func (s *Server) accountBill(day time.Time) (string, bool) {
 		move(Movement{ID: t.TradeNo + "1", Type: "在线支付", Reference: t.OutTradeNo, Amount: t.Amount, At: t.Paid})
 		move(Movement{ID: t.TradeNo + "2", Type: "收费", Reference: t.OutTradeNo, Amount: -s.fee(t.Amount), At: t.Paid})
 	}, func(t *Trade, r refund) {
-		id := t.TradeNo + r.id + fmt.Sprint(r.at.Unix())
+		id := t.TradeNo + r.id + fmt.Sprint(slices.Index(t.made, r))
 		move(Movement{ID: id + "3", Type: "交易退款", Reference: t.OutTradeNo, Amount: -r.amount, At: r.at})
 		move(Movement{ID: id + "4", Type: "退费", Reference: t.OutTradeNo, Amount: s.fee(r.amount), At: r.at})
 	})

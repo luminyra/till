@@ -1722,7 +1722,8 @@ type Refund struct {
 	UpdateTime     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// provider_refund_id is WeChat Pay's refund_id or Alipay's trade_no,
 	// once the provider accepted the refund. Their refunds' out_refund_no
-	// and out_request_no are the refund's id.
+	// and out_request_no are the refund's id, but for one made in the
+	// provider's console, which has a number of its own.
 	ProviderRefundId string `protobuf:"bytes,11,opt,name=provider_refund_id,json=providerRefundId,proto3" json:"provider_refund_id,omitempty"`
 	// credit is what the refund of a pack takes back of the pack's credit,
 	// in the pack's credit_currency: its share of what the pack credited.

@@ -67,7 +67,8 @@ func newChina(t *testing.T, bills ...domain.Provider) *china {
 	push := &pushes{}
 	svc := service.New(service.Deps{Store: st, Ledger: ledger, Channels: []provider.Channel{ach, wch}, Events: events, Now: clk.Now,
 		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
-		Apps:       map[string]service.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000}},
+		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000,
+			Packs: []domain.Pack{{ID: "points", Name: "Points", Amount: 1000, Currency: "CNY", Credit: 100, CreditCurrency: "PTS"}}}},
 		Currencies: []string{"CNY"}, Bills: bills,
 	})
 	e := &env{t: t, ctx: t.Context(), db: db, svc: svc, ledger: ledger, store: st, clock: clk, push: push}

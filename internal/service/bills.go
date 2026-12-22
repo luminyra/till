@@ -181,8 +181,8 @@ func (b *billRun) payment(ctx context.Context, line provider.BillPayment) error 
 	return b.billed(ctx, RecordBilled{Payment: p.ID(), Fee: line.Fee}, line.TradeID)
 }
 
-// refund matches a refund of the bill, and posts what of the fee it gave
-// back once the refund succeeded.
+// refund matches a refund of the bill, records one made in the provider's
+// console, and posts what of the fee it gave back once the refund succeeded.
 func (b *billRun) refund(ctx context.Context, line provider.BillRefund) error {
 	object := cmp.Or(line.ProviderID, line.RequestID)
 	p, ok, err := b.owner(ctx, line.OrderID)
@@ -193,10 +193,14 @@ func (b *billRun) refund(ctx context.Context, line provider.BillRefund) error {
 		b.strange("unknown_refund", object, "%s refunded %d fen of an order that is not one of till's", b.from, line.Amount)
 		return nil
 	}
+	if p.Status != domain.Succeeded {
+		b.report("status_mismatch", object, p.ID(), "%s refunded it, but the payment is %s", b.from, p.Status)
+		return nil
+	}
 	if b.repeated("refund", line.OrderID+" "+line.RequestID, p.ID()) {
 		return nil
 	}
-	rf, found, err := b.s.billedRefund(ctx, p, line, b)
+	rf, found, err := b.billedRefund(ctx, p, line)
 	if err != nil || !found {
 		return err
 	}
@@ -218,20 +222,6 @@ func (b *billRun) refund(ctx context.Context, line provider.BillRefund) error {
 		b.report("settlement_mismatch", object, p.ID(), "%s takes %d fen for the refund of %d", b.from, line.Settled, line.Amount)
 	}
 	return b.billed(ctx, RecordBilled{Payment: p.ID(), Refund: rf.ID, Fee: line.Fee}, object)
-}
-
-// billedRefund finds the refund of a line, brought up to date with its
-// provider.
-func (s *Service) billedRefund(ctx context.Context, p domain.Payment, line provider.BillRefund, b *billRun) (domain.Refund, bool, error) {
-	rf, err := s.store.Refund(ctx, line.RequestID, false)
-	if errors.Is(err, domain.ErrNotFound) || err == nil && rf.PaymentID != p.ID() {
-		b.report("unknown_refund", cmp.Or(line.ProviderID, line.RequestID), p.ID(), "refund %s is not one of till's", line.RequestID)
-		return rf, false, nil
-	}
-	if err != nil {
-		return rf, false, err
-	}
-	return s.lookAgain(ctx, rf)
 }
 
 // lookAgain reads a pending refund from its provider once more. One that

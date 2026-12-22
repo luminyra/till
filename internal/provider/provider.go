@@ -111,7 +111,8 @@ type Trade struct {
 
 // RefundOrder is a refund as a provider is asked for it.
 type RefundOrder struct {
-	// ID is till's refund ID: out_request_no, out_refund_no.
+	// ID is till's refund ID, or the provider's number of a refund made in
+	// its console: out_request_no, out_refund_no.
 	ID string
 	// OrderID is the payment's, out_trade_no.
 	OrderID string
@@ -142,6 +143,8 @@ func (s RefundStatus) String() string {
 type Refund struct {
 	// ID is till's refund ID.
 	ID string
+	// OrderID is the order that was refunded, when the provider says so.
+	OrderID string
 	// ProviderID is the provider's: WeChat Pay's refund_id, Alipay's
 	// trade_no.
 	ProviderID    string

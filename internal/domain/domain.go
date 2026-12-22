@@ -431,7 +431,8 @@ type Refund struct {
 	ProviderRefund string
 	IdempotencyKey string
 	// External is true for a refund made in Stripe's dashboard, which till
-	// learned of by webhook.
+	// learned of by webhook, or in the console of Alipay or WeChat Pay,
+	// which it learned of by notification or bill.
 	External bool
 	// Credit is what the refund of a pack takes back of its credit.
 	Credit                          int64
@@ -440,6 +441,22 @@ type Refund struct {
 
 // ProviderID returns the provider's ID of the refund.
 func (r Refund) ProviderID() string { return cmp.Or(r.StripeRefund, r.ProviderRefund) }
+
+// ExternalRefundKey returns the idempotency key under which a refund made in
+// the console of Alipay or WeChat Pay is recorded: request is the provider's
+// number of it, its out_request_no or out_refund_no.
+func ExternalRefundKey(p Provider, payment, request string) string {
+	return string(p) + ":" + payment + ":" + request
+}
+
+// RequestID returns what Alipay or WeChat Pay knows the refund by: its ID,
+// or the provider's own number of one made in its console.
+func (r Refund) RequestID() string {
+	if parts := strings.SplitN(r.IdempotencyKey, ":", 3); r.External && len(parts) == 3 {
+		return parts[2]
+	}
+	return r.ID
+}
 
 // RefundReasons are the reasons Stripe takes.
 var RefundReasons = []string{"", "duplicate", "fraudulent", "requested_by_customer"}

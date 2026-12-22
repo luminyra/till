@@ -213,7 +213,8 @@ func (s *Service) refreshTradeCheckout(ctx context.Context, p domain.Payment) (d
 // HandleNotification handles a provider's notification, which the channel
 // verified: it reads the trade or refund it names from the provider and
 // acts on that. A notification handled before, or about a payment till did
-// not make, changes nothing.
+// not make, changes nothing; one about a refund made in the provider's
+// console records it.
 func (s *Service) HandleNotification(ctx context.Context, from domain.Provider, n provider.Notification) error {
 	_, err := s.cmd.handleNotification.Handle(ctx, HandleNotification{Provider: from, Notification: n})
 	return err
@@ -246,28 +247,37 @@ func (s *Service) handleNotification(ctx context.Context, from domain.Provider, 
 	if p.Provider != from {
 		return domain.Fail(domain.ErrNotFound, "", "payment %s is not of %s", p.ID(), from)
 	}
-	if p.Status == domain.Succeeded {
-		return nil
+	if p.Status != domain.Succeeded {
+		ch, err := s.channel(p)
+		if err != nil {
+			return err
+		}
+		t, err := ch.Query(ctx, p.ID())
+		if err != nil {
+			return providerFailure(p, "query", err)
+		}
+		if p, err = s.applyTrade(ctx, p.ID(), t, false); err != nil {
+			return err
+		}
 	}
-	ch, err := s.channel(p)
-	if err != nil {
-		return err
+	if n.RefundID != "" && p.Status == domain.Succeeded {
+		return s.notifiedRefund(ctx, p, n.RefundID)
 	}
-	t, err := ch.Query(ctx, p.ID())
-	if err != nil {
-		return providerFailure(p, "query", err)
-	}
-	_, err = s.applyTrade(ctx, p.ID(), t, false)
-	return err
+	return nil
 }
 
 func refundOrder(rf domain.Refund, p domain.Payment) provider.RefundOrder {
-	return provider.RefundOrder{ID: rf.ID, OrderID: p.ID(), Amount: rf.Amount, Total: p.Amount, Currency: p.Currency, Reason: rf.Reason}
+	return provider.RefundOrder{ID: rf.RequestID(), OrderID: p.ID(), Amount: rf.Amount, Total: p.Amount, Currency: p.Currency, Reason: rf.Reason}
 }
 
 // submitTradeRefund asks the provider for a refund of a trade, under the
-// refund's ID, so that asking again makes no second refund.
+// refund's ID, so that asking again makes no second refund. One made in the
+// provider's console is not asked for.
 func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p domain.Payment) (domain.Refund, error) {
+	if rf.External {
+		// Made by hand at the provider: till never asks for it.
+		return rf, nil
+	}
 	ch, err := s.channel(p)
 	if err != nil {
 		return rf, err
@@ -290,8 +300,9 @@ func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p dom
 	return s.cmd.settleRefund.Handle(ctx, SettleRefund{Refund: rf.ID, Status: domain.RefundFailed, Reason: cmp.Or(e.Message, e.Code)})
 }
 
-// refreshTradeRefund reads a pending refund from the provider, and asks for
-// one the provider does not have again.
+// refreshTradeRefund reads a pending refund from the provider, and asks
+// again for one the provider does not have, unless it was made in the
+// provider's console.
 func (s *Service) refreshTradeRefund(ctx context.Context, rf domain.Refund, p domain.Payment) error {
 	ch, err := s.channel(p)
 	if err != nil {
@@ -301,7 +312,7 @@ func (s *Service) refreshTradeRefund(ctx context.Context, rf domain.Refund, p do
 	if err != nil {
 		return providerFailure(p, "refund "+rf.ID, err)
 	}
-	if pr.Status == provider.RefundNotFound {
+	if pr.Status == provider.RefundNotFound && !rf.External {
 		_, err = s.submitTradeRefund(ctx, rf, p)
 		return err
 	}

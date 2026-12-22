@@ -405,8 +405,9 @@ func (c *Channel) Refund(ctx context.Context, r provider.RefundOrder) (provider.
 }
 
 // QueryRefund reads a refund with alipay.trade.fastpay.refund.query. As
-// Alipay says, a refund it returns with no status, or REFUND_SUCCESS,
-// succeeded; one it does not return was not made.
+// Alipay says, only REFUND_SUCCESS is a refund that succeeded; without that
+// status it was not received, or failed, and may be asked for again under
+// the same ID: https://opendocs.alipay.com/open/028sma.md
 func (c *Channel) QueryRefund(ctx context.Context, r provider.RefundOrder) (provider.Refund, error) {
 	a, err := c.call(ctx, "alipay.trade.fastpay.refund.query", map[string]string{"out_trade_no": r.OrderID, "out_request_no": r.ID},
 		"ACQ.TRADE_NOT_EXIST")
@@ -414,8 +415,8 @@ func (c *Channel) QueryRefund(ctx context.Context, r provider.RefundOrder) (prov
 		return provider.Refund{}, err
 	}
 	out := provider.Refund{ID: r.ID, ProviderID: a.TradeNo, Status: provider.RefundNotFound}
-	if a.OutRequestNo == r.ID && (a.RefundStatus == "" || a.RefundStatus == "REFUND_SUCCESS") {
-		out.Status = provider.RefundSucceeded
+	if a.OutRequestNo == r.ID && a.RefundStatus == "REFUND_SUCCESS" {
+		out.Status, out.OrderID = provider.RefundSucceeded, r.OrderID
 		if amount, err := provider.Fen(a.RefundAmount); err == nil {
 			out.Amount = amount
 		}

@@ -15,7 +15,8 @@
 //     an H5 order is a page of the fake;
 //   - a page at / that lists the trades, each with a button to pay it;
 //   - a control API under /fake, for scripts, that pays a trade, also one
-//     of an app's signed order.
+//     of an app's signed order, and refunds one as the merchant's console
+//     does.
 //
 // When a trade is paid, or a WeChat Pay refund succeeds, it posts the
 // signed asynchronous notification the provider would, to the notify_url

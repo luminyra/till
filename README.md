@@ -13,7 +13,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps t
 - **Alipay and WeChat Pay.** In CNY, Alipay's cashier for computers and phones, and WeChat Pay's Native QR code, H5 and JSAPI, through their APIs with till's own RSA2 and WECHATPAY2-SHA256-RSA2048 signatures. A till takes Stripe, the Chinese providers, or both, as it is configured.
 - **Charged once.** Every request carries your idempotency key. till keeps it and forwards a key of its own to Stripe, so a retry, from any replica and after any failure, returns the first payment and makes no second charge.
 - **The provider is the truth.** Stripe's webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets; Alipay's notifications by RSA2, WeChat Pay's by its platform certificate or public key, their resources decrypted with the APIv3 key. till reads the payment from the provider's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks the providers about what no webhook settled.
-- **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
+- **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard, or in the consoles of Alipay and WeChat Pay. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
 - **Books that balance.** Every payment, fee, refund, payout, dispute and change of credit is a transfer in [book](https://github.com/luminyra/book), in int64 minor units, posted once under an ID derived from Stripe's objects.
 - **Subscriptions.** Plans in the configuration, priced by Stripe Prices. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
 - **Prepaid credit.** Top-ups and credit packs credit the customer. Backends grant credit, which may expire, spend it, or hold it for a job and capture what it used; holds expire by themselves. Spends use what expires first, then granted, then purchased credit. A refund of a top-up takes its credit back first and is refused once it is spent.
@@ -112,7 +112,7 @@ Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. 
 
 ## Refunds
 
-Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds the provider settles later, as Stripe and WeChat Pay may, stay `pending` until its webhook, its notification or the poller says `succeeded` or `failed`; Alipay refunds at once. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too; one of spent credit is written off to `adjustments`. A pack's dashboard refund takes back its share of the pack's credit net of what the payment's other refunds took or hold, all that is left when it refunds the rest, and records it as the refund's `credit`, so a later refund through till does not take it again.
+Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds the provider settles later, as Stripe and WeChat Pay may, stay `pending` until its webhook, its notification or the poller says `succeeded` or `failed`; Alipay refunds at once. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too, and so are [those made in the consoles of Alipay and WeChat Pay](#refunds-made-in-the-consoles-of-alipay-and-wechat-pay); one of spent credit is written off to `adjustments`. A pack's refund made there takes back its share of the pack's credit net of what the payment's other refunds took or hold, all that is left when it refunds the rest, and records it as the refund's `credit`, so a later refund through till does not take it again.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/till/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/till/demo.webp" alt="A successful 5,000-cent payment has 1,200 cents refunded and 800 pending. Another 3,000 cents can be refunded." width="760"></a></p>
 
@@ -220,7 +220,7 @@ With Alipay or WeChat Pay, it reads back the trade of each of their payments mad
 With `alipay.bills` or `wechatpay.bills` turned on, till then downloads that provider's bills of the same date, which are of a day of China (UTC+8): Alipay's trade bill (`trade`) and account bill (`signcustomer`), or WeChat Pay's trade bill (`ALL`) and the fund flow bill of the merchant's basic account. It proves each file, WeChat Pay's by the SHA1 in its signed answer, Alipay's by the signed URL at its own host over https, and reads it strictly: every column it needs, every amount to the fen and the totals must be right, or nothing of the bill is used. Then:
 
 - payments are matched, and one the bill proves paid is settled if it was not; its fee is posted to `fees` and becomes the payment's `fee`;
-- refunds are matched, and what the provider gave back of the fee, once the refund succeeded, is posted from `fees`; the payment's `fee` stays what it was;
+- refunds are matched, those made in the provider's console are recorded, and what the provider gave back of the fee, once the refund succeeded, is posted from `fees`; the payment's `fee` stays what it was;
 - withdrawals and deposits are posted to `bank`, any other movement to `adjustments`, and the latter reported;
 - payments and refunds that succeeded that day but are in no bill are reported.
 
@@ -230,13 +230,22 @@ Every transfer has the ID of the payment, refund or movement it is about, and `b
 | --- | --- |
 | `bill_unavailable` | The bill is not made yet, or could not be fetched. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
 | `bill_invalid` | The bill could not be proved or read, as when the merchant account still has WeChat Pay's old format; nothing of it was posted. |
-| `refund_unsettled` | A refund in the bill has not settled yet; its fee waits. |
+| `refund_unsettled` | A refund in the bill has not settled yet, and its fee waits; or one made in the console could not be read from the provider, or may be one already recorded, and is not recorded yet. |
+| `refund_exceeds_payment` | A refund made in the console is of more than is left of the payment. It is not recorded. |
 | `unknown_trade`, `unknown_refund` | An order that is not one of till's, as when the merchant account is shared. Nothing is posted for it. At most 50 of each are listed. |
-| `amount_mismatch`, `status_mismatch`, `fee_mismatch` | The bill and till disagree; what till has posted stays. |
+| `amount_mismatch`, `status_mismatch`, `fee_mismatch` | The bill and till, or the bill and the provider's API, disagree; what till has posted stays, and a console refund in question is not recorded. Alipay closes a trade refunded in full, so the reconciliation that first finds such a console refund also reports the payment's `status_mismatch`, once. |
 | `settlement_mismatch` | The provider settles less than the order's amount, as for a coupon the merchant pays for. The fee is posted; the difference is not. |
 | `missing_in_bill`, `repeated_in_bill` | A payment or refund that succeeded but no bill has, or one that a bill has again. |
 | `adjustment` | A movement posted to `adjustments`. |
 | `unknown_movement`, `movement_conflict` | A movement of one of till's orders of a kind till does not know, or one posted before with other contents; not posted. |
+
+### Refunds made in the consoles of Alipay and WeChat Pay
+
+A refund that someone makes in the provider's console, not through till, reaches till in two ways: by the provider's notification, when it sends one to the payment's notify URL, and by the bill of its day. Either way till asks the provider's API about it by the provider's own number, `out_request_no` or `out_refund_no`, and records it once under that number, whichever comes first and however often. From there it is a refund like any other: it counts against what is left to refund, posts `refunds`, takes back credit as [above](#refunds), and sends `refund.succeeded`; one that WeChat Pay has not settled is `pending` until the poller sees it settle. till never asks a provider to make or repeat such a refund.
+
+- Alipay's query is made for refunds asked for by the API. A refund it does not know is recorded from the bill, which is proved, unless a refund of the same amount that no bill has yet may be the same one; then it is `refund_unsettled`.
+- Alipay's bill may have no number for a refund. The first of a payment is recorded under the payment's ID; till cannot tell others from it, so they are reported as `repeated_in_bill` and not recorded.
+- A closed WeChat Pay refund moved no money and is not recorded.
 
 The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` or `refund_unsettled` again, beyond `reconciliation.days`, for 85 days: the providers keep them for about three months.
 
@@ -336,7 +345,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 ## Limitations
 
 - One Stripe account, no Stripe Connect; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
-- Alipay and WeChat Pay take CNY alone. Their fees and withdrawals are posted from their bills alone, the day after, and only when the bills are turned on. Refunds made in their consoles are not recorded.
+- Alipay and WeChat Pay take CNY alone. Their fees and withdrawals are posted from their bills alone, the day after, and only when the bills are turned on. With the bills off, a refund made in their consoles is recorded only if the provider notifies till of it; if several Alipay refunds of one payment have no number, only the first is recorded and the others are reported.
 - Of WeChat Pay's accounts the bills are of the basic one; bills in its old format, without 应结订单金额, are refused. Coupons that the merchant pays for are reported, not posted, and so is what orders that are not till's cost.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
@@ -378,6 +387,7 @@ On its first start it makes its keys in `-keys-dir` (the application's and Alipa
 | `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE`, `WECHAT_JSAPI`, `WECHAT_MINI_PROGRAM` and `WECHAT_APP` here. |
 | `POST /fake/alipay/pay` with `url=<redirect_url>` or `order_string=<order_string>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
 | `POST /fake/wechatpay/orders/<out_trade_no>/pay` | Pays a WeChat Pay order. |
+| `POST /fake/alipay/trades/<out_trade_no>/refund`, `POST /fake/wechatpay/orders/<out_trade_no>/refund` with `amount=<fen>` | Refunds a paid trade as the merchant's console does, without till, and posts the notification. |
 
 When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID. The bills of a day, with a fee of 0.60%, come when the providers' would: the day after, from 9:00 or 10:00 in China.
 

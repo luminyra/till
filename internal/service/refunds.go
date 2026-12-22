@@ -172,7 +172,7 @@ func (s *Service) closeRefund(ctx context.Context, rf *domain.Refund, p *domain.
 
 // postRefund posts a refund that succeeded: an order's or a subscription's
 // reduces income, a top-up's takes back the credit it bought. For a pack
-// refunded in Stripe's dashboard it sets rf.Credit to the credit taken back.
+// refunded in the provider's console it sets rf.Credit to the credit taken back.
 func (s *Service) postRefund(ctx context.Context, rf *domain.Refund, p domain.Payment) error {
 	stripeAccount := domain.BalanceAccount(p.Provider, rf.Currency)
 	meta := map[string]string{"payment": p.ID(), "refund": rf.ID}
@@ -235,9 +235,9 @@ func lotsForRefund(lots []domain.Lot, p domain.Payment) []domain.Lot {
 }
 
 // takeRefundCredit takes back the credit of a refund that succeeded: what
-// its hold reserved, or, for one made in Stripe's dashboard, what is still
+// its hold reserved, or, for one made in the provider's console, what is still
 // there, writing off a top-up's refund whose credit was spent. A pack's
-// dashboard refund takes its share net of what the payment's other refunds
+// console refund takes its share net of what the payment's other refunds
 // took or hold, and records it in rf.Credit.
 func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p domain.Payment, id, to string, meta map[string]string) error {
 	currency := creditCurrency(p)
@@ -257,7 +257,7 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p dom
 		}
 		return s.settleHolds(ctx, account.ID)
 	}
-	// Refunded in Stripe's dashboard: take the credit back if it is still
+	// Refunded in the provider's console: take the credit back if it is still
 	// there, and write the refund off if it was spent.
 	amount := rf.Amount
 	if p.Pack != "" {
@@ -280,7 +280,7 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p dom
 	}
 	from, code := account.ID, domain.CodeRefund
 	if account.Available() < amount {
-		s.log.WarnContext(ctx, "dashboard refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID()))
+		s.log.WarnContext(ctx, "console refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID()))
 		if p.Pack != "" {
 			return nil
 		}

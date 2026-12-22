@@ -386,6 +386,36 @@ func TestChinaFake(t *testing.T) {
 	if rf, err := side.wx.QueryRefund(ctx, provider.RefundOrder{ID: "re_w1", OrderID: "pay_w1"}); err != nil || rf.Status != provider.RefundSucceeded {
 		t.Fatalf("refund query: %+v %v", rf, err)
 	}
+	// Refunds made in the consoles, which till did not ask for.
+	for _, c := range []struct {
+		path, order, typ string
+		ch               provider.Channel
+		left             string
+	}{{"alipay/trades", "pay_a1", "TRADE_SUCCESS", side.ali, "9000"}, {"wechatpay/orders", "pay_w1", "REFUND.SUCCESS", side.wx, "29800"}} {
+		u := base + "/fake/" + c.path + "/" + c.order + "/refund"
+		for _, amount := range []string{"", "0", "-1", "1.5", "29801"} {
+			if status, _ := post(t, u, url.Values{"amount": {amount}}); status != http.StatusConflict {
+				t.Fatalf("%s: console refund of %q: %d", c.order, amount, status)
+			}
+		}
+		if status, _ := post(t, base+"/fake/"+c.path+"/nope/refund", url.Values{"amount": {"1"}}); status != http.StatusConflict {
+			t.Fatalf("%s: console refund of an unknown trade: %d", c.path, status)
+		}
+		side.mu.Lock()
+		side.got = nil
+		side.mu.Unlock()
+		if status, body := post(t, u, url.Values{"amount": {"300"}}); status != http.StatusOK {
+			t.Fatalf("%s: console refund: %d %s", c.order, status, body)
+		}
+		n := side.wait(c.order, c.typ)
+		if rf, err := c.ch.QueryRefund(ctx, provider.RefundOrder{ID: n.RefundID, OrderID: c.order}); err != nil ||
+			n.RefundID == "" || rf.Status != provider.RefundSucceeded || rf.Amount != 300 || rf.OrderID != c.order {
+			t.Fatalf("%s: console refund %+v: %+v %v", c.order, n, rf, err)
+		}
+		if status, _ := post(t, u, url.Values{"amount": {c.left}}); status != http.StatusConflict {
+			t.Fatalf("%s: console refund of more than is left: %d", c.order, status)
+		}
+	}
 	if status, body := get(t, base+"/"); status != http.StatusOK || !strings.Contains(body, "pay_w3") || !strings.Contains(body, "CLOSED") {
 		t.Fatalf("home: %d %s", status, body)
 	}

@@ -53,24 +53,25 @@ type commands struct {
 	captureSpend writ.Command[CaptureSpend, domain.Spend]
 	releaseSpend writ.Command[ReleaseSpend, domain.Spend]
 
-	recordPayment writ.Command[RecordPayment, domain.Payment]
-	applyIntent   writ.Command[ApplyIntent, domain.Payment]
-	applySession  writ.Command[ApplySession, domain.Payment]
-	applyCheckout writ.Command[ApplyCheckout, domain.Payment]
-	applyTrade    writ.Command[ApplyTrade, domain.Payment]
-	rejectPayment writ.Command[RejectPayment, domain.Payment]
-	cancelPending writ.Command[CancelPending, domain.Payment]
-	recordFee     writ.Command[RecordFee, struct{}]
-	recordBilled  writ.Command[RecordBilled, Billed]
-	requestRefund writ.Command[RequestRefund, domain.Refund]
-	applyRefund   writ.Command[ApplyRefund, domain.Refund]
-	settleRefund  writ.Command[SettleRefund, domain.Refund]
-	recordSub     writ.Command[RecordSubscription, domain.Subscription]
-	applySub      writ.Command[ApplySubscription, domain.Subscription]
-	applySubSess  writ.Command[ApplySubscriptionSession, domain.Subscription]
-	applyInvoice  writ.Command[ApplyInvoice, struct{}]
-	endPending    writ.Command[EndPending, domain.Subscription]
-	warnTrialEnds writ.Command[WarnTrialEnding, struct{}]
+	recordPayment  writ.Command[RecordPayment, domain.Payment]
+	applyIntent    writ.Command[ApplyIntent, domain.Payment]
+	applySession   writ.Command[ApplySession, domain.Payment]
+	applyCheckout  writ.Command[ApplyCheckout, domain.Payment]
+	applyTrade     writ.Command[ApplyTrade, domain.Payment]
+	rejectPayment  writ.Command[RejectPayment, domain.Payment]
+	cancelPending  writ.Command[CancelPending, domain.Payment]
+	recordFee      writ.Command[RecordFee, struct{}]
+	recordBilled   writ.Command[RecordBilled, Billed]
+	requestRefund  writ.Command[RequestRefund, domain.Refund]
+	applyRefund    writ.Command[ApplyRefund, domain.Refund]
+	settleRefund   writ.Command[SettleRefund, domain.Refund]
+	recordExternal writ.Command[RecordExternalRefund, domain.Refund]
+	recordSub      writ.Command[RecordSubscription, domain.Subscription]
+	applySub       writ.Command[ApplySubscription, domain.Subscription]
+	applySubSess   writ.Command[ApplySubscriptionSession, domain.Subscription]
+	applyInvoice   writ.Command[ApplyInvoice, struct{}]
+	endPending     writ.Command[EndPending, domain.Subscription]
+	warnTrialEnds  writ.Command[WarnTrialEnding, struct{}]
 }
 
 // buildCommands builds the commands once, with their layers.
@@ -112,24 +113,25 @@ func (s *Service) buildCommands(d Deps) {
 		captureSpend: writ.NewCommand("credit.CaptureSpend", captureSpend{s}, useCase(backendOnly("read spends"))...),
 		releaseSpend: writ.NewCommand("credit.ReleaseSpend", releaseSpend{s}, useCase(backendOnly("read spends"))...),
 
-		recordPayment: writ.NewCommand("payments.RecordPayment", recordPayment{s}, change()...),
-		applyIntent:   writ.NewCommand("payments.ApplyIntent", applyIntent{s}, change()...),
-		applySession:  writ.NewCommand("payments.ApplySession", applySession{s}, change()...),
-		applyCheckout: writ.NewCommand("payments.ApplyCheckout", applyCheckout{s}, change()...),
-		applyTrade:    writ.NewCommand("payments.ApplyTrade", applyTrade{s}, change()...),
-		rejectPayment: writ.NewCommand("payments.RejectPayment", rejectPayment{s}, change()...),
-		cancelPending: writ.NewCommand("payments.CancelPending", cancelPending{s}, change()...),
-		recordFee:     writ.NewCommand("payments.RecordFee", recordFee{s}, change()...),
-		recordBilled:  writ.NewCommand("payments.RecordBilled", recordBilled{s}, change()...),
-		requestRefund: writ.NewCommand("refunds.RequestRefund", requestRefund{s}, change()...),
-		applyRefund:   writ.NewCommand("refunds.ApplyRefund", applyRefund{s}, change()...),
-		settleRefund:  writ.NewCommand("refunds.SettleRefund", settleRefund{s}, change()...),
-		recordSub:     writ.NewCommand("subscriptions.RecordSubscription", recordSubscription{s}, change()...),
-		applySub:      writ.NewCommand("subscriptions.ApplySubscription", applySubscription{s}, change()...),
-		applySubSess:  writ.NewCommand("subscriptions.ApplySubscriptionSession", applySubscriptionSession{s}, change()...),
-		applyInvoice:  writ.NewCommand("subscriptions.ApplyInvoice", applyInvoice{s}, change()...),
-		endPending:    writ.NewCommand("subscriptions.EndPending", endPending{s}, change()...),
-		warnTrialEnds: writ.NewCommand("subscriptions.WarnTrialEnding", warnTrialEnding{s}, change()...),
+		recordPayment:  writ.NewCommand("payments.RecordPayment", recordPayment{s}, change()...),
+		applyIntent:    writ.NewCommand("payments.ApplyIntent", applyIntent{s}, change()...),
+		applySession:   writ.NewCommand("payments.ApplySession", applySession{s}, change()...),
+		applyCheckout:  writ.NewCommand("payments.ApplyCheckout", applyCheckout{s}, change()...),
+		applyTrade:     writ.NewCommand("payments.ApplyTrade", applyTrade{s}, change()...),
+		rejectPayment:  writ.NewCommand("payments.RejectPayment", rejectPayment{s}, change()...),
+		cancelPending:  writ.NewCommand("payments.CancelPending", cancelPending{s}, change()...),
+		recordFee:      writ.NewCommand("payments.RecordFee", recordFee{s}, change()...),
+		recordBilled:   writ.NewCommand("payments.RecordBilled", recordBilled{s}, change()...),
+		requestRefund:  writ.NewCommand("refunds.RequestRefund", requestRefund{s}, change()...),
+		applyRefund:    writ.NewCommand("refunds.ApplyRefund", applyRefund{s}, change()...),
+		settleRefund:   writ.NewCommand("refunds.SettleRefund", settleRefund{s}, change()...),
+		recordExternal: writ.NewCommand("refunds.RecordExternalRefund", recordExternalRefund{s}, change()...),
+		recordSub:      writ.NewCommand("subscriptions.RecordSubscription", recordSubscription{s}, change()...),
+		applySub:       writ.NewCommand("subscriptions.ApplySubscription", applySubscription{s}, change()...),
+		applySubSess:   writ.NewCommand("subscriptions.ApplySubscriptionSession", applySubscriptionSession{s}, change()...),
+		applyInvoice:   writ.NewCommand("subscriptions.ApplyInvoice", applyInvoice{s}, change()...),
+		endPending:     writ.NewCommand("subscriptions.EndPending", endPending{s}, change()...),
+		warnTrialEnds:  writ.NewCommand("subscriptions.WarnTrialEnding", warnTrialEnding{s}, change()...),
 	}
 }
 
