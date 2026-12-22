@@ -266,6 +266,16 @@ enum Flow {
   // WeixinJSBridge.invoke("getBrandWCPayRequest") or wx.chooseWXPay.
   // Needs payer_openid. CNY only.
   FLOW_WECHAT_JSAPI = 7;
+  // Alipay's app payment, alipay.trade.app.pay: pass order_string to
+  // Alipay's SDK in the app. CNY only.
+  FLOW_ALIPAY_APP = 8;
+  // WeChat Pay in a Mini Program: pass jsapi's fields to
+  // wx.requestPayment. Needs payer_openid, the payer's openid in the Mini
+  // Program. CNY only.
+  FLOW_WECHAT_MINI_PROGRAM = 9;
+  // WeChat Pay in a mobile app: pass wechat_app to WeChat's OpenSDK as a
+  // PayReq. CNY only.
+  FLOW_WECHAT_APP = 10;
 }
 
 // Provider is who takes the money of a payment.
@@ -276,8 +286,9 @@ enum Provider {
   PROVIDER_WECHATPAY = 3;
 }
 
-// WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI, signed by
-// till, named as WeixinJSBridge takes them.
+// WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI and of a Mini
+// Program's wx.requestPayment, signed by till, named as WeixinJSBridge takes
+// them. wx.requestPayment takes all but app_id.
 message WeChatJSAPIParams {
   string app_id = 1;
   string time_stamp = 2;
@@ -286,6 +297,21 @@ message WeChatJSAPIParams {
   string package = 4;
   string sign_type = 5;
   string pay_sign = 6;
+}
+
+// WeChatAppParams are the fields of the PayReq that a mobile app sends with
+// WeChat's OpenSDK, signed by till.
+message WeChatAppParams {
+  string app_id = 1;
+  // partner_id is the merchant's mchid.
+  string partner_id = 2;
+  string prepay_id = 3;
+  // package is Sign=WXPay: the PayReq's packageValue on Android and
+  // HarmonyOS, package on iOS.
+  string package = 4;
+  string nonce_str = 5;
+  string time_stamp = 6;
+  string sign = 7;
 }
 
 // PaymentStatus is where a payment stands.
@@ -330,7 +356,8 @@ message Payment {
   string stripe_checkout_session_id = 14;
   // amount_refunded is what refunds that succeeded returned.
   int64 amount_refunded = 15;
-  // fee is Stripe's fee, once its balance transaction is known.
+  // fee is the provider's fee: Stripe's, once its balance transaction is
+  // known; Alipay's and WeChat Pay's, once a daily bill told till.
   int64 fee = 16;
   // failure_code and failure_message tell why the last attempt to pay
   // failed, as Stripe said, until another attempt succeeds.
@@ -354,8 +381,9 @@ message Payment {
   // code_url is WeChat Pay's Native URL, weixin://..., to show as a QR
   // code.
   string code_url = 26;
-  // jsapi are the parameters of WeChat Pay's JSAPI. Like client_secret,
-  // they are given to the customer who pays, and to nobody else.
+  // jsapi are the parameters of WeChat Pay's JSAPI, or of a Mini Program's
+  // wx.requestPayment. Like client_secret, they are given to the customer
+  // who pays, and to nobody else.
   WeChatJSAPIParams jsapi = 27;
   // expire_time is when an Alipay or WeChat Pay trade can no longer be
   // paid; till closes it then.
@@ -366,6 +394,14 @@ message Payment {
   // succeeds.
   int64 credit = 30;
   string credit_currency = 31;
+  // order_string is the signed order of Alipay's app payment, which the app
+  // passes to Alipay's SDK as it is. Like client_secret, it is given to the
+  // customer who pays, and to nobody else.
+  string order_string = 32;
+  // wechat_app is what a mobile app pays with through WeChat's OpenSDK,
+  // given out as jsapi is. The prepay_id lasts two hours; call CreatePayment
+  // again with the same idempotency_key for a fresh one.
+  WeChatAppParams wechat_app = 33;
 }
 
 message CreatePaymentRequest {
@@ -396,7 +432,9 @@ message CreatePaymentRequest {
   // this field.
   string client_ip = 13;
   // payer_openid is the payer's openid in the official account of
-  // till's wechatpay.jsapi_app_id, which WeChat Pay's JSAPI requires.
+  // till's wechatpay.jsapi_app_id, which WeChat Pay's JSAPI requires, or in
+  // the Mini Program of wechatpay.mini_program_app_id, which the Mini
+  // Program flow requires.
   string payer_openid = 14;
   // pack buys one of the app's credit packs: the payment is a top-up of
   // the pack's amount and currency, which may be left out, and credits the

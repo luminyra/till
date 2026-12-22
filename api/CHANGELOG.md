@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Flow`: `FLOW_ALIPAY_APP`, `FLOW_WECHAT_MINI_PROGRAM` and `FLOW_WECHAT_APP`. `Payment`: `order_string`, for Alipay's SDK in an app, and `wechat_app`, a `WeChatAppParams` for WeChat's OpenSDK. A Mini Program's `wx.requestPayment` takes `jsapi`, and needs `payer_openid`.
+
 ## [0.4.1] - 2026-12-21
 
 Released as `api/v0.4.1`.

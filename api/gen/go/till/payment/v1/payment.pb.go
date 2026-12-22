@@ -109,29 +109,45 @@ const (
 	// WeixinJSBridge.invoke("getBrandWCPayRequest") or wx.chooseWXPay.
 	// Needs payer_openid. CNY only.
 	Flow_FLOW_WECHAT_JSAPI Flow = 7
+	// Alipay's app payment, alipay.trade.app.pay: pass order_string to
+	// Alipay's SDK in the app. CNY only.
+	Flow_FLOW_ALIPAY_APP Flow = 8
+	// WeChat Pay in a Mini Program: pass jsapi's fields to
+	// wx.requestPayment. Needs payer_openid, the payer's openid in the Mini
+	// Program. CNY only.
+	Flow_FLOW_WECHAT_MINI_PROGRAM Flow = 9
+	// WeChat Pay in a mobile app: pass wechat_app to WeChat's OpenSDK as a
+	// PayReq. CNY only.
+	Flow_FLOW_WECHAT_APP Flow = 10
 )
 
 // Enum value maps for Flow.
 var (
 	Flow_name = map[int32]string{
-		0: "FLOW_UNSPECIFIED",
-		1: "FLOW_PAYMENT_INTENT",
-		2: "FLOW_CHECKOUT",
-		3: "FLOW_ALIPAY_PAGE",
-		4: "FLOW_ALIPAY_WAP",
-		5: "FLOW_WECHAT_NATIVE",
-		6: "FLOW_WECHAT_H5",
-		7: "FLOW_WECHAT_JSAPI",
+		0:  "FLOW_UNSPECIFIED",
+		1:  "FLOW_PAYMENT_INTENT",
+		2:  "FLOW_CHECKOUT",
+		3:  "FLOW_ALIPAY_PAGE",
+		4:  "FLOW_ALIPAY_WAP",
+		5:  "FLOW_WECHAT_NATIVE",
+		6:  "FLOW_WECHAT_H5",
+		7:  "FLOW_WECHAT_JSAPI",
+		8:  "FLOW_ALIPAY_APP",
+		9:  "FLOW_WECHAT_MINI_PROGRAM",
+		10: "FLOW_WECHAT_APP",
 	}
 	Flow_value = map[string]int32{
-		"FLOW_UNSPECIFIED":    0,
-		"FLOW_PAYMENT_INTENT": 1,
-		"FLOW_CHECKOUT":       2,
-		"FLOW_ALIPAY_PAGE":    3,
-		"FLOW_ALIPAY_WAP":     4,
-		"FLOW_WECHAT_NATIVE":  5,
-		"FLOW_WECHAT_H5":      6,
-		"FLOW_WECHAT_JSAPI":   7,
+		"FLOW_UNSPECIFIED":         0,
+		"FLOW_PAYMENT_INTENT":      1,
+		"FLOW_CHECKOUT":            2,
+		"FLOW_ALIPAY_PAGE":         3,
+		"FLOW_ALIPAY_WAP":          4,
+		"FLOW_WECHAT_NATIVE":       5,
+		"FLOW_WECHAT_H5":           6,
+		"FLOW_WECHAT_JSAPI":        7,
+		"FLOW_ALIPAY_APP":          8,
+		"FLOW_WECHAT_MINI_PROGRAM": 9,
+		"FLOW_WECHAT_APP":          10,
 	}
 )
 
@@ -593,8 +609,9 @@ func (InvoiceStatus) EnumDescriptor() ([]byte, []int) {
 	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{8}
 }
 
-// WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI, signed by
-// till, named as WeixinJSBridge takes them.
+// WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI and of a Mini
+// Program's wx.requestPayment, signed by till, named as WeixinJSBridge takes
+// them. wx.requestPayment takes all but app_id.
 type WeChatJSAPIParams struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	AppId     string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -680,6 +697,103 @@ func (x *WeChatJSAPIParams) GetPaySign() string {
 	return ""
 }
 
+// WeChatAppParams are the fields of the PayReq that a mobile app sends with
+// WeChat's OpenSDK, signed by till.
+type WeChatAppParams struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// partner_id is the merchant's mchid.
+	PartnerId string `protobuf:"bytes,2,opt,name=partner_id,json=partnerId,proto3" json:"partner_id,omitempty"`
+	PrepayId  string `protobuf:"bytes,3,opt,name=prepay_id,json=prepayId,proto3" json:"prepay_id,omitempty"`
+	// package is Sign=WXPay: the PayReq's packageValue on Android and
+	// HarmonyOS, package on iOS.
+	Package       string `protobuf:"bytes,4,opt,name=package,proto3" json:"package,omitempty"`
+	NonceStr      string `protobuf:"bytes,5,opt,name=nonce_str,json=nonceStr,proto3" json:"nonce_str,omitempty"`
+	TimeStamp     string `protobuf:"bytes,6,opt,name=time_stamp,json=timeStamp,proto3" json:"time_stamp,omitempty"`
+	Sign          string `protobuf:"bytes,7,opt,name=sign,proto3" json:"sign,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WeChatAppParams) Reset() {
+	*x = WeChatAppParams{}
+	mi := &file_till_payment_v1_payment_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WeChatAppParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WeChatAppParams) ProtoMessage() {}
+
+func (x *WeChatAppParams) ProtoReflect() protoreflect.Message {
+	mi := &file_till_payment_v1_payment_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WeChatAppParams.ProtoReflect.Descriptor instead.
+func (*WeChatAppParams) Descriptor() ([]byte, []int) {
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *WeChatAppParams) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetPartnerId() string {
+	if x != nil {
+		return x.PartnerId
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetPrepayId() string {
+	if x != nil {
+		return x.PrepayId
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetPackage() string {
+	if x != nil {
+		return x.Package
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetNonceStr() string {
+	if x != nil {
+		return x.NonceStr
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetTimeStamp() string {
+	if x != nil {
+		return x.TimeStamp
+	}
+	return ""
+}
+
+func (x *WeChatAppParams) GetSign() string {
+	if x != nil {
+		return x.Sign
+	}
+	return ""
+}
+
 type Payment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is till's ID of the payment, pay_ followed by 26 characters.
@@ -705,7 +819,8 @@ type Payment struct {
 	StripeCheckoutSessionId string `protobuf:"bytes,14,opt,name=stripe_checkout_session_id,json=stripeCheckoutSessionId,proto3" json:"stripe_checkout_session_id,omitempty"`
 	// amount_refunded is what refunds that succeeded returned.
 	AmountRefunded int64 `protobuf:"varint,15,opt,name=amount_refunded,json=amountRefunded,proto3" json:"amount_refunded,omitempty"`
-	// fee is Stripe's fee, once its balance transaction is known.
+	// fee is the provider's fee: Stripe's, once its balance transaction is
+	// known; Alipay's and WeChat Pay's, once a daily bill told till.
 	Fee int64 `protobuf:"varint,16,opt,name=fee,proto3" json:"fee,omitempty"`
 	// failure_code and failure_message tell why the last attempt to pay
 	// failed, as Stripe said, until another attempt succeeds.
@@ -729,8 +844,9 @@ type Payment struct {
 	// code_url is WeChat Pay's Native URL, weixin://..., to show as a QR
 	// code.
 	CodeUrl string `protobuf:"bytes,26,opt,name=code_url,json=codeUrl,proto3" json:"code_url,omitempty"`
-	// jsapi are the parameters of WeChat Pay's JSAPI. Like client_secret,
-	// they are given to the customer who pays, and to nobody else.
+	// jsapi are the parameters of WeChat Pay's JSAPI, or of a Mini Program's
+	// wx.requestPayment. Like client_secret, they are given to the customer
+	// who pays, and to nobody else.
 	Jsapi *WeChatJSAPIParams `protobuf:"bytes,27,opt,name=jsapi,proto3" json:"jsapi,omitempty"`
 	// expire_time is when an Alipay or WeChat Pay trade can no longer be
 	// paid; till closes it then.
@@ -741,13 +857,21 @@ type Payment struct {
 	// succeeds.
 	Credit         int64  `protobuf:"varint,30,opt,name=credit,proto3" json:"credit,omitempty"`
 	CreditCurrency string `protobuf:"bytes,31,opt,name=credit_currency,json=creditCurrency,proto3" json:"credit_currency,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// order_string is the signed order of Alipay's app payment, which the app
+	// passes to Alipay's SDK as it is. Like client_secret, it is given to the
+	// customer who pays, and to nobody else.
+	OrderString string `protobuf:"bytes,32,opt,name=order_string,json=orderString,proto3" json:"order_string,omitempty"`
+	// wechat_app is what a mobile app pays with through WeChat's OpenSDK,
+	// given out as jsapi is. The prepay_id lasts two hours; call CreatePayment
+	// again with the same idempotency_key for a fresh one.
+	WechatApp     *WeChatAppParams `protobuf:"bytes,33,opt,name=wechat_app,json=wechatApp,proto3" json:"wechat_app,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Payment) Reset() {
 	*x = Payment{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[1]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -759,7 +883,7 @@ func (x *Payment) String() string {
 func (*Payment) ProtoMessage() {}
 
 func (x *Payment) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[1]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -772,7 +896,7 @@ func (x *Payment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Payment.ProtoReflect.Descriptor instead.
 func (*Payment) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{1}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Payment) GetId() string {
@@ -992,6 +1116,20 @@ func (x *Payment) GetCreditCurrency() string {
 	return ""
 }
 
+func (x *Payment) GetOrderString() string {
+	if x != nil {
+		return x.OrderString
+	}
+	return ""
+}
+
+func (x *Payment) GetWechatApp() *WeChatAppParams {
+	if x != nil {
+		return x.WechatApp
+	}
+	return nil
+}
+
 type CreatePaymentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// customer_id is the customer who pays, the user's ID in the app. A user
@@ -1021,7 +1159,9 @@ type CreatePaymentRequest struct {
 	// this field.
 	ClientIp string `protobuf:"bytes,13,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
 	// payer_openid is the payer's openid in the official account of
-	// till's wechatpay.jsapi_app_id, which WeChat Pay's JSAPI requires.
+	// till's wechatpay.jsapi_app_id, which WeChat Pay's JSAPI requires, or in
+	// the Mini Program of wechatpay.mini_program_app_id, which the Mini
+	// Program flow requires.
 	PayerOpenid string `protobuf:"bytes,14,opt,name=payer_openid,json=payerOpenid,proto3" json:"payer_openid,omitempty"`
 	// pack buys one of the app's credit packs: the payment is a top-up of
 	// the pack's amount and currency, which may be left out, and credits the
@@ -1034,7 +1174,7 @@ type CreatePaymentRequest struct {
 
 func (x *CreatePaymentRequest) Reset() {
 	*x = CreatePaymentRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[2]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1186,7 @@ func (x *CreatePaymentRequest) String() string {
 func (*CreatePaymentRequest) ProtoMessage() {}
 
 func (x *CreatePaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[2]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1199,7 @@ func (x *CreatePaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePaymentRequest.ProtoReflect.Descriptor instead.
 func (*CreatePaymentRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{2}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreatePaymentRequest) GetCustomerId() string {
@@ -1189,7 +1329,7 @@ type Pack struct {
 
 func (x *Pack) Reset() {
 	*x = Pack{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[3]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1341,7 @@ func (x *Pack) String() string {
 func (*Pack) ProtoMessage() {}
 
 func (x *Pack) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[3]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1354,7 @@ func (x *Pack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pack.ProtoReflect.Descriptor instead.
 func (*Pack) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{3}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Pack) GetId() string {
@@ -1274,7 +1414,7 @@ type ListPacksRequest struct {
 
 func (x *ListPacksRequest) Reset() {
 	*x = ListPacksRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[4]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1286,7 +1426,7 @@ func (x *ListPacksRequest) String() string {
 func (*ListPacksRequest) ProtoMessage() {}
 
 func (x *ListPacksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[4]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1299,7 +1439,7 @@ func (x *ListPacksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPacksRequest.ProtoReflect.Descriptor instead.
 func (*ListPacksRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{4}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{5}
 }
 
 type ListPacksResponse struct {
@@ -1313,7 +1453,7 @@ type ListPacksResponse struct {
 
 func (x *ListPacksResponse) Reset() {
 	*x = ListPacksResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[5]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1325,7 +1465,7 @@ func (x *ListPacksResponse) String() string {
 func (*ListPacksResponse) ProtoMessage() {}
 
 func (x *ListPacksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[5]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1338,7 +1478,7 @@ func (x *ListPacksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPacksResponse.ProtoReflect.Descriptor instead.
 func (*ListPacksResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{5}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListPacksResponse) GetPacks() []*Pack {
@@ -1364,7 +1504,7 @@ type GetPaymentRequest struct {
 
 func (x *GetPaymentRequest) Reset() {
 	*x = GetPaymentRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[6]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1376,7 +1516,7 @@ func (x *GetPaymentRequest) String() string {
 func (*GetPaymentRequest) ProtoMessage() {}
 
 func (x *GetPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[6]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1389,7 +1529,7 @@ func (x *GetPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPaymentRequest.ProtoReflect.Descriptor instead.
 func (*GetPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{6}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetPaymentRequest) GetId() string {
@@ -1415,7 +1555,7 @@ type ListPaymentsRequest struct {
 
 func (x *ListPaymentsRequest) Reset() {
 	*x = ListPaymentsRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[7]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1427,7 +1567,7 @@ func (x *ListPaymentsRequest) String() string {
 func (*ListPaymentsRequest) ProtoMessage() {}
 
 func (x *ListPaymentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[7]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1440,7 +1580,7 @@ func (x *ListPaymentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPaymentsRequest.ProtoReflect.Descriptor instead.
 func (*ListPaymentsRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{7}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListPaymentsRequest) GetCustomerId() string {
@@ -1481,7 +1621,7 @@ type ListPaymentsResponse struct {
 
 func (x *ListPaymentsResponse) Reset() {
 	*x = ListPaymentsResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[8]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1493,7 +1633,7 @@ func (x *ListPaymentsResponse) String() string {
 func (*ListPaymentsResponse) ProtoMessage() {}
 
 func (x *ListPaymentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[8]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1506,7 +1646,7 @@ func (x *ListPaymentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPaymentsResponse.ProtoReflect.Descriptor instead.
 func (*ListPaymentsResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{8}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListPaymentsResponse) GetPayments() []*Payment {
@@ -1532,7 +1672,7 @@ type CancelPaymentRequest struct {
 
 func (x *CancelPaymentRequest) Reset() {
 	*x = CancelPaymentRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[9]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1544,7 +1684,7 @@ func (x *CancelPaymentRequest) String() string {
 func (*CancelPaymentRequest) ProtoMessage() {}
 
 func (x *CancelPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[9]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1557,7 +1697,7 @@ func (x *CancelPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelPaymentRequest.ProtoReflect.Descriptor instead.
 func (*CancelPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{9}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CancelPaymentRequest) GetId() string {
@@ -1593,7 +1733,7 @@ type Refund struct {
 
 func (x *Refund) Reset() {
 	*x = Refund{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[10]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1605,7 +1745,7 @@ func (x *Refund) String() string {
 func (*Refund) ProtoMessage() {}
 
 func (x *Refund) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[10]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1618,7 +1758,7 @@ func (x *Refund) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Refund.ProtoReflect.Descriptor instead.
 func (*Refund) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{10}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Refund) GetId() string {
@@ -1722,7 +1862,7 @@ type RefundPaymentRequest struct {
 
 func (x *RefundPaymentRequest) Reset() {
 	*x = RefundPaymentRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[11]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +1874,7 @@ func (x *RefundPaymentRequest) String() string {
 func (*RefundPaymentRequest) ProtoMessage() {}
 
 func (x *RefundPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[11]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +1887,7 @@ func (x *RefundPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefundPaymentRequest.ProtoReflect.Descriptor instead.
 func (*RefundPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{11}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RefundPaymentRequest) GetPaymentId() string {
@@ -1787,7 +1927,7 @@ type ListRefundsRequest struct {
 
 func (x *ListRefundsRequest) Reset() {
 	*x = ListRefundsRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[12]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1799,7 +1939,7 @@ func (x *ListRefundsRequest) String() string {
 func (*ListRefundsRequest) ProtoMessage() {}
 
 func (x *ListRefundsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[12]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1812,7 +1952,7 @@ func (x *ListRefundsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRefundsRequest.ProtoReflect.Descriptor instead.
 func (*ListRefundsRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{12}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListRefundsRequest) GetPaymentId() string {
@@ -1831,7 +1971,7 @@ type ListRefundsResponse struct {
 
 func (x *ListRefundsResponse) Reset() {
 	*x = ListRefundsResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[13]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1843,7 +1983,7 @@ func (x *ListRefundsResponse) String() string {
 func (*ListRefundsResponse) ProtoMessage() {}
 
 func (x *ListRefundsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[13]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1856,7 +1996,7 @@ func (x *ListRefundsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRefundsResponse.ProtoReflect.Descriptor instead.
 func (*ListRefundsResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{13}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListRefundsResponse) GetRefunds() []*Refund {
@@ -1888,7 +2028,7 @@ type Balance struct {
 
 func (x *Balance) Reset() {
 	*x = Balance{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[14]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1900,7 +2040,7 @@ func (x *Balance) String() string {
 func (*Balance) ProtoMessage() {}
 
 func (x *Balance) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[14]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1913,7 +2053,7 @@ func (x *Balance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Balance.ProtoReflect.Descriptor instead.
 func (*Balance) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{14}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Balance) GetCustomerId() string {
@@ -1989,7 +2129,7 @@ type GetBalanceRequest struct {
 
 func (x *GetBalanceRequest) Reset() {
 	*x = GetBalanceRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[15]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2001,7 +2141,7 @@ func (x *GetBalanceRequest) String() string {
 func (*GetBalanceRequest) ProtoMessage() {}
 
 func (x *GetBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[15]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2014,7 +2154,7 @@ func (x *GetBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBalanceRequest.ProtoReflect.Descriptor instead.
 func (*GetBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{15}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetBalanceRequest) GetCustomerId() string {
@@ -2054,7 +2194,7 @@ type Entry struct {
 
 func (x *Entry) Reset() {
 	*x = Entry{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[16]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2066,7 +2206,7 @@ func (x *Entry) String() string {
 func (*Entry) ProtoMessage() {}
 
 func (x *Entry) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[16]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2079,7 +2219,7 @@ func (x *Entry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Entry.ProtoReflect.Descriptor instead.
 func (*Entry) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{16}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Entry) GetSeq() int64 {
@@ -2144,7 +2284,7 @@ type ListEntriesRequest struct {
 
 func (x *ListEntriesRequest) Reset() {
 	*x = ListEntriesRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[17]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2156,7 +2296,7 @@ func (x *ListEntriesRequest) String() string {
 func (*ListEntriesRequest) ProtoMessage() {}
 
 func (x *ListEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[17]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2169,7 +2309,7 @@ func (x *ListEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ListEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{17}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListEntriesRequest) GetCustomerId() string {
@@ -2210,7 +2350,7 @@ type ListEntriesResponse struct {
 
 func (x *ListEntriesResponse) Reset() {
 	*x = ListEntriesResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[18]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2222,7 +2362,7 @@ func (x *ListEntriesResponse) String() string {
 func (*ListEntriesResponse) ProtoMessage() {}
 
 func (x *ListEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[18]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2235,7 +2375,7 @@ func (x *ListEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ListEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{18}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListEntriesResponse) GetEntries() []*Entry {
@@ -2274,7 +2414,7 @@ type GrantCreditRequest struct {
 
 func (x *GrantCreditRequest) Reset() {
 	*x = GrantCreditRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[19]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2286,7 +2426,7 @@ func (x *GrantCreditRequest) String() string {
 func (*GrantCreditRequest) ProtoMessage() {}
 
 func (x *GrantCreditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[19]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2299,7 +2439,7 @@ func (x *GrantCreditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantCreditRequest.ProtoReflect.Descriptor instead.
 func (*GrantCreditRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{19}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GrantCreditRequest) GetCustomerId() string {
@@ -2371,7 +2511,7 @@ type Spend struct {
 
 func (x *Spend) Reset() {
 	*x = Spend{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[20]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2383,7 +2523,7 @@ func (x *Spend) String() string {
 func (*Spend) ProtoMessage() {}
 
 func (x *Spend) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[20]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2396,7 +2536,7 @@ func (x *Spend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Spend.ProtoReflect.Descriptor instead.
 func (*Spend) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{20}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Spend) GetId() string {
@@ -2482,7 +2622,7 @@ type SpendCreditRequest struct {
 
 func (x *SpendCreditRequest) Reset() {
 	*x = SpendCreditRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2494,7 +2634,7 @@ func (x *SpendCreditRequest) String() string {
 func (*SpendCreditRequest) ProtoMessage() {}
 
 func (x *SpendCreditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[21]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2507,7 +2647,7 @@ func (x *SpendCreditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpendCreditRequest.ProtoReflect.Descriptor instead.
 func (*SpendCreditRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{21}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SpendCreditRequest) GetId() string {
@@ -2568,7 +2708,7 @@ type GetSpendRequest struct {
 
 func (x *GetSpendRequest) Reset() {
 	*x = GetSpendRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2580,7 +2720,7 @@ func (x *GetSpendRequest) String() string {
 func (*GetSpendRequest) ProtoMessage() {}
 
 func (x *GetSpendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[22]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2593,7 +2733,7 @@ func (x *GetSpendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSpendRequest.ProtoReflect.Descriptor instead.
 func (*GetSpendRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{22}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetSpendRequest) GetId() string {
@@ -2614,7 +2754,7 @@ type CaptureSpendRequest struct {
 
 func (x *CaptureSpendRequest) Reset() {
 	*x = CaptureSpendRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2626,7 +2766,7 @@ func (x *CaptureSpendRequest) String() string {
 func (*CaptureSpendRequest) ProtoMessage() {}
 
 func (x *CaptureSpendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[23]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2639,7 +2779,7 @@ func (x *CaptureSpendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureSpendRequest.ProtoReflect.Descriptor instead.
 func (*CaptureSpendRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{23}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CaptureSpendRequest) GetId() string {
@@ -2665,7 +2805,7 @@ type ReleaseSpendRequest struct {
 
 func (x *ReleaseSpendRequest) Reset() {
 	*x = ReleaseSpendRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2677,7 +2817,7 @@ func (x *ReleaseSpendRequest) String() string {
 func (*ReleaseSpendRequest) ProtoMessage() {}
 
 func (x *ReleaseSpendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[24]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2690,7 +2830,7 @@ func (x *ReleaseSpendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseSpendRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseSpendRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{24}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ReleaseSpendRequest) GetId() string {
@@ -2723,7 +2863,7 @@ type Plan struct {
 
 func (x *Plan) Reset() {
 	*x = Plan{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2735,7 +2875,7 @@ func (x *Plan) String() string {
 func (*Plan) ProtoMessage() {}
 
 func (x *Plan) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[25]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2748,7 +2888,7 @@ func (x *Plan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Plan.ProtoReflect.Descriptor instead.
 func (*Plan) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{25}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Plan) GetId() string {
@@ -2822,7 +2962,7 @@ type ListPlansRequest struct {
 
 func (x *ListPlansRequest) Reset() {
 	*x = ListPlansRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2834,7 +2974,7 @@ func (x *ListPlansRequest) String() string {
 func (*ListPlansRequest) ProtoMessage() {}
 
 func (x *ListPlansRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[26]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2847,7 +2987,7 @@ func (x *ListPlansRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlansRequest.ProtoReflect.Descriptor instead.
 func (*ListPlansRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{26}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{27}
 }
 
 type ListPlansResponse struct {
@@ -2859,7 +2999,7 @@ type ListPlansResponse struct {
 
 func (x *ListPlansResponse) Reset() {
 	*x = ListPlansResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2871,7 +3011,7 @@ func (x *ListPlansResponse) String() string {
 func (*ListPlansResponse) ProtoMessage() {}
 
 func (x *ListPlansResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[27]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2884,7 +3024,7 @@ func (x *ListPlansResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlansResponse.ProtoReflect.Descriptor instead.
 func (*ListPlansResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{27}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListPlansResponse) GetPlans() []*Plan {
@@ -2928,7 +3068,7 @@ type Subscription struct {
 
 func (x *Subscription) Reset() {
 	*x = Subscription{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2940,7 +3080,7 @@ func (x *Subscription) String() string {
 func (*Subscription) ProtoMessage() {}
 
 func (x *Subscription) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[28]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2953,7 +3093,7 @@ func (x *Subscription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Subscription.ProtoReflect.Descriptor instead.
 func (*Subscription) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{28}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Subscription) GetId() string {
@@ -3100,7 +3240,7 @@ type CreateSubscriptionRequest struct {
 
 func (x *CreateSubscriptionRequest) Reset() {
 	*x = CreateSubscriptionRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3112,7 +3252,7 @@ func (x *CreateSubscriptionRequest) String() string {
 func (*CreateSubscriptionRequest) ProtoMessage() {}
 
 func (x *CreateSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[29]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3125,7 +3265,7 @@ func (x *CreateSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*CreateSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{29}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CreateSubscriptionRequest) GetCustomerId() string {
@@ -3200,7 +3340,7 @@ type GetSubscriptionRequest struct {
 
 func (x *GetSubscriptionRequest) Reset() {
 	*x = GetSubscriptionRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3212,7 +3352,7 @@ func (x *GetSubscriptionRequest) String() string {
 func (*GetSubscriptionRequest) ProtoMessage() {}
 
 func (x *GetSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[30]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3225,7 +3365,7 @@ func (x *GetSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{30}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetSubscriptionRequest) GetId() string {
@@ -3251,7 +3391,7 @@ type ListSubscriptionsRequest struct {
 
 func (x *ListSubscriptionsRequest) Reset() {
 	*x = ListSubscriptionsRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3263,7 +3403,7 @@ func (x *ListSubscriptionsRequest) String() string {
 func (*ListSubscriptionsRequest) ProtoMessage() {}
 
 func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[31]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3276,7 +3416,7 @@ func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{31}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListSubscriptionsRequest) GetCustomerId() string {
@@ -3317,7 +3457,7 @@ type ListSubscriptionsResponse struct {
 
 func (x *ListSubscriptionsResponse) Reset() {
 	*x = ListSubscriptionsResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3329,7 +3469,7 @@ func (x *ListSubscriptionsResponse) String() string {
 func (*ListSubscriptionsResponse) ProtoMessage() {}
 
 func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[32]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3342,7 +3482,7 @@ func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{32}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListSubscriptionsResponse) GetSubscriptions() []*Subscription {
@@ -3372,7 +3512,7 @@ type ChangeSubscriptionRequest struct {
 
 func (x *ChangeSubscriptionRequest) Reset() {
 	*x = ChangeSubscriptionRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3384,7 +3524,7 @@ func (x *ChangeSubscriptionRequest) String() string {
 func (*ChangeSubscriptionRequest) ProtoMessage() {}
 
 func (x *ChangeSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[33]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3397,7 +3537,7 @@ func (x *ChangeSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*ChangeSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{33}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ChangeSubscriptionRequest) GetId() string {
@@ -3433,7 +3573,7 @@ type CancelSubscriptionRequest struct {
 
 func (x *CancelSubscriptionRequest) Reset() {
 	*x = CancelSubscriptionRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3445,7 +3585,7 @@ func (x *CancelSubscriptionRequest) String() string {
 func (*CancelSubscriptionRequest) ProtoMessage() {}
 
 func (x *CancelSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[34]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3458,7 +3598,7 @@ func (x *CancelSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*CancelSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{34}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CancelSubscriptionRequest) GetId() string {
@@ -3484,7 +3624,7 @@ type ResumeSubscriptionRequest struct {
 
 func (x *ResumeSubscriptionRequest) Reset() {
 	*x = ResumeSubscriptionRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3496,7 +3636,7 @@ func (x *ResumeSubscriptionRequest) String() string {
 func (*ResumeSubscriptionRequest) ProtoMessage() {}
 
 func (x *ResumeSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[35]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3509,7 +3649,7 @@ func (x *ResumeSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*ResumeSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{35}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ResumeSubscriptionRequest) GetId() string {
@@ -3546,7 +3686,7 @@ type Invoice struct {
 
 func (x *Invoice) Reset() {
 	*x = Invoice{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3558,7 +3698,7 @@ func (x *Invoice) String() string {
 func (*Invoice) ProtoMessage() {}
 
 func (x *Invoice) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[36]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3571,7 +3711,7 @@ func (x *Invoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Invoice.ProtoReflect.Descriptor instead.
 func (*Invoice) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{36}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Invoice) GetId() string {
@@ -3691,7 +3831,7 @@ type ListInvoicesRequest struct {
 
 func (x *ListInvoicesRequest) Reset() {
 	*x = ListInvoicesRequest{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3703,7 +3843,7 @@ func (x *ListInvoicesRequest) String() string {
 func (*ListInvoicesRequest) ProtoMessage() {}
 
 func (x *ListInvoicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[37]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3716,7 +3856,7 @@ func (x *ListInvoicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInvoicesRequest.ProtoReflect.Descriptor instead.
 func (*ListInvoicesRequest) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{37}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListInvoicesRequest) GetSubscriptionId() string {
@@ -3750,7 +3890,7 @@ type ListInvoicesResponse struct {
 
 func (x *ListInvoicesResponse) Reset() {
 	*x = ListInvoicesResponse{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[38]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3762,7 +3902,7 @@ func (x *ListInvoicesResponse) String() string {
 func (*ListInvoicesResponse) ProtoMessage() {}
 
 func (x *ListInvoicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[38]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3775,7 +3915,7 @@ func (x *ListInvoicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInvoicesResponse.ProtoReflect.Descriptor instead.
 func (*ListInvoicesResponse) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{38}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
@@ -3805,7 +3945,7 @@ type BalancePush struct {
 
 func (x *BalancePush) Reset() {
 	*x = BalancePush{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[39]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3817,7 +3957,7 @@ func (x *BalancePush) String() string {
 func (*BalancePush) ProtoMessage() {}
 
 func (x *BalancePush) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[39]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3830,7 +3970,7 @@ func (x *BalancePush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BalancePush.ProtoReflect.Descriptor instead.
 func (*BalancePush) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{39}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *BalancePush) GetBalance() *Balance {
@@ -3858,7 +3998,7 @@ type PaymentPush struct {
 
 func (x *PaymentPush) Reset() {
 	*x = PaymentPush{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[40]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3870,7 +4010,7 @@ func (x *PaymentPush) String() string {
 func (*PaymentPush) ProtoMessage() {}
 
 func (x *PaymentPush) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[40]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3883,7 +4023,7 @@ func (x *PaymentPush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentPush.ProtoReflect.Descriptor instead.
 func (*PaymentPush) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{40}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PaymentPush) GetPayment() *Payment {
@@ -3904,7 +4044,7 @@ type SubscriptionPush struct {
 
 func (x *SubscriptionPush) Reset() {
 	*x = SubscriptionPush{}
-	mi := &file_till_payment_v1_payment_proto_msgTypes[41]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3916,7 +4056,7 @@ func (x *SubscriptionPush) String() string {
 func (*SubscriptionPush) ProtoMessage() {}
 
 func (x *SubscriptionPush) ProtoReflect() protoreflect.Message {
-	mi := &file_till_payment_v1_payment_proto_msgTypes[41]
+	mi := &file_till_payment_v1_payment_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3929,7 +4069,7 @@ func (x *SubscriptionPush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscriptionPush.ProtoReflect.Descriptor instead.
 func (*SubscriptionPush) Descriptor() ([]byte, []int) {
-	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{41}
+	return file_till_payment_v1_payment_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SubscriptionPush) GetSubscription() *Subscription {
@@ -3951,8 +4091,17 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\tnonce_str\x18\x03 \x01(\tR\bnonceStr\x12\x18\n" +
 	"\apackage\x18\x04 \x01(\tR\apackage\x12\x1b\n" +
 	"\tsign_type\x18\x05 \x01(\tR\bsignType\x12\x19\n" +
-	"\bpay_sign\x18\x06 \x01(\tR\apaySign\"\xcd\n" +
+	"\bpay_sign\x18\x06 \x01(\tR\apaySign\"\xce\x01\n" +
+	"\x0fWeChatAppParams\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
 	"\n" +
+	"partner_id\x18\x02 \x01(\tR\tpartnerId\x12\x1b\n" +
+	"\tprepay_id\x18\x03 \x01(\tR\bprepayId\x12\x18\n" +
+	"\apackage\x18\x04 \x01(\tR\apackage\x12\x1b\n" +
+	"\tnonce_str\x18\x05 \x01(\tR\bnonceStr\x12\x1d\n" +
+	"\n" +
+	"time_stamp\x18\x06 \x01(\tR\ttimeStamp\x12\x12\n" +
+	"\x04sign\x18\a \x01(\tR\x04sign\"\xb1\v\n" +
 	"\aPayment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vcustomer_id\x18\x02 \x01(\tR\n" +
@@ -3989,7 +4138,10 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"expireTime\x12\x12\n" +
 	"\x04pack\x18\x1d \x01(\tR\x04pack\x12\x16\n" +
 	"\x06credit\x18\x1e \x01(\x03R\x06credit\x12'\n" +
-	"\x0fcredit_currency\x18\x1f \x01(\tR\x0ecreditCurrency\x1a;\n" +
+	"\x0fcredit_currency\x18\x1f \x01(\tR\x0ecreditCurrency\x12!\n" +
+	"\forder_string\x18  \x01(\tR\vorderString\x12?\n" +
+	"\n" +
+	"wechat_app\x18! \x01(\v2 .till.payment.v1.WeChatAppParamsR\twechatApp\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfa\x04\n" +
@@ -4262,7 +4414,7 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\x13PURPOSE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPURPOSE_ORDER\x10\x01\x12\x12\n" +
 	"\x0ePURPOSE_TOP_UP\x10\x02\x12\x18\n" +
-	"\x14PURPOSE_SUBSCRIPTION\x10\x03*\xb6\x01\n" +
+	"\x14PURPOSE_SUBSCRIPTION\x10\x03*\xfe\x01\n" +
 	"\x04Flow\x12\x14\n" +
 	"\x10FLOW_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FLOW_PAYMENT_INTENT\x10\x01\x12\x11\n" +
@@ -4271,7 +4423,11 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\x0fFLOW_ALIPAY_WAP\x10\x04\x12\x16\n" +
 	"\x12FLOW_WECHAT_NATIVE\x10\x05\x12\x12\n" +
 	"\x0eFLOW_WECHAT_H5\x10\x06\x12\x15\n" +
-	"\x11FLOW_WECHAT_JSAPI\x10\a*f\n" +
+	"\x11FLOW_WECHAT_JSAPI\x10\a\x12\x13\n" +
+	"\x0fFLOW_ALIPAY_APP\x10\b\x12\x1c\n" +
+	"\x18FLOW_WECHAT_MINI_PROGRAM\x10\t\x12\x13\n" +
+	"\x0fFLOW_WECHAT_APP\x10\n" +
+	"*f\n" +
 	"\bProvider\x12\x18\n" +
 	"\x14PROVIDER_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fPROVIDER_STRIPE\x10\x01\x12\x13\n" +
@@ -4361,7 +4517,7 @@ func file_till_payment_v1_payment_proto_rawDescGZIP() []byte {
 }
 
 var file_till_payment_v1_payment_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_till_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_till_payment_v1_payment_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
 var file_till_payment_v1_payment_proto_goTypes = []any{
 	(Purpose)(0),                      // 0: till.payment.v1.Purpose
 	(Flow)(0),                         // 1: till.payment.v1.Flow
@@ -4373,158 +4529,160 @@ var file_till_payment_v1_payment_proto_goTypes = []any{
 	(SubscriptionStatus)(0),           // 7: till.payment.v1.SubscriptionStatus
 	(InvoiceStatus)(0),                // 8: till.payment.v1.InvoiceStatus
 	(*WeChatJSAPIParams)(nil),         // 9: till.payment.v1.WeChatJSAPIParams
-	(*Payment)(nil),                   // 10: till.payment.v1.Payment
-	(*CreatePaymentRequest)(nil),      // 11: till.payment.v1.CreatePaymentRequest
-	(*Pack)(nil),                      // 12: till.payment.v1.Pack
-	(*ListPacksRequest)(nil),          // 13: till.payment.v1.ListPacksRequest
-	(*ListPacksResponse)(nil),         // 14: till.payment.v1.ListPacksResponse
-	(*GetPaymentRequest)(nil),         // 15: till.payment.v1.GetPaymentRequest
-	(*ListPaymentsRequest)(nil),       // 16: till.payment.v1.ListPaymentsRequest
-	(*ListPaymentsResponse)(nil),      // 17: till.payment.v1.ListPaymentsResponse
-	(*CancelPaymentRequest)(nil),      // 18: till.payment.v1.CancelPaymentRequest
-	(*Refund)(nil),                    // 19: till.payment.v1.Refund
-	(*RefundPaymentRequest)(nil),      // 20: till.payment.v1.RefundPaymentRequest
-	(*ListRefundsRequest)(nil),        // 21: till.payment.v1.ListRefundsRequest
-	(*ListRefundsResponse)(nil),       // 22: till.payment.v1.ListRefundsResponse
-	(*Balance)(nil),                   // 23: till.payment.v1.Balance
-	(*GetBalanceRequest)(nil),         // 24: till.payment.v1.GetBalanceRequest
-	(*Entry)(nil),                     // 25: till.payment.v1.Entry
-	(*ListEntriesRequest)(nil),        // 26: till.payment.v1.ListEntriesRequest
-	(*ListEntriesResponse)(nil),       // 27: till.payment.v1.ListEntriesResponse
-	(*GrantCreditRequest)(nil),        // 28: till.payment.v1.GrantCreditRequest
-	(*Spend)(nil),                     // 29: till.payment.v1.Spend
-	(*SpendCreditRequest)(nil),        // 30: till.payment.v1.SpendCreditRequest
-	(*GetSpendRequest)(nil),           // 31: till.payment.v1.GetSpendRequest
-	(*CaptureSpendRequest)(nil),       // 32: till.payment.v1.CaptureSpendRequest
-	(*ReleaseSpendRequest)(nil),       // 33: till.payment.v1.ReleaseSpendRequest
-	(*Plan)(nil),                      // 34: till.payment.v1.Plan
-	(*ListPlansRequest)(nil),          // 35: till.payment.v1.ListPlansRequest
-	(*ListPlansResponse)(nil),         // 36: till.payment.v1.ListPlansResponse
-	(*Subscription)(nil),              // 37: till.payment.v1.Subscription
-	(*CreateSubscriptionRequest)(nil), // 38: till.payment.v1.CreateSubscriptionRequest
-	(*GetSubscriptionRequest)(nil),    // 39: till.payment.v1.GetSubscriptionRequest
-	(*ListSubscriptionsRequest)(nil),  // 40: till.payment.v1.ListSubscriptionsRequest
-	(*ListSubscriptionsResponse)(nil), // 41: till.payment.v1.ListSubscriptionsResponse
-	(*ChangeSubscriptionRequest)(nil), // 42: till.payment.v1.ChangeSubscriptionRequest
-	(*CancelSubscriptionRequest)(nil), // 43: till.payment.v1.CancelSubscriptionRequest
-	(*ResumeSubscriptionRequest)(nil), // 44: till.payment.v1.ResumeSubscriptionRequest
-	(*Invoice)(nil),                   // 45: till.payment.v1.Invoice
-	(*ListInvoicesRequest)(nil),       // 46: till.payment.v1.ListInvoicesRequest
-	(*ListInvoicesResponse)(nil),      // 47: till.payment.v1.ListInvoicesResponse
-	(*BalancePush)(nil),               // 48: till.payment.v1.BalancePush
-	(*PaymentPush)(nil),               // 49: till.payment.v1.PaymentPush
-	(*SubscriptionPush)(nil),          // 50: till.payment.v1.SubscriptionPush
-	nil,                               // 51: till.payment.v1.Payment.MetadataEntry
-	nil,                               // 52: till.payment.v1.CreatePaymentRequest.MetadataEntry
-	nil,                               // 53: till.payment.v1.Subscription.MetadataEntry
-	nil,                               // 54: till.payment.v1.CreateSubscriptionRequest.MetadataEntry
-	(*timestamppb.Timestamp)(nil),     // 55: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),       // 56: google.protobuf.Duration
+	(*WeChatAppParams)(nil),           // 10: till.payment.v1.WeChatAppParams
+	(*Payment)(nil),                   // 11: till.payment.v1.Payment
+	(*CreatePaymentRequest)(nil),      // 12: till.payment.v1.CreatePaymentRequest
+	(*Pack)(nil),                      // 13: till.payment.v1.Pack
+	(*ListPacksRequest)(nil),          // 14: till.payment.v1.ListPacksRequest
+	(*ListPacksResponse)(nil),         // 15: till.payment.v1.ListPacksResponse
+	(*GetPaymentRequest)(nil),         // 16: till.payment.v1.GetPaymentRequest
+	(*ListPaymentsRequest)(nil),       // 17: till.payment.v1.ListPaymentsRequest
+	(*ListPaymentsResponse)(nil),      // 18: till.payment.v1.ListPaymentsResponse
+	(*CancelPaymentRequest)(nil),      // 19: till.payment.v1.CancelPaymentRequest
+	(*Refund)(nil),                    // 20: till.payment.v1.Refund
+	(*RefundPaymentRequest)(nil),      // 21: till.payment.v1.RefundPaymentRequest
+	(*ListRefundsRequest)(nil),        // 22: till.payment.v1.ListRefundsRequest
+	(*ListRefundsResponse)(nil),       // 23: till.payment.v1.ListRefundsResponse
+	(*Balance)(nil),                   // 24: till.payment.v1.Balance
+	(*GetBalanceRequest)(nil),         // 25: till.payment.v1.GetBalanceRequest
+	(*Entry)(nil),                     // 26: till.payment.v1.Entry
+	(*ListEntriesRequest)(nil),        // 27: till.payment.v1.ListEntriesRequest
+	(*ListEntriesResponse)(nil),       // 28: till.payment.v1.ListEntriesResponse
+	(*GrantCreditRequest)(nil),        // 29: till.payment.v1.GrantCreditRequest
+	(*Spend)(nil),                     // 30: till.payment.v1.Spend
+	(*SpendCreditRequest)(nil),        // 31: till.payment.v1.SpendCreditRequest
+	(*GetSpendRequest)(nil),           // 32: till.payment.v1.GetSpendRequest
+	(*CaptureSpendRequest)(nil),       // 33: till.payment.v1.CaptureSpendRequest
+	(*ReleaseSpendRequest)(nil),       // 34: till.payment.v1.ReleaseSpendRequest
+	(*Plan)(nil),                      // 35: till.payment.v1.Plan
+	(*ListPlansRequest)(nil),          // 36: till.payment.v1.ListPlansRequest
+	(*ListPlansResponse)(nil),         // 37: till.payment.v1.ListPlansResponse
+	(*Subscription)(nil),              // 38: till.payment.v1.Subscription
+	(*CreateSubscriptionRequest)(nil), // 39: till.payment.v1.CreateSubscriptionRequest
+	(*GetSubscriptionRequest)(nil),    // 40: till.payment.v1.GetSubscriptionRequest
+	(*ListSubscriptionsRequest)(nil),  // 41: till.payment.v1.ListSubscriptionsRequest
+	(*ListSubscriptionsResponse)(nil), // 42: till.payment.v1.ListSubscriptionsResponse
+	(*ChangeSubscriptionRequest)(nil), // 43: till.payment.v1.ChangeSubscriptionRequest
+	(*CancelSubscriptionRequest)(nil), // 44: till.payment.v1.CancelSubscriptionRequest
+	(*ResumeSubscriptionRequest)(nil), // 45: till.payment.v1.ResumeSubscriptionRequest
+	(*Invoice)(nil),                   // 46: till.payment.v1.Invoice
+	(*ListInvoicesRequest)(nil),       // 47: till.payment.v1.ListInvoicesRequest
+	(*ListInvoicesResponse)(nil),      // 48: till.payment.v1.ListInvoicesResponse
+	(*BalancePush)(nil),               // 49: till.payment.v1.BalancePush
+	(*PaymentPush)(nil),               // 50: till.payment.v1.PaymentPush
+	(*SubscriptionPush)(nil),          // 51: till.payment.v1.SubscriptionPush
+	nil,                               // 52: till.payment.v1.Payment.MetadataEntry
+	nil,                               // 53: till.payment.v1.CreatePaymentRequest.MetadataEntry
+	nil,                               // 54: till.payment.v1.Subscription.MetadataEntry
+	nil,                               // 55: till.payment.v1.CreateSubscriptionRequest.MetadataEntry
+	(*timestamppb.Timestamp)(nil),     // 56: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),       // 57: google.protobuf.Duration
 }
 var file_till_payment_v1_payment_proto_depIdxs = []int32{
 	0,  // 0: till.payment.v1.Payment.purpose:type_name -> till.payment.v1.Purpose
 	1,  // 1: till.payment.v1.Payment.flow:type_name -> till.payment.v1.Flow
 	3,  // 2: till.payment.v1.Payment.status:type_name -> till.payment.v1.PaymentStatus
-	51, // 3: till.payment.v1.Payment.metadata:type_name -> till.payment.v1.Payment.MetadataEntry
-	55, // 4: till.payment.v1.Payment.create_time:type_name -> google.protobuf.Timestamp
-	55, // 5: till.payment.v1.Payment.update_time:type_name -> google.protobuf.Timestamp
-	55, // 6: till.payment.v1.Payment.succeed_time:type_name -> google.protobuf.Timestamp
+	52, // 3: till.payment.v1.Payment.metadata:type_name -> till.payment.v1.Payment.MetadataEntry
+	56, // 4: till.payment.v1.Payment.create_time:type_name -> google.protobuf.Timestamp
+	56, // 5: till.payment.v1.Payment.update_time:type_name -> google.protobuf.Timestamp
+	56, // 6: till.payment.v1.Payment.succeed_time:type_name -> google.protobuf.Timestamp
 	2,  // 7: till.payment.v1.Payment.provider:type_name -> till.payment.v1.Provider
 	9,  // 8: till.payment.v1.Payment.jsapi:type_name -> till.payment.v1.WeChatJSAPIParams
-	55, // 9: till.payment.v1.Payment.expire_time:type_name -> google.protobuf.Timestamp
-	0,  // 10: till.payment.v1.CreatePaymentRequest.purpose:type_name -> till.payment.v1.Purpose
-	1,  // 11: till.payment.v1.CreatePaymentRequest.flow:type_name -> till.payment.v1.Flow
-	52, // 12: till.payment.v1.CreatePaymentRequest.metadata:type_name -> till.payment.v1.CreatePaymentRequest.MetadataEntry
-	12, // 13: till.payment.v1.ListPacksResponse.packs:type_name -> till.payment.v1.Pack
-	1,  // 14: till.payment.v1.ListPacksResponse.flows:type_name -> till.payment.v1.Flow
-	3,  // 15: till.payment.v1.ListPaymentsRequest.status:type_name -> till.payment.v1.PaymentStatus
-	10, // 16: till.payment.v1.ListPaymentsResponse.payments:type_name -> till.payment.v1.Payment
-	4,  // 17: till.payment.v1.Refund.status:type_name -> till.payment.v1.RefundStatus
-	55, // 18: till.payment.v1.Refund.create_time:type_name -> google.protobuf.Timestamp
-	55, // 19: till.payment.v1.Refund.update_time:type_name -> google.protobuf.Timestamp
-	19, // 20: till.payment.v1.ListRefundsResponse.refunds:type_name -> till.payment.v1.Refund
-	55, // 21: till.payment.v1.Balance.next_expire_time:type_name -> google.protobuf.Timestamp
-	55, // 22: till.payment.v1.Entry.create_time:type_name -> google.protobuf.Timestamp
-	25, // 23: till.payment.v1.ListEntriesResponse.entries:type_name -> till.payment.v1.Entry
-	55, // 24: till.payment.v1.GrantCreditRequest.expire_time:type_name -> google.protobuf.Timestamp
-	5,  // 25: till.payment.v1.Spend.status:type_name -> till.payment.v1.SpendStatus
-	55, // 26: till.payment.v1.Spend.expire_time:type_name -> google.protobuf.Timestamp
-	55, // 27: till.payment.v1.Spend.create_time:type_name -> google.protobuf.Timestamp
-	56, // 28: till.payment.v1.SpendCreditRequest.hold_timeout:type_name -> google.protobuf.Duration
-	6,  // 29: till.payment.v1.Plan.interval:type_name -> till.payment.v1.Interval
-	34, // 30: till.payment.v1.ListPlansResponse.plans:type_name -> till.payment.v1.Plan
-	7,  // 31: till.payment.v1.Subscription.status:type_name -> till.payment.v1.SubscriptionStatus
-	53, // 32: till.payment.v1.Subscription.metadata:type_name -> till.payment.v1.Subscription.MetadataEntry
-	55, // 33: till.payment.v1.Subscription.current_period_start:type_name -> google.protobuf.Timestamp
-	55, // 34: till.payment.v1.Subscription.current_period_end:type_name -> google.protobuf.Timestamp
-	55, // 35: till.payment.v1.Subscription.trial_end:type_name -> google.protobuf.Timestamp
-	55, // 36: till.payment.v1.Subscription.cancel_time:type_name -> google.protobuf.Timestamp
-	55, // 37: till.payment.v1.Subscription.create_time:type_name -> google.protobuf.Timestamp
-	55, // 38: till.payment.v1.Subscription.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 39: till.payment.v1.CreateSubscriptionRequest.flow:type_name -> till.payment.v1.Flow
-	54, // 40: till.payment.v1.CreateSubscriptionRequest.metadata:type_name -> till.payment.v1.CreateSubscriptionRequest.MetadataEntry
-	7,  // 41: till.payment.v1.ListSubscriptionsRequest.status:type_name -> till.payment.v1.SubscriptionStatus
-	37, // 42: till.payment.v1.ListSubscriptionsResponse.subscriptions:type_name -> till.payment.v1.Subscription
-	8,  // 43: till.payment.v1.Invoice.status:type_name -> till.payment.v1.InvoiceStatus
-	55, // 44: till.payment.v1.Invoice.period_start:type_name -> google.protobuf.Timestamp
-	55, // 45: till.payment.v1.Invoice.period_end:type_name -> google.protobuf.Timestamp
-	55, // 46: till.payment.v1.Invoice.next_attempt_time:type_name -> google.protobuf.Timestamp
-	55, // 47: till.payment.v1.Invoice.create_time:type_name -> google.protobuf.Timestamp
-	55, // 48: till.payment.v1.Invoice.paid_time:type_name -> google.protobuf.Timestamp
-	45, // 49: till.payment.v1.ListInvoicesResponse.invoices:type_name -> till.payment.v1.Invoice
-	23, // 50: till.payment.v1.BalancePush.balance:type_name -> till.payment.v1.Balance
-	25, // 51: till.payment.v1.BalancePush.entry:type_name -> till.payment.v1.Entry
-	10, // 52: till.payment.v1.PaymentPush.payment:type_name -> till.payment.v1.Payment
-	37, // 53: till.payment.v1.SubscriptionPush.subscription:type_name -> till.payment.v1.Subscription
-	11, // 54: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
-	15, // 55: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
-	16, // 56: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
-	18, // 57: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
-	20, // 58: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
-	21, // 59: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
-	13, // 60: till.payment.v1.PaymentService.ListPacks:input_type -> till.payment.v1.ListPacksRequest
-	24, // 61: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
-	26, // 62: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
-	28, // 63: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
-	30, // 64: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
-	31, // 65: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
-	32, // 66: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
-	33, // 67: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
-	35, // 68: till.payment.v1.SubscriptionService.ListPlans:input_type -> till.payment.v1.ListPlansRequest
-	38, // 69: till.payment.v1.SubscriptionService.CreateSubscription:input_type -> till.payment.v1.CreateSubscriptionRequest
-	39, // 70: till.payment.v1.SubscriptionService.GetSubscription:input_type -> till.payment.v1.GetSubscriptionRequest
-	40, // 71: till.payment.v1.SubscriptionService.ListSubscriptions:input_type -> till.payment.v1.ListSubscriptionsRequest
-	42, // 72: till.payment.v1.SubscriptionService.ChangeSubscription:input_type -> till.payment.v1.ChangeSubscriptionRequest
-	43, // 73: till.payment.v1.SubscriptionService.CancelSubscription:input_type -> till.payment.v1.CancelSubscriptionRequest
-	44, // 74: till.payment.v1.SubscriptionService.ResumeSubscription:input_type -> till.payment.v1.ResumeSubscriptionRequest
-	46, // 75: till.payment.v1.SubscriptionService.ListInvoices:input_type -> till.payment.v1.ListInvoicesRequest
-	10, // 76: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
-	10, // 77: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
-	17, // 78: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
-	10, // 79: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
-	19, // 80: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
-	22, // 81: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
-	14, // 82: till.payment.v1.PaymentService.ListPacks:output_type -> till.payment.v1.ListPacksResponse
-	23, // 83: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
-	27, // 84: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
-	23, // 85: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
-	29, // 86: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
-	29, // 87: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
-	29, // 88: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
-	29, // 89: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
-	36, // 90: till.payment.v1.SubscriptionService.ListPlans:output_type -> till.payment.v1.ListPlansResponse
-	37, // 91: till.payment.v1.SubscriptionService.CreateSubscription:output_type -> till.payment.v1.Subscription
-	37, // 92: till.payment.v1.SubscriptionService.GetSubscription:output_type -> till.payment.v1.Subscription
-	41, // 93: till.payment.v1.SubscriptionService.ListSubscriptions:output_type -> till.payment.v1.ListSubscriptionsResponse
-	37, // 94: till.payment.v1.SubscriptionService.ChangeSubscription:output_type -> till.payment.v1.Subscription
-	37, // 95: till.payment.v1.SubscriptionService.CancelSubscription:output_type -> till.payment.v1.Subscription
-	37, // 96: till.payment.v1.SubscriptionService.ResumeSubscription:output_type -> till.payment.v1.Subscription
-	47, // 97: till.payment.v1.SubscriptionService.ListInvoices:output_type -> till.payment.v1.ListInvoicesResponse
-	76, // [76:98] is the sub-list for method output_type
-	54, // [54:76] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	56, // 9: till.payment.v1.Payment.expire_time:type_name -> google.protobuf.Timestamp
+	10, // 10: till.payment.v1.Payment.wechat_app:type_name -> till.payment.v1.WeChatAppParams
+	0,  // 11: till.payment.v1.CreatePaymentRequest.purpose:type_name -> till.payment.v1.Purpose
+	1,  // 12: till.payment.v1.CreatePaymentRequest.flow:type_name -> till.payment.v1.Flow
+	53, // 13: till.payment.v1.CreatePaymentRequest.metadata:type_name -> till.payment.v1.CreatePaymentRequest.MetadataEntry
+	13, // 14: till.payment.v1.ListPacksResponse.packs:type_name -> till.payment.v1.Pack
+	1,  // 15: till.payment.v1.ListPacksResponse.flows:type_name -> till.payment.v1.Flow
+	3,  // 16: till.payment.v1.ListPaymentsRequest.status:type_name -> till.payment.v1.PaymentStatus
+	11, // 17: till.payment.v1.ListPaymentsResponse.payments:type_name -> till.payment.v1.Payment
+	4,  // 18: till.payment.v1.Refund.status:type_name -> till.payment.v1.RefundStatus
+	56, // 19: till.payment.v1.Refund.create_time:type_name -> google.protobuf.Timestamp
+	56, // 20: till.payment.v1.Refund.update_time:type_name -> google.protobuf.Timestamp
+	20, // 21: till.payment.v1.ListRefundsResponse.refunds:type_name -> till.payment.v1.Refund
+	56, // 22: till.payment.v1.Balance.next_expire_time:type_name -> google.protobuf.Timestamp
+	56, // 23: till.payment.v1.Entry.create_time:type_name -> google.protobuf.Timestamp
+	26, // 24: till.payment.v1.ListEntriesResponse.entries:type_name -> till.payment.v1.Entry
+	56, // 25: till.payment.v1.GrantCreditRequest.expire_time:type_name -> google.protobuf.Timestamp
+	5,  // 26: till.payment.v1.Spend.status:type_name -> till.payment.v1.SpendStatus
+	56, // 27: till.payment.v1.Spend.expire_time:type_name -> google.protobuf.Timestamp
+	56, // 28: till.payment.v1.Spend.create_time:type_name -> google.protobuf.Timestamp
+	57, // 29: till.payment.v1.SpendCreditRequest.hold_timeout:type_name -> google.protobuf.Duration
+	6,  // 30: till.payment.v1.Plan.interval:type_name -> till.payment.v1.Interval
+	35, // 31: till.payment.v1.ListPlansResponse.plans:type_name -> till.payment.v1.Plan
+	7,  // 32: till.payment.v1.Subscription.status:type_name -> till.payment.v1.SubscriptionStatus
+	54, // 33: till.payment.v1.Subscription.metadata:type_name -> till.payment.v1.Subscription.MetadataEntry
+	56, // 34: till.payment.v1.Subscription.current_period_start:type_name -> google.protobuf.Timestamp
+	56, // 35: till.payment.v1.Subscription.current_period_end:type_name -> google.protobuf.Timestamp
+	56, // 36: till.payment.v1.Subscription.trial_end:type_name -> google.protobuf.Timestamp
+	56, // 37: till.payment.v1.Subscription.cancel_time:type_name -> google.protobuf.Timestamp
+	56, // 38: till.payment.v1.Subscription.create_time:type_name -> google.protobuf.Timestamp
+	56, // 39: till.payment.v1.Subscription.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 40: till.payment.v1.CreateSubscriptionRequest.flow:type_name -> till.payment.v1.Flow
+	55, // 41: till.payment.v1.CreateSubscriptionRequest.metadata:type_name -> till.payment.v1.CreateSubscriptionRequest.MetadataEntry
+	7,  // 42: till.payment.v1.ListSubscriptionsRequest.status:type_name -> till.payment.v1.SubscriptionStatus
+	38, // 43: till.payment.v1.ListSubscriptionsResponse.subscriptions:type_name -> till.payment.v1.Subscription
+	8,  // 44: till.payment.v1.Invoice.status:type_name -> till.payment.v1.InvoiceStatus
+	56, // 45: till.payment.v1.Invoice.period_start:type_name -> google.protobuf.Timestamp
+	56, // 46: till.payment.v1.Invoice.period_end:type_name -> google.protobuf.Timestamp
+	56, // 47: till.payment.v1.Invoice.next_attempt_time:type_name -> google.protobuf.Timestamp
+	56, // 48: till.payment.v1.Invoice.create_time:type_name -> google.protobuf.Timestamp
+	56, // 49: till.payment.v1.Invoice.paid_time:type_name -> google.protobuf.Timestamp
+	46, // 50: till.payment.v1.ListInvoicesResponse.invoices:type_name -> till.payment.v1.Invoice
+	24, // 51: till.payment.v1.BalancePush.balance:type_name -> till.payment.v1.Balance
+	26, // 52: till.payment.v1.BalancePush.entry:type_name -> till.payment.v1.Entry
+	11, // 53: till.payment.v1.PaymentPush.payment:type_name -> till.payment.v1.Payment
+	38, // 54: till.payment.v1.SubscriptionPush.subscription:type_name -> till.payment.v1.Subscription
+	12, // 55: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
+	16, // 56: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
+	17, // 57: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
+	19, // 58: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
+	21, // 59: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
+	22, // 60: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
+	14, // 61: till.payment.v1.PaymentService.ListPacks:input_type -> till.payment.v1.ListPacksRequest
+	25, // 62: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
+	27, // 63: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
+	29, // 64: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
+	31, // 65: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
+	32, // 66: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
+	33, // 67: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
+	34, // 68: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
+	36, // 69: till.payment.v1.SubscriptionService.ListPlans:input_type -> till.payment.v1.ListPlansRequest
+	39, // 70: till.payment.v1.SubscriptionService.CreateSubscription:input_type -> till.payment.v1.CreateSubscriptionRequest
+	40, // 71: till.payment.v1.SubscriptionService.GetSubscription:input_type -> till.payment.v1.GetSubscriptionRequest
+	41, // 72: till.payment.v1.SubscriptionService.ListSubscriptions:input_type -> till.payment.v1.ListSubscriptionsRequest
+	43, // 73: till.payment.v1.SubscriptionService.ChangeSubscription:input_type -> till.payment.v1.ChangeSubscriptionRequest
+	44, // 74: till.payment.v1.SubscriptionService.CancelSubscription:input_type -> till.payment.v1.CancelSubscriptionRequest
+	45, // 75: till.payment.v1.SubscriptionService.ResumeSubscription:input_type -> till.payment.v1.ResumeSubscriptionRequest
+	47, // 76: till.payment.v1.SubscriptionService.ListInvoices:input_type -> till.payment.v1.ListInvoicesRequest
+	11, // 77: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
+	11, // 78: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
+	18, // 79: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
+	11, // 80: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
+	20, // 81: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
+	23, // 82: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
+	15, // 83: till.payment.v1.PaymentService.ListPacks:output_type -> till.payment.v1.ListPacksResponse
+	24, // 84: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
+	28, // 85: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
+	24, // 86: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
+	30, // 87: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
+	30, // 88: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
+	30, // 89: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
+	30, // 90: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
+	37, // 91: till.payment.v1.SubscriptionService.ListPlans:output_type -> till.payment.v1.ListPlansResponse
+	38, // 92: till.payment.v1.SubscriptionService.CreateSubscription:output_type -> till.payment.v1.Subscription
+	38, // 93: till.payment.v1.SubscriptionService.GetSubscription:output_type -> till.payment.v1.Subscription
+	42, // 94: till.payment.v1.SubscriptionService.ListSubscriptions:output_type -> till.payment.v1.ListSubscriptionsResponse
+	38, // 95: till.payment.v1.SubscriptionService.ChangeSubscription:output_type -> till.payment.v1.Subscription
+	38, // 96: till.payment.v1.SubscriptionService.CancelSubscription:output_type -> till.payment.v1.Subscription
+	38, // 97: till.payment.v1.SubscriptionService.ResumeSubscription:output_type -> till.payment.v1.Subscription
+	48, // 98: till.payment.v1.SubscriptionService.ListInvoices:output_type -> till.payment.v1.ListInvoicesResponse
+	77, // [77:99] is the sub-list for method output_type
+	55, // [55:77] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_till_payment_v1_payment_proto_init() }
@@ -4538,7 +4696,7 @@ func file_till_payment_v1_payment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_till_payment_v1_payment_proto_rawDesc), len(file_till_payment_v1_payment_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   46,
+			NumMessages:   47,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
