@@ -1,14 +1,13 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Card } from "@luminyra/console/ui/card";
+import { Hint, When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
-import { PageHeader } from "@/components/page-header";
 import { State } from "@/components/state";
-import { Card } from "@/components/ui/card";
-import { Hint, When } from "@/components/when";
 import { useFilters } from "@/hooks/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { actions, outcomes, useOptions } from "@/hooks/use-options";
@@ -71,7 +70,6 @@ export function Audit() {
   return (
     <>
       <PageHeader title={t("nav.pages.audit")} description={t("audit.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("audit.action")} value={search.action} items={actions.map((a) => ({ value: a, label: label("audit.actions", a.replace(".", "_")) }))} onChange={set("action")} />
@@ -82,7 +80,7 @@ export function Audit() {
           <DayFilter label={t("filters.from")} value={search.from} max={search.to} onChange={set("from")} />
           <DayFilter label={t("filters.to")} value={search.to} min={search.from} onChange={set("to")} />
         </Filters>
-        <DataTable key={key} columns={cols} rowId={(e) => e.id} loading={list.loading} empty={active ? t("common.noMatches") : t("audit.empty")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={key} columns={cols} rowId={(e) => e.id} loading={list.loading} empty={active ? t("common.noMatches") : t("audit.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );

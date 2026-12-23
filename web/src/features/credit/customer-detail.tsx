@@ -1,20 +1,21 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { EmptyState } from "@luminyra/console/empty-state";
+import { IdTicket } from "@luminyra/console/id-ticket";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
+import { Wallet } from "lucide-react";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
 import { Detail } from "@/components/detail";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
-import { When } from "@/components/when";
 import { useMayChange } from "@/context/session";
 import { GrantDialog } from "@/features/credit/grant-dialog";
 import { useLabel } from "@/hooks/use-label";
@@ -37,30 +38,25 @@ export function CustomerDetail() {
         const balance = balances.find((b) => b.currency === picked) ?? balances[0];
         return (
           <>
-            <PageHeader
-              title={customer}
-              description={
-                <>
-                  {app}
-                  {" · "}
-                  <Link to="/payments" search={{ app, customer }} className="text-link">
-                    {t("credit.payments")}
-                  </Link>
-                </>
-              }
+            <IdTicket
+              name={customer}
+              icon={Wallet}
+              description={app}
               actions={mayChange && <GrantDialog app={app} customer={customer} currencies={balance ? [balance.currency, ...balances.map((b) => b.currency)] : []} />}
+              label={t("credit.balance")}
+              facts={balance ? balanceFacts(t, balance) : []}
+              note={
+                <Link to="/payments" search={{ app, customer }} className="text-link">
+                  {t("credit.payments")}
+                </Link>
+              }
             />
             {balances.length > 1 && <Segmented className="mb-6" label={t("common.currency")} value={balance.currency} onChange={setPicked} items={balances.map((b) => ({ value: b.currency, label: b.currency }))} />}
             {balance ? (
               <div className="flex flex-col gap-6">
-                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-                  <Section title={t("credit.balance")} className="lg:col-span-4">
-                    <BalanceFacts balance={balance} />
-                  </Section>
-                  <Section flush title={t("credit.lots")} description={t("credit.lotsHint")} className="lg:col-span-8">
-                    <Lots key={balance.currency} lots={balance.lots} currency={balance.currency} />
-                  </Section>
-                </div>
+                <Section flush title={t("credit.lots")} description={t("credit.lotsHint")}>
+                  <Lots key={balance.currency} lots={balance.lots} currency={balance.currency} />
+                </Section>
                 <Statement key={balance.currency} app={app} customer={customer} currency={balance.currency} />
               </div>
             ) : (
@@ -73,18 +69,13 @@ export function CustomerDetail() {
   );
 }
 
-function BalanceFacts({ balance: b }: { balance: CreditBalance }) {
-  const { t } = useTranslation();
-  return (
-    <Facts
-      items={[
-        [t("credit.available"), <Money key="available" amount={b.available} currency={b.currency} className="font-semibold" />],
-        [t("credit.granted"), <Money key="granted" amount={b.granted} currency={b.currency} />],
-        [t("credit.purchased"), <Money key="purchased" amount={b.purchased} currency={b.currency} />],
-        [t("credit.held"), <Money key="held" amount={b.held} currency={b.currency} />],
-      ]}
-    />
-  );
+function balanceFacts(t: TFunction, b: CreditBalance): [string, ReactNode][] {
+  return [
+    [t("credit.available"), <Money key="available" amount={b.available} currency={b.currency} className="font-semibold" />],
+    [t("credit.granted"), <Money key="granted" amount={b.granted} currency={b.currency} />],
+    [t("credit.purchased"), <Money key="purchased" amount={b.purchased} currency={b.currency} />],
+    [t("credit.held"), <Money key="held" amount={b.held} currency={b.currency} />],
+  ];
 }
 
 function Lots({ lots, currency }: { lots: Lot[]; currency: string }) {
@@ -129,8 +120,7 @@ function Statement({ app, customer, currency }: { app: string; customer: string;
   ]);
   return (
     <Section flush title={t("credit.statement")} description={t("credit.statementHint")}>
-      <ErrorAlert error={list.error} className="mx-6 w-auto" />
-      <DataTable columns={cols} rowId={(e) => String(e.seq)} loading={list.loading} pageSize={pageSize} cursor={list.cursor} />
+      <DataTable error={list.error} columns={cols} rowId={(e) => String(e.seq)} loading={list.loading} pageSize={pageSize} cursor={list.cursor} />
     </Section>
   );
 }

@@ -1,14 +1,13 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Filters, PickFilter, TextFilter } from "@/components/filters";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useMayChange } from "@/context/session";
 import { GrantDialog } from "@/features/credit/grant-dialog";
 import { useFilters } from "@/hooks/use-filters";
@@ -45,13 +44,12 @@ export function Credit() {
   return (
     <>
       <PageHeader title={t("nav.pages.credit")} description={t("credit.description")} actions={mayChange && <GrantDialog />} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.customer")} placeholder={t("credit.searchHint")} value={search.customer} onChange={set("customer")} />}>
           <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
           <PickFilter label={t("common.currency")} value={search.currency} items={options.currencies} onChange={set("currency")} />
         </Filters>
-        <DataTable key={key} columns={cols} rowId={(a) => `${a.app}/${a.customer_id}/${a.currency}`} loading={list.loading} empty={active ? t("common.noMatches") : t("credit.empty")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={key} columns={cols} rowId={(a) => `${a.app}/${a.customer_id}/${a.currency}`} loading={list.loading} empty={active ? t("common.noMatches") : t("credit.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );

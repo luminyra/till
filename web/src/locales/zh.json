@@ -3,27 +3,15 @@
     "amount": "金额",
     "app": "应用",
     "back": "返回",
-    "cancel": "取消",
-    "close": "关闭",
     "continue": "继续",
-    "copied": "已复制",
-    "copiedToClipboard": "已复制到剪贴板",
-    "copy": "复制",
-    "copyRefused": "浏览器不允许复制。",
     "created": "创建时间",
     "currency": "币种",
     "customer": "客户",
-    "loading": "加载中",
-    "noMatches": "没有匹配项。",
-    "nothingHere": "暂无数据。",
     "reason": "原因",
     "reasonHint": "会和你的名字一起记入审计日志。",
-    "search": "搜索",
-    "status": "状态",
-    "time": "时间"
+    "status": "状态"
   },
   "forms": {
-    "required": "必填。",
     "reason": "请填写原因，会记入审计日志。",
     "tooLong": "最多 {{max}} 个字符。",
     "currency": "三个字母，例如 USD。",
@@ -39,44 +27,8 @@
     "from": "从",
     "to": "到"
   },
-  "table": {
-    "pageOf": "第 {{page}} / {{pages}} 页",
-    "pageOfMore": "第 {{page}} / {{pages}}+ 页",
-    "previous": "上一页",
-    "next": "下一页",
-    "bulk": "批量操作",
-    "selected_one": "已选 {{count}} 项",
-    "selected_other": "已选 {{count}} 项",
-    "clear": "取消选择",
-    "selectPage": "选择本页",
-    "selectRow": "选择这一行"
-  },
-  "accent": {
-    "label": "主题色",
-    "use": "使用「{{name}}」主题色",
-    "names": {
-      "blue": "蓝（默认）",
-      "butter": "奶油黄",
-      "violet": "紫罗兰",
-      "teal": "青绿",
-      "emerald": "翠绿",
-      "orange": "橙",
-      "pink": "粉",
-      "graphite": "石墨",
-      "custom": "自定义颜色…"
-    }
-  },
   "nav": {
     "tagline": "支付",
-    "toggleSidebar": "切换侧边栏",
-    "menu": "菜单",
-    "language": "语言",
-    "appearance": "外观",
-    "system": "跟随系统",
-    "light": "浅色",
-    "dark": "深色",
-    "signOut": "退出",
-    "breadcrumb": "当前位置",
     "groups": {
       "money": "收付",
       "books": "账目"
@@ -98,38 +50,18 @@
   },
   "login": {
     "title": "登录 till",
-    "hint": "登录在 {{host}} 的登录页进行。",
-    "submit": "去登录",
-    "expired": "登录已失效，请重新登录。",
-    "failed": "登录失败：{{reason}}",
-    "unconfigured": "config.json 需要写明 ward 的地址（issuer）、控制台在其中的应用（client_id）和 till 管理接口的地址（server），见 till/web 的 README。",
-    "leaving": "正在前往登录页"
+    "unconfigured": "config.json 需要写明 ward 的地址（issuer）、控制台在其中的应用（client_id）和 till 管理接口的地址（server），见 till/web 的 README。"
   },
   "noAccess": {
     "title": "你没有访问权限",
     "description": "你已登录，但这个账号不能使用 till 控制台。请让 ward 的管理员在控制台应用中授予 till.viewer 或 till.admin 角色，或退出后换一个账号。",
     "signOut": "退出登录"
   },
-  "notFound": {
-    "title": "页面不存在",
-    "description": "这个地址没有对应的页面。",
-    "home": "返回概览"
-  },
   "finder": {
     "open": "搜索页面、支付和订阅",
-    "button": "搜索",
-    "title": "全局搜索",
     "description": "打开页面、查找支付或订阅，或更改偏好设置。",
     "placeholder": "页面，或支付、客户、扣款的 ID…",
-    "empty": "没有找到「{{query}}」相关的内容。",
     "pages": "页面",
-    "preferences": "偏好设置",
-    "scheme": "使用{{name}}配色",
-    "language": "切换到{{name}}",
-    "recent": "最近访问",
-    "move": "选择",
-    "openHint": "打开",
-    "close": "关闭",
     "lookUp": "查找",
     "payments": "「{{query}}」的支付",
     "paymentsHint": "按支付、退款、争议、客户、业务单号或服务商单号",

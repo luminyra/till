@@ -1,8 +1,7 @@
+import { EmptyState } from "@luminyra/console/empty-state";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@luminyra/console/ui/chart";
 import { useTranslation } from "react-i18next";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-
-import { EmptyState } from "@/components/empty-state";
-import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 
 export interface Column {
   label: string;

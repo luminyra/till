@@ -1,17 +1,16 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
 import { State } from "@/components/state";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useFilters } from "@/hooks/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { paymentStatuses, providers, useOptions } from "@/hooks/use-options";
@@ -61,7 +60,6 @@ export function Payments() {
   return (
     <>
       <PageHeader title={t("nav.pages.payments")} description={t("payments.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("payments.searchHint")} value={search.q} onChange={set("q")} />}>
           <PickFilter label={t("common.status")} value={search.status} items={options.words("payments.statuses", paymentStatuses)} onChange={set("status")} />
@@ -73,7 +71,7 @@ export function Payments() {
           <DayFilter label={t("filters.from")} value={search.from} max={search.to} onChange={set("from")} />
           <DayFilter label={t("filters.to")} value={search.to} min={search.from} onChange={set("to")} />
         </Filters>
-        <DataTable key={key} columns={cols} rowId={(p) => p.id} loading={list.loading} empty={active ? t("common.noMatches") : t("payments.empty")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={key} columns={cols} rowId={(p) => p.id} loading={list.loading} empty={active ? t("common.noMatches") : t("payments.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );

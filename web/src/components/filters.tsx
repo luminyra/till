@@ -1,13 +1,12 @@
+import type { Option } from "@luminyra/console/select-dropdown";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Button } from "@luminyra/console/ui/button";
+import { Input } from "@luminyra/console/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@luminyra/console/ui/input-group";
+import { cn } from "cn";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { cn } from "cn";
-
-import type { Option } from "@/components/select-dropdown";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 
 // Filters is the row over a list that narrows it. The filters are in the
 // page's address, so a list can be linked to and survives a reload. On a

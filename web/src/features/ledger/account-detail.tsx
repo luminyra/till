@@ -1,14 +1,13 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useLabel } from "@/hooks/use-label";
 import type { LedgerEntry } from "@/lib/api";
 import { ledgerEntriesQuery, pageSize, usePages } from "@/lib/queries";
@@ -60,9 +59,8 @@ export function AccountDetail() {
   return (
     <>
       <PageHeader title={account} description={label("ledger.accounts", parts[0])} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
-        <DataTable key={account} columns={cols} rowId={(e) => String(e.seq)} loading={list.loading} empty={t("ledger.noEntries")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={account} columns={cols} rowId={(e) => String(e.seq)} loading={list.loading} empty={t("ledger.noEntries")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );

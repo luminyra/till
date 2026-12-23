@@ -1,6 +1,6 @@
+import type { Cursor } from "@luminyra/console/data-table/data-table";
 import { infiniteQueryOptions, queryOptions, useInfiniteQuery } from "@tanstack/react-query";
 
-import type { Cursor } from "@/components/data-table/data-table";
 import { api, type AuditEvent, type CreditAccount, type CreditCustomer, type CreditEntry, type CreditTotal, type Dispute, enc, type LedgerAccount, type LedgerEntry, type Overview, type Payment, type PaymentDetail, type Query, type ReconciledDay, type Subscription, type SubscriptionDetail } from "@/lib/api";
 import { qk } from "@/lib/query-keys";
 

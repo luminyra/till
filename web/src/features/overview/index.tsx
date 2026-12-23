@@ -1,3 +1,11 @@
+import { DocumentTitle } from "@luminyra/console/console";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -5,15 +13,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Columns } from "@/components/charts/columns";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/context/session";
 import { useLabel } from "@/hooks/use-label";
 import { useOptions } from "@/hooks/use-options";
@@ -39,11 +39,13 @@ export function OverviewPage() {
   const o = q.data;
   return (
     <>
-      <PageHeader
-        title={t("nav.pages.overview")}
-        description={t("overview.hello", { name: me.name || me.id })}
-        actions={
-          <>
+      <section className="ticket mb-6 grid overflow-hidden rounded-3xl bg-ticket [--notch:12px] [--stub:calc(100%-17rem)] max-lg:mask-none lg:grid-cols-[1fr_17rem]">
+        <DocumentTitle>{t("nav.pages.overview")}</DocumentTitle>
+        <div className="flex min-w-0 flex-col justify-between gap-8 p-5 sm:p-8">
+          <div>
+            <h1 className="text-title">{t("nav.pages.overview")}</h1>
+            <p className="mt-1 text-pretty text-muted-foreground">{t("overview.hello", { name: me.name || me.id })}</p>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
             {me.apps.length > 1 && (
               <SelectDropdown
                 aria-label={t("common.app")}
@@ -59,9 +61,13 @@ export function OverviewPage() {
               onChange={(v) => void navigate({ to: "/", search: { ...search, days: v === "7" ? 7 : v === "90" ? 90 : undefined }, replace: true })}
               items={["7", "30", "90"].map((n) => ({ value: n, label: t("overview.days", { count: Number(n) }) }))}
             />
-          </>
-        }
-      />
+            </div>
+          </div>
+        </div>
+        <div className="drawing hidden items-center border-l-2 border-dashed border-background lg:grid">
+          <img src={`${import.meta.env.BASE_URL}cover.webp`} alt="" width={640} height={480} className="w-full" />
+        </div>
+      </section>
       <ErrorAlert error={q.error} className="mb-4" />
       <Attention overview={o} />
       <div className={cn("flex flex-col gap-6 transition-opacity", q.isPlaceholderData && "opacity-60")}>
@@ -110,10 +116,10 @@ function Attention({ overview: o }: { overview?: Overview }) {
 // Pass is one figure to know at a glance, on its stub, what it means
 // beside it, and the page that has more.
 function Pass({ stub, ink, title, note, link }: { stub: ReactNode; ink: keyof typeof inks; title: string; note: string; link?: (props: { className: string; children: ReactNode }) => ReactNode }) {
-  const className = "pass [--notch:7px] [--stub:4.5rem] group grid h-full min-h-24 grid-cols-[var(--stub)_1fr] overflow-hidden rounded-2xl bg-muted ring-ring outline-none ring-inset focus-visible:ring-2";
+  const className = "ticket [--notch:7px] [--stub:4.5rem] group grid h-full min-h-24 grid-cols-[var(--stub)_1fr] overflow-hidden rounded-2xl bg-ticket ring-ring outline-none ring-inset focus-visible:ring-2";
   const children = (
     <>
-      <span className={cn("grid place-items-center border-r-2 border-dashed border-card text-2xl font-semibold text-white tabular-nums", inks[ink])}>{stub}</span>
+      <span className={cn("grid place-items-center border-r-2 border-dashed border-background text-2xl font-semibold text-white tabular-nums", inks[ink])}>{stub}</span>
       <span className="flex min-w-0 flex-col justify-center gap-0.5 px-4 py-3">
         <span className={cn("font-medium", link && "transition-colors group-hover:text-brand-ink")}>{title}</span>
         <span className="text-xs text-pretty text-muted-foreground">{note}</span>

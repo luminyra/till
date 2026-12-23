@@ -1,17 +1,18 @@
+import { Booting, Leaving } from "@luminyra/console/booting";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { outlivesSession } from "@luminyra/console/lib/cache";
+import { callback } from "@luminyra/console/lib/ward";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorAlert } from "@/components/error-alert";
-import { Skeleton } from "@/components/ui/skeleton";
 import { type Session, SessionContext } from "@/context/session";
 import { Login } from "@/features/auth/login";
 import { NoAccess } from "@/features/auth/no-access";
 import { ApiError, config as loadConfig, me as whoami } from "@/lib/api";
-import { outlivesSession } from "@/lib/cache";
 import { qk } from "@/lib/query-keys";
-import { callback, finish, forgetWard, signedIn, signIn, signOutURL } from "@/lib/ward";
+import { ward } from "@/lib/ward";
 import { router } from "@/router";
 
 // expire ends a session that till no longer accepts; App sets it while
@@ -38,12 +39,12 @@ export function App() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const config = useQuery({ queryKey: qk.config(), queryFn: loadConfig, staleTime: Infinity, retry: false });
-  const [session, setSession] = useState(() => (!returned && signedIn() ? "kept" : ""));
+  const [session, setSession] = useState(() => (!returned && ward.signedIn() ? "kept" : ""));
   const back = useQuery({
     queryKey: qk.wardCallback(),
     queryFn: async () => {
-      forgetWard();
-      await finish(returned!);
+      ward.forget();
+      await ward.finish(returned!);
       return true;
     },
     enabled: !!returned,
@@ -61,12 +62,12 @@ export function App() {
     staleTime: Infinity,
     retry: false,
   });
-  const login = useMutation({ mutationKey: ["me", "ward"], gcTime: 0, meta: { inline: true }, mutationFn: () => signIn(config.data!) });
+  const login = useMutation({ mutationKey: ["me", "ward"], gcTime: 0, meta: { inline: true }, mutationFn: () => ward.signIn(config.data!) });
 
   // halted keeps the console from going to ward by itself.
   const [halted, setHalted] = useState(false);
   const forget = () => {
-    forgetWard();
+    ward.forget();
     queryClient.removeQueries({ predicate: (q) => !outlivesSession(q.queryKey) });
     setSession("");
   };
@@ -86,8 +87,8 @@ export function App() {
   // Signing out goes through ward, or its sign-on would let the browser
   // straight back in.
   const signOut = async () => {
-    const elsewhere = await signOutURL();
-    forgetWard();
+    const elsewhere = await ward.signOutURL();
+    ward.forget();
     if (elsewhere) window.location.assign(elsewhere);
     else {
       setHalted(true);
@@ -98,7 +99,7 @@ export function App() {
   // A session kept from before that till refuses now has run out.
   const ranOut = session === "kept" && me.error instanceof ApiError && me.error.status === 401;
   const failure = login.error ?? (ranOut ? null : me.error) ?? back.error;
-  const leaving = config.isSuccess && !halted && !failure && !back.isLoading && (ranOut || (session === "" && !signedIn()));
+  const leaving = config.isSuccess && !halted && !failure && !back.isLoading && (ranOut || (session === "" && !ward.signedIn()));
   const gone = useRef(false);
   const { mutate: leave } = login;
   useEffect(() => {
@@ -107,10 +108,10 @@ export function App() {
     leave();
   }, [leaving, leave]);
 
-  if (config.isPending || back.isLoading || (back.isSuccess && session === "" && signedIn())) return <Booting />;
+  if (config.isPending || back.isLoading || (back.isSuccess && session === "" && ward.signedIn())) return <Booting />;
   if (config.isError) return <ErrorAlert error={config.error} className="mx-auto mt-24 max-w-md" />;
   if (me.error instanceof ApiError && me.error.status === 403) return <NoAccess message={me.error.message} onSignOut={() => void signOut()} />;
-  if (leaving) return <div className="min-h-svh bg-field" role="status" aria-label={t("login.leaving")} />;
+  if (leaving) return <Leaving />;
   if (session === "" || me.isError) {
     return (
       <Login
@@ -127,32 +128,5 @@ export function App() {
     <SessionContext value={value}>
       <RouterProvider router={router} context={{ session: value, queryClient }} />
     </SessionContext>
-  );
-}
-
-// Booting stands in for the shell while the configuration and a saved
-// session are checked.
-function Booting() {
-  const { t } = useTranslation();
-  return (
-    <div className="min-h-svh bg-sidebar md:grid md:grid-cols-[16rem_1fr]" role="status" aria-label={t("common.loading")}>
-      <div className="hidden flex-col gap-4 px-7 py-5 md:flex">
-        <Skeleton className="mb-4 h-7 w-24" />
-        {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="h-5 w-36" />
-        ))}
-      </div>
-      <div className="mt-16 bg-background md:rounded-tl-3xl">
-        <div className="mx-auto w-full max-w-6xl p-4 sm:p-6 lg:px-10 lg:pt-8">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="mt-2 h-4 w-80 max-w-full" />
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} className="h-28 rounded-2xl" />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }

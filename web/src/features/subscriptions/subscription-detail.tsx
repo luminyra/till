@@ -1,6 +1,18 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { Copyable, Facts } from "@luminyra/console/facts";
+import { FormField } from "@luminyra/console/form-field";
+import { IdTicket } from "@luminyra/console/id-ticket";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Button } from "@luminyra/console/ui/button";
+import { Textarea } from "@luminyra/console/ui/textarea";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { Repeat } from "lucide-react";
 import { CircleX, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -8,21 +20,10 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { Id } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
 import { Detail } from "@/components/detail";
-import { Copyable, Facts } from "@/components/facts";
 import { FormDialog } from "@/components/form-dialog";
-import { FormField } from "@/components/form-field";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
 import { State } from "@/components/state";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { When } from "@/components/when";
 import { useMayChange } from "@/context/session";
 import { useLabel } from "@/hooks/use-label";
 import { api, enc, type Invoice, type Subscription } from "@/lib/api";
@@ -46,13 +47,14 @@ export function SubscriptionDetailPage() {
     <Detail query={q} title={id}>
       {({ subscription: s, invoices, metadata }) => (
         <>
-          <PageHeader
-            title={s.plan}
-            description={
-              <span className="mt-1 flex flex-wrap items-center gap-2">
+          <IdTicket
+            name={s.plan}
+            icon={Repeat}
+            status={
+              <>
                 <State group="subscriptions.statuses" state={s.status} />
                 {s.cancel_at_period_end && !over(s) && <Badge variant="warning">{t("subscriptions.ending")}</Badge>}
-              </span>
+              </>
             }
             actions={
               mayChange &&
@@ -63,23 +65,27 @@ export function SubscriptionDetailPage() {
                 </>
               )
             }
+            label={t("subscriptions.facts")}
+            facts={[
+              [t("common.app"), s.app],
+              [
+                t("common.customer"),
+                <Link key="customer" to="/payments" search={{ customer: s.customer_id, app: s.app }} className="font-mono text-[13px] text-link break-all">
+                  {s.customer_id}
+                </Link>,
+              ],
+              [t("payments.flow"), label("payments.flows", s.flow)],
+              [t("subscriptions.period"), s.current_period_end ? `${time(s.current_period_start)} – ${time(s.current_period_end)}` : null],
+              ...(s.trial_end ? [[t("subscriptions.trialEnd"), time(s.trial_end)] as [string, ReactNode]] : []),
+              ...(s.cancel_time ? [[t("subscriptions.cancelTime"), time(s.cancel_time)] as [string, ReactNode]] : []),
+              [t("common.created"), time(s.create_time)],
+            ]}
           />
           <Section title={t("subscriptions.facts")}>
             <Facts
+              align="end"
               items={[
                 [t("subscriptions.id"), <Copyable key="id" value={s.id} />],
-                [t("common.app"), s.app],
-                [
-                  t("common.customer"),
-                  <Link key="customer" to="/payments" search={{ customer: s.customer_id, app: s.app }} className="font-mono text-[13px] text-link break-all">
-                    {s.customer_id}
-                  </Link>,
-                ],
-                [t("payments.flow"), label("payments.flows", s.flow)],
-                [t("subscriptions.period"), s.current_period_end ? `${time(s.current_period_start)} – ${time(s.current_period_end)}` : null],
-                ...(s.trial_end ? [[t("subscriptions.trialEnd"), time(s.trial_end)] as [string, ReactNode]] : []),
-                ...(s.cancel_time ? [[t("subscriptions.cancelTime"), time(s.cancel_time)] as [string, ReactNode]] : []),
-                [t("common.created"), time(s.create_time)],
                 ...(s.reference ? [[t("payments.reference"), <Copyable key="reference" value={s.reference} />] as [string, ReactNode]] : []),
                 ...(s.stripe_subscription_id ? [[t("subscriptions.stripeSubscription"), <Copyable key="sub" value={s.stripe_subscription_id} />] as [string, ReactNode]] : []),
                 ...(s.stripe_customer_id ? [[t("subscriptions.stripeCustomer"), <Copyable key="cus" value={s.stripe_customer_id} />] as [string, ReactNode]] : []),

@@ -1,10 +1,10 @@
+import { NotFound } from "@luminyra/console/not-found";
 import type { QueryClient } from "@tanstack/react-query";
 import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
 import type { Session } from "@/context/session";
-import { NotFound } from "@/features/errors/not-found";
 
 interface RouterContext {
   session: Session;

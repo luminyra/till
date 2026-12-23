@@ -1,15 +1,14 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
 import { useLabel } from "@/hooks/use-label";
 import type { CreditTotal, LedgerAccount } from "@/lib/api";
 import { ledgerAccountsQuery } from "@/lib/queries";
@@ -50,13 +49,12 @@ export function Ledger() {
   return (
     <>
       <PageHeader title={t("nav.pages.ledger")} description={t("ledger.description")} />
-      <ErrorAlert error={q.error} className="mb-4" />
       <div className="flex flex-col gap-6">
         <Section flush title={t("ledger.own")} action={currencies.length > 1 && currency && <Segmented className="max-sm:h-auto max-sm:flex-wrap" label={t("common.currency")} value={currency} onChange={setPicked} items={currencies.map((c) => ({ value: c, label: c }))} />}>
-          <DataTable columns={cols} rowId={(a) => a.id} data={accounts.filter((a) => a.currency === currency)} loading={q.isPending} empty={t("ledger.empty")} />
+          <DataTable error={q.error} columns={cols} rowId={(a) => a.id} data={accounts.filter((a) => a.currency === currency)} loading={q.isPending} empty={t("ledger.empty")} />
         </Section>
         <Section flush title={t("ledger.creditTotals")} description={t("ledger.creditHint")}>
-          <DataTable columns={totalCols} rowId={(c) => c.currency} data={q.data?.credit} loading={q.isPending} empty={t("credit.empty")} />
+          <DataTable error={q.error} columns={totalCols} rowId={(c) => c.currency} data={q.data?.credit} loading={q.isPending} empty={t("credit.empty")} />
         </Section>
       </div>
     </>

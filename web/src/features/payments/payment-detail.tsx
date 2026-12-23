@@ -1,25 +1,26 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { Copyable, Facts } from "@luminyra/console/facts";
+import { IdTicket } from "@luminyra/console/id-ticket";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
+import { Badge } from "@luminyra/console/ui/badge";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useTranslation } from "react-i18next";
 import { cn } from "cn";
+import { CreditCard } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
 import { Detail } from "@/components/detail";
-import { Copyable, Facts } from "@/components/facts";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
 import { State } from "@/components/state";
-import { Badge } from "@/components/ui/badge";
-import { When } from "@/components/when";
 import { useMayChange } from "@/context/session";
 import { RefundDialog } from "@/features/payments/refund-dialog";
 import { useLabel } from "@/hooks/use-label";
 import type { Dispute, Moment, Payment, Refund, Transfer } from "@/lib/api";
-import { toneOf } from "@/lib/tone";
 import { paymentQuery } from "@/lib/queries";
+import { toneOf } from "@/lib/tone";
 
 const route = getRouteApi("/payments/$payment");
 
@@ -35,23 +36,40 @@ export function PaymentDetailPage() {
     <Detail query={q} title={id}>
       {({ payment: p, refundable, refunds, disputes, transfers, timeline, metadata }) => (
         <>
-          <PageHeader
-            title={p.description || p.pack || label("payments.purposes", p.purpose)}
-            description={
-              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <IdTicket
+            name={p.description || p.pack || label("payments.purposes", p.purpose)}
+            icon={CreditCard}
+            status={
+              <>
                 <Money amount={p.amount} currency={p.currency} className="text-base font-semibold text-foreground" />
                 <State group="payments.statuses" state={p.status} />
                 {p.disputed && <Badge variant="destructive">{t("payments.disputed")}</Badge>}
-              </span>
+              </>
             }
             actions={mayChange && refundable > 0 && <RefundDialog payment={p} refundable={refundable} />}
+            label={t("payments.facts")}
+            facts={[
+              [t("common.app"), p.app],
+              [
+                t("common.customer"),
+                <Link key="customer" to="/payments" search={{ customer: p.customer_id, app: p.app }} className="font-mono text-[13px] text-link break-all">
+                  {p.customer_id}
+                </Link>,
+              ],
+              [t("payments.purpose"), label("payments.purposes", p.purpose)],
+              [t("payments.provider"), `${label("providers", p.provider)} · ${label("payments.flows", p.flow)}`],
+              ...(p.credit ? [[t("payments.creditBought"), <Money key="credit" amount={p.credit} currency={p.credit_currency ?? p.currency} />] as [string, React.ReactNode]] : []),
+              ...(p.fee ? [[t("payments.fee"), <Money key="fee" amount={p.fee} currency={p.currency} />] as [string, React.ReactNode]] : []),
+              ...(p.amount_refunded ? [[t("payments.refunded"), <Money key="refunded" amount={p.amount_refunded} currency={p.currency} />] as [string, React.ReactNode]] : []),
+              ...(p.status === "succeeded" ? [[t("payments.refundable"), <Money key="refundable" amount={refundable} currency={p.currency} />] as [string, React.ReactNode]] : []),
+            ]}
           />
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
             <Section title={t("payments.timeline")} className="lg:col-span-7">
               <Timeline moments={timeline} />
             </Section>
             <Section title={t("payments.facts")} className="lg:col-span-5">
-              <PaymentFacts payment={p} metadata={metadata} refundable={refundable} />
+              <PaymentFacts payment={p} metadata={metadata} />
             </Section>
           </div>
           {refunds.length > 0 && (
@@ -73,28 +91,15 @@ export function PaymentDetailPage() {
   );
 }
 
-function PaymentFacts({ payment: p, metadata, refundable }: { payment: Payment; metadata: Record<string, string>; refundable: number }) {
+function PaymentFacts({ payment: p, metadata }: { payment: Payment; metadata: Record<string, string> }) {
   const { t } = useTranslation();
-  const label = useLabel();
   // Facts that a payment may not have are left out rather than dashed.
   const some = (name: string, value: string | undefined): [string, React.ReactNode][] => (value ? [[name, <Copyable key={name} value={value} />]] : []);
   return (
     <Facts
+      align="end"
       items={[
         [t("payments.id"), <Copyable key="id" value={p.id} />],
-        [t("common.app"), p.app],
-        [
-          t("common.customer"),
-          <Link key="customer" to="/payments" search={{ customer: p.customer_id, app: p.app }} className="font-mono text-[13px] text-link break-all">
-            {p.customer_id}
-          </Link>,
-        ],
-        [t("payments.purpose"), label("payments.purposes", p.purpose)],
-        [t("payments.provider"), `${label("providers", p.provider)} · ${label("payments.flows", p.flow)}`],
-        ...(p.credit ? [[t("payments.creditBought"), <Money key="credit" amount={p.credit} currency={p.credit_currency ?? p.currency} />] as [string, React.ReactNode]] : []),
-        ...(p.fee ? [[t("payments.fee"), <Money key="fee" amount={p.fee} currency={p.currency} />] as [string, React.ReactNode]] : []),
-        ...(p.amount_refunded ? [[t("payments.refunded"), <Money key="refunded" amount={p.amount_refunded} currency={p.currency} />] as [string, React.ReactNode]] : []),
-        ...(p.status === "succeeded" ? [[t("payments.refundable"), <Money key="refundable" amount={refundable} currency={p.currency} />] as [string, React.ReactNode]] : []),
         ...some(t("payments.reference"), p.reference),
         ...some(t("payments.providerId"), p.provider_id),
         ...some(t("payments.charge"), p.charge_id),

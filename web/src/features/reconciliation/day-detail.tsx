@@ -1,15 +1,15 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { IdTicket } from "@luminyra/console/id-ticket";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { CalendarCheck } from "lucide-react";
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
 import { Detail } from "@/components/detail";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
-import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
 import { State } from "@/components/state";
 import { useMayChange } from "@/context/session";
 import { RunButton } from "@/features/reconciliation/run-button";
@@ -30,28 +30,26 @@ export function DayDetail() {
     <Detail query={q} title={day}>
       {(d) => (
         <>
-          <PageHeader
-            title={dayName(d.day, true)}
-            description={
-              <span className="mt-1 inline-flex">
-                <State group="reconciliation.statuses" state={d.running ? "processing" : (d.status ?? "absent")} pulse={d.running} />
-              </span>
-            }
+          <IdTicket
+            name={dayName(d.day, true)}
+            icon={CalendarCheck}
+            status={<State group="reconciliation.statuses" state={d.running ? "processing" : (d.status ?? "absent")} pulse={d.running} />}
             actions={mayChange && <RunButton day={d} />}
+            label={t("reconciliation.result")}
+            facts={
+              d.run_time
+                ? [
+                  [t("reconciliation.transactions"), String(d.transactions)],
+                  [t("reconciliation.matched"), String(d.matched)],
+                  [t("reconciliation.posted"), String(d.posted)],
+                  [t("reconciliation.lastRun"), time(d.run_time)],
+                  ]
+                : []
+            }
           />
           {d.error && <ErrorAlert error={t("reconciliation.failed", { error: d.error })} className="mb-6" />}
           {d.run_time ? (
             <div className="flex flex-col gap-6">
-              <Section title={t("reconciliation.result")}>
-                <Facts
-                  items={[
-                    [t("reconciliation.transactions"), String(d.transactions)],
-                    [t("reconciliation.matched"), String(d.matched)],
-                    [t("reconciliation.posted"), String(d.posted)],
-                    [t("reconciliation.lastRun"), time(d.run_time)],
-                  ]}
-                />
-              </Section>
               <Section flush title={t("reconciliation.problems")} description={d.problems.length > 0 ? t("reconciliation.problemsHint") : undefined}>
                 {d.problems.length > 0 ? (
                   <Problems problems={d.problems} />

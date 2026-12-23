@@ -1,4 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { FormField } from "@luminyra/console/form-field";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Button } from "@luminyra/console/ui/button";
+import { Input } from "@luminyra/console/ui/input";
+import { Textarea } from "@luminyra/console/ui/textarea";
 import { Gift } from "lucide-react";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -6,11 +11,6 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { FormDialog } from "@/components/form-dialog";
-import { FormField } from "@/components/form-field";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { useSession } from "@/context/session";
 import { useOnce } from "@/hooks/use-once";
 import { useOptions } from "@/hooks/use-options";

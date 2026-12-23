@@ -3,27 +3,15 @@
     "amount": "Amount",
     "app": "App",
     "back": "Back",
-    "cancel": "Cancel",
-    "close": "Close",
     "continue": "Continue",
-    "copied": "Copied",
-    "copiedToClipboard": "Copied to the clipboard",
-    "copy": "Copy",
-    "copyRefused": "The browser did not allow copying.",
     "created": "Created",
     "currency": "Currency",
     "customer": "Customer",
-    "loading": "Loading",
-    "noMatches": "No matches.",
-    "nothingHere": "Nothing here yet.",
     "reason": "Reason",
     "reasonHint": "Kept in the audit log with your name.",
-    "search": "Search",
-    "status": "Status",
-    "time": "Time"
+    "status": "Status"
   },
   "forms": {
-    "required": "Required.",
     "reason": "Say why, for the audit log.",
     "tooLong": "At most {{max}} characters.",
     "currency": "Three letters, such as USD.",
@@ -39,44 +27,8 @@
     "from": "From",
     "to": "To"
   },
-  "table": {
-    "pageOf": "Page {{page}} of {{pages}}",
-    "pageOfMore": "Page {{page}} of {{pages}}+",
-    "previous": "Previous page",
-    "next": "Next page",
-    "bulk": "Bulk actions",
-    "selected_one": "{{count}} selected",
-    "selected_other": "{{count}} selected",
-    "clear": "Clear",
-    "selectPage": "Select this page",
-    "selectRow": "Select row"
-  },
-  "accent": {
-    "label": "Theme color",
-    "use": "Use the {{name}} theme color",
-    "names": {
-      "blue": "Blue (default)",
-      "butter": "Butter",
-      "violet": "Violet",
-      "teal": "Teal",
-      "emerald": "Emerald",
-      "orange": "Orange",
-      "pink": "Pink",
-      "graphite": "Graphite",
-      "custom": "Custom color…"
-    }
-  },
   "nav": {
     "tagline": "payments",
-    "toggleSidebar": "Toggle sidebar",
-    "menu": "Menu",
-    "language": "Language",
-    "appearance": "Appearance",
-    "system": "System",
-    "light": "Light",
-    "dark": "Dark",
-    "signOut": "Sign out",
-    "breadcrumb": "Breadcrumb",
     "groups": {
       "money": "Money",
       "books": "Books"
@@ -98,38 +50,18 @@
   },
   "login": {
     "title": "Sign in to till",
-    "hint": "You sign in on the login page of {{host}}.",
-    "submit": "Go to the login page",
-    "expired": "Your session has ended. Sign in again.",
-    "failed": "Signing in failed: {{reason}}",
-    "unconfigured": "config.json must name ward (issuer), the console's app there (client_id) and till's admin API (server). See the README of till/web.",
-    "leaving": "Going to the login page"
+    "unconfigured": "config.json must name ward (issuer), the console's app there (client_id) and till's admin API (server). See the README of till/web."
   },
   "noAccess": {
     "title": "You have no access",
     "description": "You are signed in, but this account may not use till's console. Ask an operator of ward to give it the till.viewer or till.admin role in the console's app, or sign out and use another account.",
     "signOut": "Sign out"
   },
-  "notFound": {
-    "title": "Page not found",
-    "description": "There is no page at this address.",
-    "home": "Go to the overview"
-  },
   "finder": {
     "open": "Search pages, payments and subscriptions",
-    "button": "Search",
-    "title": "Search",
     "description": "Open a page, look up a payment or a subscription, or change preferences.",
     "placeholder": "A page, or the ID of a payment, customer or charge…",
-    "empty": "Nothing matches “{{query}}”.",
     "pages": "Pages",
-    "preferences": "Preferences",
-    "scheme": "Use the {{name}} scheme",
-    "language": "Switch to {{name}}",
-    "recent": "Recent",
-    "move": "Move",
-    "openHint": "Open",
-    "close": "Close",
     "lookUp": "Look up",
     "payments": "Payments of “{{query}}”",
     "paymentsHint": "By payment, refund, dispute, customer, reference or provider ID",

@@ -1,16 +1,15 @@
-import { useMutation } from "@tanstack/react-query";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { useAction } from "@luminyra/console/lib/use-action";
+import { Button } from "@luminyra/console/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@luminyra/console/ui/dialog";
+import { FieldGroup } from "@luminyra/console/ui/field";
+import { Spinner } from "@luminyra/console/ui/spinner";
+import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
 import { type ReactElement, type ReactNode, useId, useState } from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { cn } from "cn";
-
-import { ErrorAlert } from "@/components/error-alert";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { FieldGroup } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
 
 // Review is what a form is about to do, put to the operator once more.
 export interface Review {
@@ -55,7 +54,7 @@ export function FormDialog<T extends FieldValues, R>({
   const { t } = useTranslation();
   const id = useId();
   const [asked, setAsked] = useState<{ values: R; review: Review } | null>(null);
-  const submit = useMutation({
+  const submit = useAction({
     mutationFn: onSubmit,
     meta: { inline: true },
     onSuccess: () => {
@@ -73,6 +72,7 @@ export function FormDialog<T extends FieldValues, R>({
     onOpenChange(next);
   };
   const sent = (values: R) => {
+    if (!open) return;
     if (!review) return submit.mutate(values);
     submit.reset();
     setAsked({ values, review: review(values) });
@@ -106,7 +106,7 @@ export function FormDialog<T extends FieldValues, R>({
               <Button key="back" variant="ghost" disabled={submit.isPending} onClick={() => { setAsked(null); submit.reset(); }}>
                 {t("common.back")}
               </Button>
-              <Button key="confirm" autoFocus variant={destructive ? "danger" : "default"} disabled={submit.isPending} onClick={() => submit.mutate(asked.values)}>
+              <Button key="confirm" autoFocus variant={destructive ? "danger" : "default"} disabled={submit.isPending} onClick={() => open && submit.mutate(asked.values)}>
                 {submit.isPending && <Spinner />}
                 {asked.review.confirmLabel}
               </Button>

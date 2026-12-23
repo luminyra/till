@@ -1,9 +1,8 @@
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { IdTicketSkeleton } from "@luminyra/console/id-ticket";
+import { PageHeader } from "@luminyra/console/page-header";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-
-import { ErrorAlert } from "@/components/error-alert";
-import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
 
 // Detail is a page of one thing: placeholders while it loads, and what
 // went wrong when it cannot be shown. A thing that was shown stays while a
@@ -25,14 +24,5 @@ export function Detail<T>({ query, title, children }: { query: UseQueryResult<T>
       </>
     );
   }
-  return (
-    <>
-      <Skeleton className="mb-3 h-8 w-64 max-w-full" />
-      <Skeleton className="mb-8 h-4 w-40" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-64 rounded-2xl" />
-        <Skeleton className="h-64 rounded-2xl" />
-      </div>
-    </>
-  );
+  return <IdTicketSkeleton name={title} />;
 }

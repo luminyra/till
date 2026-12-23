@@ -1,16 +1,15 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Filters, PickFilter, TextFilter } from "@/components/filters";
-import { PageHeader } from "@/components/page-header";
 import { State } from "@/components/state";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useFilters } from "@/hooks/use-filters";
 import { subscriptionStatuses, useOptions } from "@/hooks/use-options";
 import type { Subscription } from "@/lib/api";
@@ -53,14 +52,13 @@ export function Subscriptions() {
   return (
     <>
       <PageHeader title={t("nav.pages.subscriptions")} description={t("subscriptions.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("subscriptions.searchHint")} value={search.q} onChange={set("q")} />}>
           <PickFilter label={t("common.status")} value={search.status} items={options.words("subscriptions.statuses", subscriptionStatuses)} onChange={set("status")} />
           <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
           <TextFilter label={t("subscriptions.plan")} value={search.plan} onChange={set("plan")} />
         </Filters>
-        <DataTable key={key} columns={cols} rowId={(s) => s.id} loading={list.loading} empty={active ? t("common.noMatches") : t("subscriptions.empty")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={key} columns={cols} rowId={(s) => s.id} loading={list.loading} empty={active ? t("common.noMatches") : t("subscriptions.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );

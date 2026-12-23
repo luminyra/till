@@ -1,16 +1,15 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Filters, PickFilter } from "@/components/filters";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
 import { State } from "@/components/state";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useFilters } from "@/hooks/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { useOptions } from "@/hooks/use-options";
@@ -50,13 +49,12 @@ export function Disputes() {
   return (
     <>
       <PageHeader title={t("nav.pages.disputes")} description={t("disputes.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("common.status")} value={search.state} items={options.words("disputes.states", ["open", "closed"])} onChange={set("state")} />
           <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
         </Filters>
-        <DataTable key={key} columns={cols} rowId={(d) => d.id} loading={list.loading} empty={active ? t("common.noMatches") : t("disputes.empty")} pageSize={pageSize} cursor={list.cursor} />
+        <DataTable error={list.error} key={key} columns={cols} rowId={(d) => d.id} loading={list.loading} empty={active ? t("common.noMatches") : t("disputes.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
   );
