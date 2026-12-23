@@ -9,11 +9,12 @@ import { CalendarCheck, CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Detail } from "@/components/detail";
+import { Raw } from "@/components/raw";
 import { State } from "@/components/state";
 import { useMayChange } from "@/context/session";
 import { RunButton } from "@/features/reconciliation/run-button";
 import { useLabel } from "@/hooks/use-label";
-import type { Problem } from "@/lib/api";
+import { ApiError, type Problem } from "@/lib/api";
 import { dayName, time } from "@/lib/format";
 import { reconciliationQuery } from "@/lib/queries";
 
@@ -47,7 +48,7 @@ export function DayDetail() {
                 : []
             }
           />
-          {d.error && <ErrorAlert error={t("reconciliation.failed", { error: d.error })} className="mb-5" />}
+          {d.error && <ErrorAlert error={new ApiError(0, "", t("reconciliation.failed"), d.error)} className="mb-5" />}
           {d.run_time ? (
             <Section flush title={t("reconciliation.problems")} description={d.problems.length > 0 ? t("reconciliation.problemsHint") : undefined}>
               {d.problems.length > 0 ? (
@@ -66,12 +67,12 @@ export function DayDetail() {
 }
 
 function Problems({ problems }: { problems: Problem[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = useLabel();
   const col = columns<Problem & { row: number }>();
   const cols = col.columns([
     col.display({ id: "kind", header: t("reconciliation.problem"), cell: ({ row }) => <span className="font-medium">{label("reconciliation.kinds", row.original.kind)}</span> }),
-    col.display({ id: "detail", header: t("reconciliation.detail"), meta: { className: "max-w-md", wide: true }, cell: ({ row }) => <span className="text-pretty [overflow-wrap:anywhere]">{row.original.detail}</span> }),
+    col.display({ id: "detail", header: t("reconciliation.detail"), meta: { className: "max-w-md", wide: true }, cell: ({ row }) => <span className="flex flex-col gap-1 text-pretty whitespace-normal"><span>{i18n.exists(`reconciliation.means.${row.original.kind}`) ? t(`reconciliation.means.${row.original.kind}` as "reconciliation.means.amount_mismatch") : t("reconciliation.means.other")}</span><Raw open>{row.original.detail}</Raw></span> }),
     col.display({ id: "object", header: t("reconciliation.object"), meta: { wide: true }, cell: ({ row }) => <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{row.original.object || "—"}</span> }),
     col.display({
       id: "payment",

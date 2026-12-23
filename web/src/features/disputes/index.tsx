@@ -1,9 +1,12 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
+import { EntityIcon } from "@luminyra/console/entity-icon";
+import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
 import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { Scale } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
@@ -29,7 +32,7 @@ export function Disputes() {
   const list = usePages(disputesQuery(search));
   const col = columns<Dispute>();
   const cols = col.columns([
-    col.display({ id: "id", header: t("disputes.dispute"), cell: ({ row }) => <Id>{row.original.id}</Id> }),
+    col.display({ id: "id", header: t("disputes.dispute"), cell: ({ row }) => <span className="flex items-center gap-2.5"><EntityIcon kind="result" mark={<Scale className={row.original.open ? "text-destructive" : undefined} />} /><Id>{row.original.id}</Id></span> }),
     col.display({ id: "amount", header: t("common.amount"), meta: { align: "right" }, cell: ({ row: { original: d } }) => <Money amount={d.amount} currency={d.currency} className="font-medium" /> }),
     col.display({ id: "status", header: t("common.status"), cell: ({ row }) => <State group="disputes.statuses" state={row.original.status} /> }),
     col.display({ id: "reason", header: t("common.reason"), meta: { className: "min-w-40" }, cell: ({ row }) => label("disputes.reasons", row.original.reason) }),
@@ -43,7 +46,7 @@ export function Disputes() {
       ),
     }),
     col.display({ id: "app", header: t("common.app"), cell: ({ row }) => row.original.app }),
-    col.display({ id: "due", header: t("disputes.due"), cell: ({ row: { original: d } }) => <When value={d.open ? d.due_time : undefined} /> }),
+    col.display({ id: "due", header: t("disputes.due"), cell: ({ row: { original: d } }) => <Due dispute={d} /> }),
     col.display({ id: "time", header: t("disputes.opened"), cell: ({ row }) => <When value={row.original.create_time} /> }),
   ]);
   return (
@@ -57,5 +60,19 @@ export function Disputes() {
         <DataTable error={list.error} key={key} columns={cols} rowId={(d) => d.id} loading={list.loading} empty={active ? t("common.noMatches") : t("disputes.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
+  );
+}
+
+// Due is when an open dispute must be answered by, and how many days are left
+// while it waits for an answer: one that is answered late is lost.
+function Due({ dispute: d }: { dispute: Dispute }) {
+  const { t } = useTranslation();
+  if (!d.open || !d.due_time) return <When value={undefined} />;
+  const left = Math.floor((Date.parse(d.due_time) - Date.now()) / 86_400_000);
+  return (
+    <span className="flex flex-wrap items-center gap-2 max-sm:justify-end">
+      <When value={d.due_time} />
+      {d.status.endsWith("needs_response") && <Badge variant={left < 3 ? "destructive" : "warning"}>{left < 0 ? t("disputes.late") : left === 0 ? t("disputes.today") : t("disputes.left", { count: left })}</Badge>}
+    </span>
   );
 }

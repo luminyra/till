@@ -8,3 +8,9 @@ export function dayName(day: string, year = false): string {
   if (Number.isNaN(d.getTime())) return day;
   return d.toLocaleDateString(localeOf(), { timeZone: "UTC", month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
 }
+
+// percent writes a part of a whole, with a decimal where it is small.
+export function percent(part: number, whole: number): string {
+  const p = whole ? (part / whole) * 100 : 0;
+  return `${p > 0 && p < 10 ? p.toFixed(1) : Math.round(p)}%`;
+}

@@ -10,9 +10,12 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 ### Added
 
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
+- The overview of the web console draws how payments go, from the app through the provider to the result, and has the success rate, why payments failed, and what payments are made of. Amounts are of one currency at a time, which can be picked, and never added up across currencies.
+- A payment has a timeline that says why it failed and what to do, and a bar of what was kept and refunded. The payments say why they failed in the list. Reconciliation shows the last four weeks a day each, and what each problem means; disputes count the days left to answer; subscriptions are counted by status.
 
 ### Changed
 
+- Errors in the console say what to do, in the language of the page; the exact words of till or a provider are kept beneath, and what did not load can be read again in place.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. Days are picked from a calendar in the console's language, not the browser's own date field.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
 

@@ -37,6 +37,24 @@ export function usePages<T>(options: ReturnType<typeof pages<T>>): { cursor: Cur
 
 export const overviewQuery = (filter: { days: number; app?: string }) => queryOptions({ queryKey: qk.overview(filter), queryFn: () => api.get<Overview>("/v1/overview", filter), placeholderData: (last) => last });
 
+// till counts neither payments that failed nor subscriptions by status: the
+// console counts the newest itself, sampled at most, and says so.
+const sampled = 1_000;
+
+async function sample<T>(path: string, name: string, query: Query): Promise<{ items: T[]; more: boolean }> {
+  const items: T[] = [];
+  for (let page_token = ""; ; ) {
+    const r = await api.get<Record<string, unknown>>(path, { ...query, page_size: 200, page_token });
+    items.push(...((r[name] ?? []) as T[]));
+    page_token = String(r.next_page_token ?? "");
+    if (!page_token || items.length >= sampled) return { items, more: !!page_token };
+  }
+}
+
+export const recentQuery = (filter: { from?: string; app?: string }) =>
+  queryOptions({ queryKey: qk.recent(filter), queryFn: () => sample<Payment>("/v1/payments", "payments", filter).then(({ items, more }) => ({ payments: items, more })), staleTime: 60_000 });
+export const subscriptionSampleQuery = (app = "") => queryOptions({ queryKey: qk.subscriptionSample(app), queryFn: () => sample<Subscription>("/v1/subscriptions", "subscriptions", { app }), staleTime: 60_000 });
+
 export const paymentsQuery = (filter: Record<string, string | undefined>) => pages<Payment>(qk.payments(filter), "/v1/payments", "payments", filter);
 export const paymentQuery = (id: string) => queryOptions({ queryKey: qk.payment(id), queryFn: () => api.get<PaymentDetail>(`/v1/payments/${enc(id)}`) });
 

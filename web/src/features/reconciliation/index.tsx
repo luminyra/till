@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { State } from "@/components/state";
 import { useMayChange } from "@/context/session";
 import { RunButton } from "@/features/reconciliation/run-button";
+import { Strip } from "@/features/reconciliation/strip";
 import type { ReconciledDay } from "@/lib/api";
 import { yesterday } from "@/lib/days";
 import { pageSize, reconciliationsQuery, usePages } from "@/lib/queries";
@@ -44,6 +45,7 @@ export function Reconciliation() {
   return (
     <>
       <PageHeader title={t("nav.pages.reconciliation")} description={t("reconciliation.description")} actions={<GoToDay />} />
+      {list.cursor.pages[0]?.length > 0 && <Strip days={list.cursor.pages.flat()} />}
       <Card className="gap-0 py-0">
         <DataTable error={list.error} columns={cols} rowId={(d) => d.day} loading={list.loading} empty={t("reconciliation.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>

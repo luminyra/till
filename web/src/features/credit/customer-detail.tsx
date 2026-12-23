@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Id } from "@/components/cells";
 import { Detail } from "@/components/detail";
 import { Money } from "@/components/money";
+import { Split } from "@/components/split";
 import { useMayChange } from "@/context/session";
 import { GrantDialog } from "@/features/credit/grant-dialog";
 import { useLabel } from "@/hooks/use-label";
@@ -55,6 +56,11 @@ export function CustomerDetail() {
             {balances.length > 1 && <Segmented className="mb-5" label={t("common.currency")} value={balance.currency} onChange={setPicked} items={balances.map((b) => ({ value: b.currency, label: b.currency }))} />}
             {balance ? (
               <div className="flex flex-col gap-5">
+                {balance.balance > 0 && (
+                  <Section title={t("credit.madeOf")} description={t("credit.madeOfHint")}>
+                    <Split label={t("credit.madeOf")} currency={balance.currency} parts={[{ key: "granted", label: t("credit.granted"), amount: balance.granted, color: "var(--chart-2)" }, { key: "purchased", label: t("credit.purchased"), amount: balance.purchased, color: "var(--chart-solo)" }]} />
+                  </Section>
+                )}
                 <Section flush title={t("credit.lots")} description={t("credit.lotsHint")}>
                   <Lots key={balance.currency} lots={balance.lots} currency={balance.currency} />
                 </Section>

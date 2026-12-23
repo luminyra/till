@@ -1,19 +1,25 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
+import { type StatePart, StateBar } from "@luminyra/console/charts/state-bar";
+import { EntityIcon } from "@luminyra/console/entity-icon";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
 import { When } from "@luminyra/console/when";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { Repeat } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
 import { Filters, PickFilter, TextFilter } from "@/components/filters";
 import { State } from "@/components/state";
 import { useFilters } from "@/hooks/use-filters";
+import { useLabel } from "@/hooks/use-label";
 import { subscriptionStatuses, useOptions } from "@/hooks/use-options";
 import type { Subscription } from "@/lib/api";
-import { pageSize, subscriptionsQuery, usePages } from "@/lib/queries";
+import { toneOf } from "@/lib/tone";
+import { pageSize, subscriptionSampleQuery, subscriptionsQuery, usePages } from "@/lib/queries";
 
 const route = getRouteApi("/subscriptions");
 
@@ -31,7 +37,7 @@ export function Subscriptions() {
       header: t("subscriptions.plan"),
       cell: ({ row: { original: s } }) => (
         <Link to="/subscriptions/$subscription" params={{ subscription: s.id }} className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
-          <TitleCell title={<span className="group-hover:text-brand-ink">{s.plan}</span>} sub={<span className="font-mono" title={s.id}>{s.id}</span>} />
+          <TitleCell mark={<EntityIcon kind="payment" mark={<Repeat />} />} title={<span className="group-hover:text-brand-ink">{s.plan}</span>} sub={<span className="font-mono" title={s.id}>{s.id}</span>} />
         </Link>
       ),
     }),
@@ -52,6 +58,7 @@ export function Subscriptions() {
   return (
     <>
       <PageHeader title={t("nav.pages.subscriptions")} description={t("subscriptions.description")} />
+      <States app={search.app} onPick={set("status")} />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("subscriptions.searchHint")} value={search.q} onChange={set("q")} />}>
           <PickFilter label={t("common.status")} value={search.status} items={options.words("subscriptions.statuses", subscriptionStatuses)} onChange={set("status")} />
@@ -61,5 +68,22 @@ export function Subscriptions() {
         <DataTable error={list.error} key={key} columns={cols} rowId={(s) => s.id} loading={list.loading} empty={active ? t("common.noMatches") : t("subscriptions.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
+  );
+}
+
+// States is how many subscriptions are in each state, each a press away from
+// its list. Nothing shows until that is known, or while there are none.
+function States({ app, onPick }: { app?: string; onPick: (status: string) => void }) {
+  const { t } = useTranslation();
+  const label = useLabel();
+  const { data } = useQuery(subscriptionSampleQuery(app));
+  if (!data?.items.length) return null;
+  const n = (status: string) => data.items.filter((s) => s.status === status).length;
+  return (
+    <div className="mb-5 rounded-xl border bg-card px-4 py-4 sm:px-5">
+      <StateBar label={t("subscriptions.states")} parts={subscriptionStatuses.map((key) => ({ key, label: label("subscriptions.statuses", key), count: n(key), tone: key === "trialing" ? "ok" : (toneOf(key) as StatePart["tone"]), onOpen: () => onPick(key) }))}>
+        <p className="text-sm text-muted-foreground">{t(data.more ? "subscriptions.newest" : "subscriptions.whole", { count: data.items.length })}</p>
+      </StateBar>
+    </div>
   );
 }

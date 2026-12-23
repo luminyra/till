@@ -9,7 +9,9 @@
     "customer": "Customer",
     "reason": "Reason",
     "reasonHint": "Kept in the audit log with your name.",
-    "status": "Status"
+    "status": "Status",
+    "raw": "Exact message",
+    "again": "Try again"
   },
   "forms": {
     "reason": "Say why, for the audit log.",
@@ -80,11 +82,8 @@
     "days_other": "{{count}} days",
     "openDisputes": "Open disputes",
     "disputesWait": "Answer them in Stripe before they are due.",
-    "pastDue": "Past due",
     "pastDueNote": "Their last invoice could not be charged.",
-    "pendingRefunds": "Pending refunds",
     "refundsNote": "Waiting for the provider.",
-    "problems": "Reconciliation problems",
     "reconciled": "Of {{day}}, the last day compared.",
     "neverReconciled": "No day has been reconciled yet.",
     "totals": "By currency and provider",
@@ -111,7 +110,21 @@
     },
     "everyDay": "Every day",
     "lastDay": "Last day compared",
-    "reconciliationHint": "Each day in UTC, payments are compared with what the providers' books say."
+    "reconciliationHint": "Each day in UTC, payments are compared with what the providers' books say.",
+    "description": "How the money goes, and what needs doing.",
+    "currency": "Currency of the amounts",
+    "inCurrency": "{{label}}, {{currency}}",
+    "revenue": "Revenue",
+    "rate": "Success rate",
+    "refundedDay": "Refunded",
+    "failures": "Why payments failed",
+    "failuresHint": "Pick one to see the payments.",
+    "noFailures": "Nothing failed in this range.",
+    "moreFailures_one": "{{count}} more reason is rarer.",
+    "moreFailures_other": "{{count}} more reasons are rarer.",
+    "makeup": "What payments are made of",
+    "makeupHint": "Successful payments by number. Amounts are per currency and never added up.",
+    "totalsHint": "Each currency apart; days are in UTC."
   },
   "payments": {
     "description": "Every payment of every app, newest first.",
@@ -176,6 +189,18 @@
       "refund_succeeded": "Refunded",
       "refund_failed": "Refund failed",
       "refund_canceled": "Refund canceled",
+      "disputed": "Disputed",
+      "failed": "Last attempt failed"
+    },
+    "money": "Where the money is",
+    "moneyHint": "What was paid, less what went back.",
+    "kept": "Kept",
+    "net": "After the provider's fee of {{fee}}, {{net}} is left.",
+    "quick": {
+      "label": "Quick filter",
+      "all": "All",
+      "requires_payment": "Not paid yet",
+      "canceled": "Canceled",
       "disputed": "Disputed"
     }
   },
@@ -241,7 +266,12 @@
       "paid": "Paid",
       "void": "Void",
       "uncollectible": "Uncollectible"
-    }
+    },
+    "states": "Subscriptions by status",
+    "whole_one": "{{count}} subscription. Pick a status to filter.",
+    "whole_other": "{{count}} subscriptions. Pick a status to filter.",
+    "newest_one": "The newest subscription.",
+    "newest_other": "The newest {{count}} subscriptions. Pick a status to filter all."
   },
   "cancel": {
     "open": "Cancel subscription",
@@ -292,7 +322,9 @@
     "statementHint": "Newest first. The customer's app may show it to the customer.",
     "entry": "Entry",
     "change": "Change",
-    "about": "About"
+    "about": "About",
+    "madeOf": "What it is made of",
+    "madeOfHint": "Granted credit is spent first."
   },
   "grant": {
     "open": "Grant credit",
@@ -345,7 +377,11 @@
       "product_unacceptable": "Product not as described",
       "subscription_canceled": "Subscription was canceled",
       "unrecognized": "Not recognized"
-    }
+    },
+    "left_one": "{{count}} day left",
+    "left_other": "{{count}} days left",
+    "today": "Due within a day",
+    "late": "Overdue"
   },
   "reconciliation": {
     "description": "Each day's payments compared with what the providers moved. Days are in UTC.",
@@ -363,7 +399,7 @@
     "runTitle": "Reconcile {{day}}?",
     "runHint": "till reads the day from the providers again, settles payments whose notice was lost and posts late fees. Nothing is posted twice.",
     "started": "Reconciliation started",
-    "failed": "The last run asked for here failed: {{error}}",
+    "failed": "The last run by hand failed. Try again.",
     "result": "Result",
     "noProblems": "Everything matched.",
     "never": "This day has not been reconciled yet.",
@@ -396,6 +432,29 @@
       "missing_in_bill": "Not in the bill",
       "repeated_in_bill": "Twice in the bill",
       "adjustment": "Adjustment"
+    },
+    "strip": "Last four weeks",
+    "stripHint": "Pick a day to see it, or to run it if it never was.",
+    "means": {
+      "missing_balance_transaction": "till has it, Stripe's balance does not. Check that it was paid.",
+      "amount_mismatch": "The two amounts differ. Check the payment at the provider.",
+      "status_mismatch": "One side has it as done, the other does not.",
+      "fee_mismatch": "The two fees differ.",
+      "currency_conversion": "It was settled in another currency, so amounts cannot be compared.",
+      "unknown_charge": "The provider took a charge that till does not know.",
+      "unknown_refund": "The provider made a refund that till does not know.",
+      "unknown_trade": "The provider has an order that till does not know.",
+      "unknown_movement": "Money moved for a reason till does not know.",
+      "movement_conflict": "It differs from what was posted before.",
+      "bill_unavailable": "The provider's bill cannot be had yet. Run the day again later.",
+      "bill_invalid": "The provider's bill cannot be read or trusted.",
+      "refund_unsettled": "The provider has not finished the refund.",
+      "refund_exceeds_payment": "More went back than was paid.",
+      "settlement_mismatch": "Less was settled than expected.",
+      "missing_in_bill": "till has it, the provider's bill does not.",
+      "repeated_in_bill": "The provider's bill has it more than once.",
+      "adjustment": "The provider adjusted the balance.",
+      "other": "Compare it with the provider's books."
     }
   },
   "ledger": {
@@ -466,7 +525,8 @@
       "subscription_cancel": "Cancel a subscription",
       "subscription_resume": "Resume a subscription",
       "reconciliation_run": "Reconcile a day"
-    }
+    },
+    "error": "It failed"
   },
   "errors": {
     "unreachable": "till cannot be reached. Check your connection and try again: nothing is done twice.",
@@ -474,19 +534,135 @@
     "TILL_ROLE_REQUIRED": "Your account has no role in this console.",
     "TILL_ADMIN_REQUIRED": "Your role may only read.",
     "TILL_AUTH_UNAVAILABLE": "till cannot check your sign-in with ward now. Try again.",
-    "TILL_INVALID_ARGUMENT": "{{message}}",
+    "TILL_INVALID_ARGUMENT": "Something entered is not valid. The exact message says what.",
     "TILL_INVALID_PAGE_TOKEN": "This page of the list is no longer there. Reload.",
     "TILL_NOT_FOUND": "There is nothing with this ID.",
-    "TILL_FORBIDDEN": "{{message}}",
+    "TILL_FORBIDDEN": "This is not allowed. The exact message says why.",
     "TILL_IDEMPOTENCY_CONFLICT": "An earlier attempt from this form was received with other contents and may have gone through. Close this and check before you try again.",
-    "TILL_NOT_REFUNDABLE": "{{message}}",
+    "TILL_NOT_REFUNDABLE": "This payment cannot be refunded like this. Check what is left to refund.",
     "TILL_INSUFFICIENT_CREDIT": "The customer has already spent the credit this payment bought.",
     "TILL_SUBSCRIPTION_ENDED": "This subscription has already ended.",
-    "TILL_STRIPE_REJECTED": "{{message}}",
-    "TILL_PROVIDER_REJECTED": "{{message}}",
-    "TILL_UNSUPPORTED": "{{message}}",
+    "TILL_STRIPE_REJECTED": "Stripe refused the request. The exact message says why.",
+    "TILL_PROVIDER_REJECTED": "The provider refused the request. The exact message says why.",
+    "TILL_UNSUPPORTED": "This payment's provider does not support this.",
     "TILL_STRIPE_UNAVAILABLE": "Stripe cannot be reached now. Try again: nothing is done twice.",
     "TILL_PROVIDER_UNAVAILABLE": "The provider cannot be reached now. Try again: nothing is done twice.",
-    "TILL_INTERNAL": "Something went wrong in till. Try again; its log says more."
+    "TILL_INTERNAL": "Something went wrong in till. Try again; its log says more.",
+    "server": "till ran into an error. Try again; if it stays, look in its log.",
+    "busy": "Too many requests. Wait a moment and try again.",
+    "request": "till did not accept this. The exact message says why."
+  },
+  "results": {
+    "paid": "Paid",
+    "refunded": "Refunded in full",
+    "disputed": "Disputed",
+    "failed": "Failed",
+    "canceled": "Canceled",
+    "open": "Under way"
+  },
+  "flow": {
+    "title": "Where payments go",
+    "hint": "From the app, through the provider, to what became of each payment.",
+    "whole_one": "The one payment made in this range.",
+    "whole_other": "All {{count}} payments made in this range, by number.",
+    "newest_one": "The newest payment of this range.",
+    "newest_other": "The newest {{count}} payments of this range, by number. The success rate and the reasons count the same ones.",
+    "newestOf": "The newest {{most}} of {{count}}.",
+    "columns": {
+      "app": "App",
+      "provider": "Provider",
+      "result": "Result"
+    },
+    "payments_one": "{{count}} payment",
+    "payments_other": "{{count}} payments",
+    "failedShare": "{{share}} failed",
+    "summary_one": "{{count}} payment from app through provider to result",
+    "summary_other": "{{count}} payments from app through provider to result",
+    "problems": "Problems only",
+    "width": "Width: number of payments",
+    "broken": "10% or more failed, twice at least",
+    "ofAll": "Of all",
+    "see": "See payments",
+    "fromTo": "{{from}} to {{to}}",
+    "way": "Way",
+    "to": "to",
+    "empty": {
+      "text": "No payments in this range. Once an app takes its first one, its way shows here.",
+      "action": "See all payments"
+    }
+  },
+  "failure": {
+    "insufficient_funds": {
+      "why": "Not enough money on the card",
+      "fix": "Ask the customer to use another card or try later."
+    },
+    "card_declined": {
+      "why": "Declined by the bank",
+      "fix": "Ask the customer to call the bank or use another card."
+    },
+    "generic_decline": {
+      "why": "Declined, no reason given",
+      "fix": "Ask the customer to call the bank or use another card."
+    },
+    "do_not_honor": {
+      "why": "Declined by the bank",
+      "fix": "Ask the customer to call the bank or use another card."
+    },
+    "expired_card": {
+      "why": "The card has expired",
+      "fix": "Ask the customer to use another card."
+    },
+    "incorrect_cvc": {
+      "why": "Wrong security code",
+      "fix": "Ask the customer to enter the card again."
+    },
+    "incorrect_number": {
+      "why": "Wrong card number",
+      "fix": "Ask the customer to enter the card again."
+    },
+    "authentication_required": {
+      "why": "The bank asks for verification",
+      "fix": "Ask the customer to pay again and finish the bank's check."
+    },
+    "payment_intent_authentication_failure": {
+      "why": "Verification failed",
+      "fix": "Ask the customer to try again or use another card."
+    },
+    "issuer_not_available": {
+      "why": "The bank could not be reached",
+      "fix": "Ask the customer to try again in a while."
+    },
+    "processing_error": {
+      "why": "An error while charging",
+      "fix": "Ask the customer to try again in a while."
+    },
+    "card_velocity_exceeded": {
+      "why": "Over the card's limit",
+      "fix": "Ask the customer to use another card or try later."
+    },
+    "fraudulent": {
+      "why": "Suspected fraud",
+      "fix": "Do not tell the customer more than that it was declined."
+    },
+    "lost_card": {
+      "why": "The card was reported lost",
+      "fix": "Do not tell the customer more than that it was declined."
+    },
+    "stolen_card": {
+      "why": "The card was reported stolen",
+      "fix": "Do not tell the customer more than that it was declined."
+    },
+    "expired": {
+      "why": "Not paid in time",
+      "fix": "The customer can order and pay again."
+    },
+    "PAYERROR": {
+      "why": "The payment failed",
+      "fix": "Ask the customer to pay again or in another way."
+    },
+    "other": {
+      "why": "Another reason",
+      "fix": "The exact message says more."
+    }
   }
 }

@@ -9,7 +9,9 @@
     "customer": "客户",
     "reason": "原因",
     "reasonHint": "会和你的名字一起记入审计日志。",
-    "status": "状态"
+    "status": "状态",
+    "raw": "原始信息",
+    "again": "重试"
   },
   "forms": {
     "reason": "请填写原因，会记入审计日志。",
@@ -80,14 +82,11 @@
     "days_other": "{{count}} 天",
     "openDisputes": "未结争议",
     "disputesWait": "请在截止前到 Stripe 处理。",
-    "pastDue": "逾期订阅",
     "pastDueNote": "最近一期账单扣款失败。",
-    "pendingRefunds": "待完成的退款",
     "refundsNote": "等待服务商处理。",
-    "problems": "对账问题",
     "reconciled": "{{day}}，最近一次对账的日期。",
     "neverReconciled": "还没有对过账。",
-    "totals": "按币种和服务商",
+    "totals": "按币种和支付渠道",
     "span": "{{from}} 至 {{to}} 的收款，按 UTC 日期。",
     "volume": "每日收款",
     "volumeHint": "按 UTC 日期统计的成功支付，未扣除退款。",
@@ -111,14 +110,28 @@
     },
     "everyDay": "全部日期",
     "lastDay": "最近对账日",
-    "reconciliationHint": "每天按 UTC 日期，把支付与服务商的资金流水逐笔核对。"
+    "reconciliationHint": "每天按 UTC 日期，把支付与服务商的资金流水逐笔核对。",
+    "description": "收付情况和待处理事项。",
+    "currency": "金额币种",
+    "inCurrency": "{{label}}（{{currency}}）",
+    "revenue": "收入",
+    "rate": "成功率",
+    "refundedDay": "退款",
+    "failures": "失败原因",
+    "failuresHint": "点击查看对应的支付。",
+    "noFailures": "这段时间没有失败。",
+    "moreFailures_one": "还有 {{count}} 种较少见的原因。",
+    "moreFailures_other": "还有 {{count}} 种较少见的原因。",
+    "makeup": "收款构成",
+    "makeupHint": "按成功支付的笔数。金额按币种分开，不相加。",
+    "totalsHint": "不同币种分开统计，按 UTC 日期。"
   },
   "payments": {
     "description": "所有应用的支付，最新的在前。",
     "payment": "支付",
     "empty": "还没有支付。",
     "searchHint": "支付、退款、业务单号或服务商单号",
-    "provider": "服务商",
+    "provider": "支付渠道",
     "dispute": "争议",
     "disputed": "有争议",
     "refunded": "已退款",
@@ -176,7 +189,19 @@
       "refund_succeeded": "退款成功",
       "refund_failed": "退款失败",
       "refund_canceled": "退款已取消",
-      "disputed": "客户发起争议"
+      "disputed": "客户发起争议",
+      "failed": "最近一次付款失败"
+    },
+    "money": "金额去向",
+    "moneyHint": "已收金额中保留和退回的部分。",
+    "kept": "保留",
+    "net": "扣除服务商手续费 {{fee}} 后，净得 {{net}}。",
+    "quick": {
+      "label": "快速筛选",
+      "all": "全部",
+      "requires_payment": "待付款",
+      "canceled": "已取消",
+      "disputed": "有争议"
     }
   },
   "refund": {
@@ -241,7 +266,12 @@
       "paid": "已付",
       "void": "已作废",
       "uncollectible": "无法收回"
-    }
+    },
+    "states": "订阅状态",
+    "whole_one": "共 {{count}} 个订阅，点击状态可筛选。",
+    "whole_other": "共 {{count}} 个订阅，点击状态可筛选。",
+    "newest_one": "最新的 {{count}} 个订阅，点击状态可筛选。",
+    "newest_other": "最新的 {{count}} 个订阅，点击状态可筛选。"
   },
   "cancel": {
     "open": "取消订阅",
@@ -292,7 +322,9 @@
     "statementHint": "最新的在前。客户的应用可能会向客户展示这些内容。",
     "entry": "类型",
     "change": "变动",
-    "about": "说明"
+    "about": "说明",
+    "madeOf": "余额构成",
+    "madeOfHint": "消费时先用赠送的部分。"
   },
   "grant": {
     "open": "赠送余额",
@@ -345,7 +377,11 @@
       "product_unacceptable": "商品与描述不符",
       "subscription_canceled": "订阅已取消",
       "unrecognized": "客户不认识这笔扣款"
-    }
+    },
+    "left_one": "剩 {{count}} 天",
+    "left_other": "剩 {{count}} 天",
+    "today": "不足 1 天",
+    "late": "已过期"
   },
   "reconciliation": {
     "description": "每天的支付与服务商资金流水的核对结果，按 UTC 日期。",
@@ -363,7 +399,7 @@
     "runTitle": "对 {{day}} 进行对账？",
     "runHint": "till 会重新读取服务商当天的数据，补记漏掉通知的支付和迟到的手续费，不会重复记账。",
     "started": "对账已开始",
-    "failed": "上次手动运行失败：{{error}}",
+    "failed": "上次手动运行失败，请重试。",
     "result": "结果",
     "noProblems": "全部一致。",
     "never": "这一天还没有对过账。",
@@ -396,6 +432,29 @@
       "missing_in_bill": "账单中没有",
       "repeated_in_bill": "账单中重复",
       "adjustment": "调整"
+    },
+    "strip": "最近四周",
+    "stripHint": "点击某天查看结果，未运行的也可以打开后运行。",
+    "means": {
+      "missing_balance_transaction": "till 有记录，但 Stripe 余额中没有，请确认是否真的到账。",
+      "amount_mismatch": "两边金额不同，请到服务商后台核对这笔支付。",
+      "status_mismatch": "两边状态不同，请核对这笔支付是否完成。",
+      "fee_mismatch": "两边手续费不同，请核对。",
+      "currency_conversion": "以其他币种结算，金额无法直接比较。",
+      "unknown_charge": "服务商有一笔扣款，till 中没有对应的支付。",
+      "unknown_refund": "服务商有一笔退款，till 中没有记录。",
+      "unknown_trade": "服务商有一笔订单，till 中没有记录。",
+      "unknown_movement": "有一笔资金变动，till 无法识别用途。",
+      "movement_conflict": "与之前记入账本的内容不同。",
+      "bill_unavailable": "暂时取不到服务商账单，请稍后重新对账。",
+      "bill_invalid": "服务商账单无法读取或验证。",
+      "refund_unsettled": "服务商还没有完成这笔退款。",
+      "refund_exceeds_payment": "退款金额超过了支付金额。",
+      "settlement_mismatch": "实际结算金额少于应得金额。",
+      "missing_in_bill": "till 有记录，但服务商账单中没有。",
+      "repeated_in_bill": "服务商账单中重复出现。",
+      "adjustment": "服务商调整了余额，请核对原因。",
+      "other": "请与服务商的记录核对。"
     }
   },
   "ledger": {
@@ -466,7 +525,8 @@
       "subscription_cancel": "取消订阅",
       "subscription_resume": "恢复订阅",
       "reconciliation_run": "运行对账"
-    }
+    },
+    "error": "操作失败"
   },
   "errors": {
     "unreachable": "无法连接 till，请检查网络后重试，不会重复执行。",
@@ -474,19 +534,135 @@
     "TILL_ROLE_REQUIRED": "你的账号在控制台中没有角色。",
     "TILL_ADMIN_REQUIRED": "你的角色只能查看。",
     "TILL_AUTH_UNAVAILABLE": "till 暂时无法向 ward 验证登录，请重试。",
-    "TILL_INVALID_ARGUMENT": "请求有误：{{message}}",
+    "TILL_INVALID_ARGUMENT": "填写的内容有误，请检查后重试，具体原因见原始信息。",
     "TILL_INVALID_PAGE_TOKEN": "这一页已失效，请刷新。",
     "TILL_NOT_FOUND": "没有找到对应的记录。",
-    "TILL_FORBIDDEN": "不允许：{{message}}",
+    "TILL_FORBIDDEN": "不允许这样操作，具体原因见原始信息。",
     "TILL_IDEMPOTENCY_CONFLICT": "这个表单之前以不同内容提交过一次，可能已经生效。请先关闭并核实，再重试。",
-    "TILL_NOT_REFUNDABLE": "无法退款：{{message}}",
+    "TILL_NOT_REFUNDABLE": "无法这样退款，请核对支付状态和可退金额。",
     "TILL_INSUFFICIENT_CREDIT": "客户已经用掉了这笔支付购买的余额。",
     "TILL_SUBSCRIPTION_ENDED": "订阅已经结束。",
-    "TILL_STRIPE_REJECTED": "Stripe 拒绝了请求：{{message}}",
-    "TILL_PROVIDER_REJECTED": "服务商拒绝了请求：{{message}}",
-    "TILL_UNSUPPORTED": "不支持：{{message}}",
+    "TILL_STRIPE_REJECTED": "Stripe 拒绝了请求，具体原因见原始信息。",
+    "TILL_PROVIDER_REJECTED": "服务商拒绝了请求，具体原因见原始信息。",
+    "TILL_UNSUPPORTED": "这笔支付的服务商不支持此操作。",
     "TILL_STRIPE_UNAVAILABLE": "暂时无法连接 Stripe，请重试，不会重复执行。",
     "TILL_PROVIDER_UNAVAILABLE": "暂时无法连接服务商，请重试，不会重复执行。",
-    "TILL_INTERNAL": "till 内部出错，请重试；详情见其日志。"
+    "TILL_INTERNAL": "till 内部出错，请重试；详情见其日志。",
+    "server": "till 出错，请重试。如果一直这样，请查看 till 的日志。",
+    "busy": "请求过多，请稍后重试。",
+    "request": "till 没有接受这次请求，具体原因见原始信息。"
+  },
+  "results": {
+    "paid": "已付款",
+    "refunded": "已全额退款",
+    "disputed": "有争议",
+    "failed": "失败",
+    "canceled": "已取消",
+    "open": "进行中"
+  },
+  "flow": {
+    "title": "支付流转",
+    "hint": "从应用经支付渠道到支付结果。",
+    "whole_one": "这段时间创建的全部 {{count}} 笔支付。",
+    "whole_other": "这段时间创建的全部 {{count}} 笔支付，按笔数。",
+    "newest_one": "这段时间最新的 {{count}} 笔支付，按笔数。",
+    "newest_other": "这段时间最新的 {{count}} 笔支付，按笔数；成功率和失败原因也只统计这些。",
+    "newestOf": "共 {{count}} 笔，显示最新 {{most}} 笔。",
+    "columns": {
+      "app": "应用",
+      "provider": "支付渠道",
+      "result": "结果"
+    },
+    "payments_one": "{{count}} 笔",
+    "payments_other": "{{count}} 笔",
+    "failedShare": "失败 {{share}}",
+    "summary_one": "{{count}} 笔支付，从应用经支付渠道到结果",
+    "summary_other": "{{count}} 笔支付，从应用经支付渠道到结果",
+    "problems": "只看问题",
+    "width": "粗细表示笔数",
+    "broken": "失败达到 10%（至少 2 笔）",
+    "ofAll": "占全部",
+    "see": "查看支付",
+    "fromTo": "{{from}} → {{to}}",
+    "way": "流向",
+    "to": "到",
+    "empty": {
+      "text": "这段时间没有支付。应用收到第一笔后，这里会画出它的去向。",
+      "action": "查看全部支付"
+    }
+  },
+  "failure": {
+    "insufficient_funds": {
+      "why": "卡内余额不足",
+      "fix": "请客户换一张卡，或稍后重试。"
+    },
+    "card_declined": {
+      "why": "被发卡行拒绝",
+      "fix": "请客户联系发卡行，或换一张卡。"
+    },
+    "generic_decline": {
+      "why": "被拒绝，未说明原因",
+      "fix": "请客户联系发卡行，或换一张卡。"
+    },
+    "do_not_honor": {
+      "why": "发卡行不予批准",
+      "fix": "请客户联系发卡行，或换一张卡。"
+    },
+    "expired_card": {
+      "why": "卡已过期",
+      "fix": "请客户换一张卡。"
+    },
+    "incorrect_cvc": {
+      "why": "安全码错误",
+      "fix": "请客户重新填写卡信息。"
+    },
+    "incorrect_number": {
+      "why": "卡号错误",
+      "fix": "请客户重新填写卡信息。"
+    },
+    "authentication_required": {
+      "why": "需要身份验证",
+      "fix": "请客户重新付款并完成银行验证。"
+    },
+    "payment_intent_authentication_failure": {
+      "why": "身份验证未通过",
+      "fix": "请客户重试，或换一张卡。"
+    },
+    "issuer_not_available": {
+      "why": "暂时无法连接发卡行",
+      "fix": "请客户稍后重试。"
+    },
+    "processing_error": {
+      "why": "扣款时出错",
+      "fix": "请客户稍后重试。"
+    },
+    "card_velocity_exceeded": {
+      "why": "超出卡的限额或次数",
+      "fix": "请客户换一张卡，或稍后重试。"
+    },
+    "fraudulent": {
+      "why": "疑似欺诈",
+      "fix": "对客户只需说明付款被拒绝，不要透露具体原因。"
+    },
+    "lost_card": {
+      "why": "卡已挂失",
+      "fix": "对客户只需说明付款被拒绝，不要透露具体原因。"
+    },
+    "stolen_card": {
+      "why": "卡已报失窃",
+      "fix": "对客户只需说明付款被拒绝，不要透露具体原因。"
+    },
+    "expired": {
+      "why": "超时未付款",
+      "fix": "客户可以重新下单付款。"
+    },
+    "PAYERROR": {
+      "why": "支付失败",
+      "fix": "请客户重新付款，或换一种方式。"
+    },
+    "other": {
+      "why": "其他原因",
+      "fix": "详见原始信息。"
+    }
   }
 }

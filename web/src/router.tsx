@@ -26,7 +26,7 @@ const routeTree = root.addChildren([
   createRoute({
     getParentRoute,
     path: "/",
-    validateSearch: z.object({ days: z.union([z.literal(7), z.literal(90)]).optional().catch(undefined), app: text }),
+    validateSearch: z.object({ days: z.union([z.literal(7), z.literal(90)]).optional().catch(undefined), app: text, currency: text }),
     component: lazyRouteComponent(() => import("@/features/overview"), "OverviewPage"),
   }),
   createRoute({

@@ -7,27 +7,29 @@ import { Badge } from "@luminyra/console/ui/badge";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { CreditCard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
 import { Detail } from "@/components/detail";
+import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
+import { Raw } from "@/components/raw";
+import { Split } from "@/components/split";
 import { State } from "@/components/state";
 import { useMayChange } from "@/context/session";
 import { RefundDialog } from "@/features/payments/refund-dialog";
+import { Failure, Timeline } from "@/features/payments/timeline";
 import { useLabel } from "@/hooks/use-label";
-import type { Dispute, Moment, Payment, Refund, Transfer } from "@/lib/api";
+import type { Dispute, Payment, Refund, Transfer } from "@/lib/api";
+import { money } from "@/lib/money";
 import { paymentQuery } from "@/lib/queries";
-import { toneOf } from "@/lib/tone";
 
 const route = getRouteApi("/payments/$payment");
 
 // PaymentDetailPage is all that is known of one payment: what became of
 // it, the refunds and disputes, and what it posted to the ledger.
 export function PaymentDetailPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = useLabel();
   const mayChange = useMayChange();
   const { payment: id } = route.useParams();
@@ -38,7 +40,7 @@ export function PaymentDetailPage() {
         <>
           <DetailHeader
             name={p.description || p.pack || label("payments.purposes", p.purpose)}
-            icon={CreditCard}
+            mark={<ProviderTile provider={p.provider} className="size-12 rounded-xl [&_svg]:size-6" />}
             status={
               <>
                 <Money amount={p.amount} currency={p.currency} className="text-base font-semibold text-foreground" />
@@ -64,9 +66,22 @@ export function PaymentDetailPage() {
               ...(p.status === "succeeded" ? [[t("payments.refundable"), <Money key="refundable" amount={refundable} currency={p.currency} />] as [string, React.ReactNode]] : []),
             ]}
           />
+          {p.status === "succeeded" && (
+            <Section title={t("payments.money")} description={t("payments.moneyHint")} className="mb-5">
+              <Split
+                label={t("payments.money")}
+                currency={p.currency}
+                parts={[
+                  { key: "kept", label: t("payments.kept"), amount: p.amount - p.amount_refunded, color: "var(--chart-solo)" },
+                  { key: "refunded", label: t("payments.refunded"), amount: p.amount_refunded, color: "var(--chart-2)" },
+                ]}
+              />
+              {p.fee > 0 && <p className="text-sm text-muted-foreground">{t("payments.net", { fee: money(p.fee, p.currency, i18n.resolvedLanguage), net: money(p.amount - p.amount_refunded - p.fee, p.currency, i18n.resolvedLanguage) })}</p>}
+            </Section>
+          )}
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
             <Section title={t("payments.timeline")} className="lg:col-span-7">
-              <Timeline moments={timeline} />
+              <Timeline payment={p} moments={timeline} />
             </Section>
             <Section title={t("payments.facts")} className="lg:col-span-5">
               <PaymentFacts payment={p} metadata={metadata} />
@@ -104,48 +119,10 @@ function PaymentFacts({ payment: p, metadata }: { payment: Payment; metadata: Re
         ...some(t("payments.providerId"), p.provider_id),
         ...some(t("payments.charge"), p.charge_id),
         ...some(t("payments.checkout"), p.checkout_session_id),
-        ...(p.failure_code ? [[t("payments.failure"), p.failure_message ? `${p.failure_message} (${p.failure_code})` : p.failure_code] as [string, React.ReactNode]] : []),
+        ...(p.failure_code ? [[t("payments.failure"), <Failure key="failure" payment={p} />] as [string, React.ReactNode]] : []),
         ...Object.entries(metadata).map(([k, v]): [string, React.ReactNode] => [k, <span key={k} className="break-all">{v}</span>]),
       ]}
     />
-  );
-}
-
-const dots = { ok: "bg-success", warn: "bg-warning", bad: "bg-destructive", off: "bg-muted-foreground", info: "bg-brand-ink" } as const;
-
-// What a step of the timeline says of how things stand.
-const steps: Record<string, string> = { succeeded: "succeeded", canceled: "canceled", refund_requested: "pending", refund_succeeded: "succeeded", refund_failed: "failed", refund_canceled: "canceled", disputed: "needs_response", created: "open" };
-
-function Timeline({ moments }: { moments: Moment[] }) {
-  const { t } = useTranslation();
-  const label = useLabel();
-  return (
-    <ol className="flex flex-col">
-      {moments.map((m, i) => (
-        <li key={i} className="relative flex gap-4 pb-6 last:pb-0">
-          {i < moments.length - 1 && <span className="absolute top-4 bottom-0 left-[4.5px] w-px bg-border" aria-hidden="true" />}
-          <span className={cn("relative mt-1.5 size-2.5 shrink-0 rounded-full ring-4 ring-card", dots[toneOf(steps[m.kind])])} aria-hidden="true" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <span className="font-medium">
-                {label("payments.moments", m.kind)}
-                {!!m.amount && m.currency && (
-                  <>
-                    {" "}
-                    <Money amount={m.amount} currency={m.currency} className="font-normal" />
-                  </>
-                )}
-              </span>
-              <When value={m.time} />
-            </div>
-            {m.object && <span className="truncate font-mono text-xs text-muted-foreground" title={m.object}>{m.object}</span>}
-            {m.operator && <span className="text-muted-foreground">{t("payments.by", { name: m.operator })}</span>}
-            {m.external && <span className="text-muted-foreground">{t("payments.external")}</span>}
-            {m.reason && <span className="text-pretty break-words text-muted-foreground">{m.kind === "disputed" ? label("disputes.reasons", m.reason) : m.reason}</span>}
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -162,7 +139,7 @@ function Refunds({ refunds }: { refunds: Refund[] }) {
       cell: ({ row: { original: r } }) => (
         <span className="flex flex-col gap-1 max-sm:items-end">
           <State group="refund.statuses" state={r.status} />
-          {r.failure_reason && <span className="text-xs text-muted-foreground">{r.failure_reason}</span>}
+          {r.failure_reason && <Raw>{r.failure_reason}</Raw>}
         </span>
       ),
     }),

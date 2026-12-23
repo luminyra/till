@@ -1,14 +1,17 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
+import { EntityIcon } from "@luminyra/console/entity-icon";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Card } from "@luminyra/console/ui/card";
 import { Hint, When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { CalendarCheck, CalendarX2, Gift, History, type LucideIcon, Repeat, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
 import { State } from "@/components/state";
 import { useFilters } from "@/hooks/use-filters";
+import { Raw } from "@/components/raw";
 import { useLabel } from "@/hooks/use-label";
 import { actions, outcomes, useOptions } from "@/hooks/use-options";
 import type { AuditEvent } from "@/lib/api";
@@ -33,9 +36,12 @@ export function Audit() {
       id: "action",
       header: t("audit.action"),
       cell: ({ row: { original: e } }) => (
-        <span className="flex flex-col gap-0.5">
-          <span className="font-medium">{label("audit.actions", e.action.replace(".", "_"))}</span>
-          <Resource event={e} />
+        <span className="flex items-center gap-3">
+          <ActionTile action={e.action} />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-medium">{label("audit.actions", e.action.replace(".", "_"))}</span>
+            <Resource event={e} />
+          </span>
         </span>
       ),
     }),
@@ -59,10 +65,13 @@ export function Audit() {
       id: "details",
       header: t("audit.details"),
       meta: { className: "max-w-xs", wide: true },
-      cell: ({ row: { original: e } }) => (
-        <Hint content={<pre className="font-mono text-xs">{JSON.stringify({ ...e.details, client_ip: e.client_ip, request_id: e.request_id }, null, 2)}</pre>}>
-          <code className="line-clamp-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-normal text-muted-foreground">{summary(e.details, i18n.resolvedLanguage) || "—"}</code>
-        </Hint>
+      cell: ({ row: { original: { details: { error, ...rest }, ...e } } }) => (
+        <span className="flex flex-col gap-1">
+          <Hint content={<pre className="font-mono text-xs">{JSON.stringify({ ...rest, error, client_ip: e.client_ip, request_id: e.request_id }, null, 2)}</pre>}>
+            <code className="line-clamp-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-normal text-muted-foreground">{summary(rest, i18n.resolvedLanguage) || (error ? t("audit.error") : "—")}</code>
+          </Hint>
+          {!!error && <Raw>{String(error)}</Raw>}
+        </span>
       ),
     }),
     col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.time} /> }),
@@ -84,6 +93,13 @@ export function Audit() {
       </Card>
     </>
   );
+}
+
+const marks: Record<string, LucideIcon> = { "payment.refund": Undo2, "credit.grant": Gift, "subscription.cancel": CalendarX2, "subscription.resume": Repeat, "reconciliation.run": CalendarCheck };
+
+function ActionTile({ action }: { action: string }) {
+  const Icon = marks[action] ?? History;
+  return <EntityIcon kind="payment" mark={<Icon />} />;
 }
 
 // Resource names what was changed, with a link to its page.

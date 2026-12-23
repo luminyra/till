@@ -6,12 +6,14 @@ import i18next from "i18next";
 import { ward } from "./ward";
 
 // ApiError is a refusal of till's: its HTTP status, its code, such as
-// TILL_NOT_REFUNDABLE, and what it says.
+// TILL_NOT_REFUNDABLE, and what the console says of it; detail is till's own
+// words, in English.
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly detail = "",
   ) {
     super(message);
   }
@@ -71,21 +73,21 @@ async function reach(url: URL, init: RequestInit): Promise<Response> {
   }
 }
 
-// refusal reads the body of an error, {code, message}. till's messages are
-// in English; those the console knows by their code it says in its own
-// language, with till's words where they tell more.
+// refusal reads the body of an error, {code, message}. The console words it in
+// its language, by the code or else by the status, and keeps till's words,
+// which are in English and may tell more.
 function refusal(status: number, text: string): ApiError {
   let code = "";
-  let message = text.trim() || String(status);
+  let detail = text.trim() || String(status);
   try {
     const v = JSON.parse(text) as { code?: unknown; message?: unknown };
     code = String(v?.code ?? "");
-    message = String(v?.message ?? message);
+    detail = String(v?.message ?? detail);
   } catch {
     // Not till's own answer, such as a proxy's.
   }
-  const key = `errors.${code}`;
-  return new ApiError(status, code, code && i18next.exists(key) ? i18next.t(key as "errors.TILL_INTERNAL", { message }) : message);
+  const known = code && i18next.exists(`errors.${code}`) ? `errors.${code}` : i18next.language?.startsWith("zh") ? (status >= 500 ? "errors.server" : status === 429 ? "errors.busy" : "errors.request") : "";
+  return new ApiError(status, code, known ? i18next.t(known as "errors.TILL_INTERNAL") : detail, detail);
 }
 
 export const api = {

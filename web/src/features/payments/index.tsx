@@ -1,6 +1,7 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
+import { Segmented } from "@luminyra/console/segmented";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
 import { When } from "@luminyra/console/when";
@@ -9,8 +10,10 @@ import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
 import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
+import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
 import { State } from "@/components/state";
+import { useFailure } from "@/hooks/use-failure";
 import { useFilters } from "@/hooks/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { paymentStatuses, providers, useOptions } from "@/hooks/use-options";
@@ -20,6 +23,8 @@ import { pageSize, paymentsQuery, usePages } from "@/lib/queries";
 
 const route = getRouteApi("/payments");
 
+const quicks = ["all", "requires_payment", "canceled", "disputed"] as const;
+
 // Payments lists every payment, newest first, and finds one by any of the
 // names it goes by.
 export function Payments() {
@@ -28,8 +33,13 @@ export function Payments() {
   const search = route.useSearch();
   const { set, clear, active, key } = useFilters(search);
   const options = useOptions();
+  const navigate = route.useNavigate();
+  const failure = useFailure();
   const { customer, from, to, ...rest } = search;
   const list = usePages(paymentsQuery({ ...rest, customer_id: customer, ...span(from, to) }));
+  // The payments an operator looks for most, a press away.
+  const quick = search.disputed ? (search.status ? undefined : "disputed") : (quicks.find((q) => q === (search.status ?? "all")) ?? undefined);
+  const pick = (v: (typeof quicks)[number]) => void navigate({ to: "/payments", search: { ...search, status: v === "all" || v === "disputed" ? undefined : v, disputed: v === "disputed" ? "true" : undefined }, replace: true });
   const col = columns<Payment>();
   const cols = col.columns([
     col.display({
@@ -37,7 +47,7 @@ export function Payments() {
       header: t("payments.payment"),
       cell: ({ row: { original: p } }) => (
         <Link to="/payments/$payment" params={{ payment: p.id }} className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
-          <TitleCell title={<span className="group-hover:text-brand-ink">{p.description || p.pack || label("payments.purposes", p.purpose)}</span>} sub={<span className="font-mono" title={p.id}>{p.id}</span>} />
+          <TitleCell mark={<ProviderTile provider={p.provider} />} title={<span className="group-hover:text-brand-ink">{p.description || p.pack || label("payments.purposes", p.purpose)}</span>} sub={<span className="font-mono" title={p.id}>{p.id}</span>} />
         </Link>
       ),
     }),
@@ -48,6 +58,7 @@ export function Payments() {
       cell: ({ row: { original: p } }) => (
         <span className="flex flex-wrap items-center gap-1.5 max-sm:justify-end">
           <State group="payments.statuses" state={p.status} />
+          {p.failure_code && p.status !== "succeeded" && <span className="w-full text-xs text-pretty text-destructive">{failure(p.failure_code).why}</span>}
           {p.disputed && <Badge variant="destructive">{t("payments.disputed")}</Badge>}
           {p.amount_refunded > 0 && <Badge variant="warning">{t(p.amount_refunded >= p.amount ? "payments.refunded" : "payments.partlyRefunded")}</Badge>}
         </span>
@@ -61,6 +72,9 @@ export function Payments() {
     <>
       <PageHeader title={t("nav.pages.payments")} description={t("payments.description")} />
       <Card className="gap-0 py-0">
+        <div className="px-4 pt-4 sm:px-5">
+          <Segmented className="max-w-full overflow-x-auto" label={t("payments.quick.label")} value={quick} onChange={pick} items={quicks.map((value) => ({ value, label: t(`payments.quick.${value}`) }))} />
+        </div>
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("payments.searchHint")} value={search.q} onChange={set("q")} />}>
           <PickFilter label={t("common.status")} value={search.status} items={options.words("payments.statuses", paymentStatuses)} onChange={set("status")} />
           <PickFilter label={t("payments.provider")} value={search.provider} items={options.words("providers", providers)} onChange={set("provider")} />

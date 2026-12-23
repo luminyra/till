@@ -1,17 +1,29 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
+import { EntityIcon } from "@luminyra/console/entity-icon";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ArrowLeftRight, Coins, Landmark, type LucideIcon, Percent, TrendingUp, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
 import { useLabel } from "@/hooks/use-label";
 import type { CreditTotal, LedgerAccount } from "@/lib/api";
 import { ledgerAccountsQuery } from "@/lib/queries";
+
+const icons: Record<string, LucideIcon> = { bank: Landmark, fees: Percent, sales: TrendingUp, refunds: Undo2, adjustments: ArrowLeftRight, credit: Coins, packs: Coins, promotions: Coins, usage: Coins, expired: Coins };
+
+function AccountTile({ id }: { id: string }) {
+  const kind = id.split(":")[0];
+  if (["stripe", "alipay", "wechatpay"].includes(kind)) return <ProviderTile provider={kind} />;
+  const Icon = icons[kind] ?? ArrowLeftRight;
+  return <EntityIcon kind="value" mark={<Icon />} />;
+}
 
 // Ledger lists till's own accounts with their balances, and what customers
 // hold in credit as a sum per currency. Nothing in it can be changed here.
@@ -30,9 +42,12 @@ export function Ledger() {
     col.accessor("id", {
       header: t("ledger.account"),
       cell: ({ row: { original: a } }) => (
-        <Link to="/ledger/$account" params={{ account: a.id }} className="flex flex-col rounded-sm outline-ring focus-visible:outline-2">
-          <span className="font-mono text-[13px] text-link [overflow-wrap:anywhere]">{a.id}</span>
-          <span className="text-xs font-normal text-muted-foreground">{label("ledger.accounts", a.id.split(":")[0])}</span>
+        <Link to="/ledger/$account" params={{ account: a.id }} className="flex items-center gap-2.5 rounded-sm outline-ring focus-visible:outline-2">
+          <AccountTile id={a.id} />
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">{label("ledger.accounts", a.id.split(":")[0])}</span>
+            <span className="font-mono text-xs font-normal text-link [overflow-wrap:anywhere]">{a.id}</span>
+          </span>
         </Link>
       ),
     }),

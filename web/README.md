@@ -22,7 +22,7 @@ The console has the [console look](https://github.com/luminyra/theme#console-loo
 
 `pnpm look` serves the console over made-up data, and lets everyone in; no till or ward has to run. `pnpm test:browser` builds that and opens every page and its states, in both languages and schemes and at three widths, under the policy of `deploy/nginx.conf.template`, and checks them with axe and by the keyboard; run `pnpm exec playwright install chromium` once before.
 
-`src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, signing in, the queries and the logic that `pnpm test` covers. Two rules are worth knowing:
+`src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, signing in, the queries and the logic that `pnpm test` covers. The flow, the success rate and the reasons for failures on the overview are of the newest 1,000 payments made in the range at most, which the page says when there are more. Two rules are worth knowing:
 
 - **Amounts** are whole numbers in the currency's smallest unit, as till and Stripe have them, and are written and read without floating point (`src/lib/money.ts`). The decimals of a currency are [Stripe's](https://docs.stripe.com/currencies); an app's own credit, such as points, has none.
 - **A change is made once.** What a refund or a grant is about to do is shown before it is sent. Its idempotency key stays the same until till has answered (`src/lib/idempotency.ts`), so a form sent again after the network failed repeats the first attempt instead of making another. The key is kept by the open page: after a reload, look at the payment or the statement first.

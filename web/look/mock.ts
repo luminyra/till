@@ -26,7 +26,32 @@ const payments: Payment[] = [
   payment(7, "CNY", 9900, "canceled", { provider: "alipay", flow: "alipay_page", failure_code: "expired", failure_message: "The customer did not pay in time" }),
   payment(8, "USD", 1999, "succeeded", { purpose: "subscription", description: "Studio, monthly" }),
 ];
-const dispute = (n: number, status: string, open: boolean): Dispute => ({ id: `dp_1Qmock${n}`, app: "bookshop", payment_id: payments[0].id, amount: 4890, currency: "USD", reason: n % 2 ? "product_not_received" : "fraudulent", status, open, ...(open ? { due_time: at(-6) } : {}), create_time: at(3 * n), check_time: at(0.1) });
+
+// Some hundred older payments, the same at every start, so that counts and
+// shares have something to count.
+let seed = 11;
+const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const pick = <T>(xs: [T, number][]): T => {
+  let n = random() * xs.reduce((s, [, w]) => s + w, 0);
+  return xs.find(([, w]) => (n -= w) <= 0)?.[0] ?? xs[0][0];
+};
+const declines: [string, string][] = [["insufficient_funds", "Your card has insufficient funds."], ["card_declined", "Your card was declined."], ["generic_decline", "Your card was declined."], ["expired_card", "Your card has expired."], ["authentication_required", "Your card was declined. This transaction requires authentication."], ["incorrect_cvc", "Your card's security code is incorrect."], ["issuer_not_available", "The card issuer could not be reached, so the payment could not be authorized."]];
+for (let i = 0; i < 460; i++) {
+  const n = 9 + i;
+  const [currency, provider, flow, unit] = pick<[string, string, string, number]>([[["USD", "stripe", "payment_intent", 1999], 34], [["USD", "stripe", "checkout", 4590], 14], [["JPY", "stripe", "payment_intent", 3200], 12], [["KRW", "stripe", "payment_intent", 18500], 4], [["CNY", "wechatpay", "wechat_native", 6800], 20], [["CNY", "alipay", "alipay_page", 12800], 16]]);
+  const amount = unit * pick([[1, 6], [2, 3], [3, 1]]);
+  const days = 0.15 + (i / 460) * 89 + random() * 0.15;
+  const time = { create_time: at(days, 0.05), update_time: at(days) };
+  const how = pick<string>([["ok", 84], ["declined", provider === "stripe" ? 9 : 0], ["expired", provider === "stripe" ? 1 : 7], ["canceled", 2], ["open", i < 14 ? 40 : 0]]);
+  const rest: Partial<Payment> = { app: n % 4 === 3 ? "fieldnotes" : "bookshop", provider, flow, reference: `order-${88200 - i}`, ...time };
+  if (how === "ok") payments.push(payment(n, currency, amount, "succeeded", { ...rest, succeed_time: at(days), amount_refunded: random() < 0.05 ? pick([[amount, 3], [Math.floor(amount / 2), 1]]) : 0, disputed: provider === "stripe" && random() < 0.012 }));
+  else if (how === "declined") { const [failure_code, failure_message] = pick(declines.map((d, k) => [d, 7 - k])); payments.push(payment(n, currency, amount, random() < 0.7 ? "requires_payment" : "canceled", { ...rest, failure_code, failure_message })); }
+  else if (how === "expired") payments.push(payment(n, currency, amount, "canceled", { ...rest, failure_code: "expired", failure_message: "The customer did not pay in time" }));
+  else payments.push(payment(n, currency, amount, how === "canceled" ? "canceled" : pick([["processing", 1], ["requires_action", 1]]), rest));
+}
+payments.sort((a, b) => b.create_time.localeCompare(a.create_time));
+const first = payments.find((p) => p.reference === "order-88213")!;
+const dispute = (n: number, status: string, open: boolean): Dispute => ({ id: `dp_1Qmock${n}`, app: "bookshop", payment_id: first.id, amount: 4890, currency: "USD", reason: n % 2 ? "product_not_received" : "fraudulent", status, open, ...(open ? { due_time: at(-6) } : {}), create_time: at(3 * n), check_time: at(0.1) });
 const disputes = [dispute(1, "needs_response", true), dispute(2, "under_review", true), dispute(3, "won", false)];
 const detail = (p: Payment): PaymentDetail => ({
   payment: p,
@@ -34,7 +59,7 @@ const detail = (p: Payment): PaymentDetail => ({
   refundable: p.status === "succeeded" ? p.amount - p.amount_refunded : 0,
   refunds: p.amount_refunded ? [{ id: "ref_01kd4x7m0001a", payment_id: p.id, amount: p.amount_refunded, currency: p.currency, status: "pending", category: "requested_by_customer", provider_id: "re_3QmockA1", external: false, create_time: at(0.4), update_time: at(0.4) }] : [],
   disputes: p.disputed ? disputes.slice(0, 1) : [],
-  transfers: p.status === "succeeded" ? [{ id: "t1", debit: `stripe:${p.currency}`, credit: `sales:${p.app}:${p.currency}`, amount: p.amount, currency: p.currency, code: "sale", state: "posted", created_at: at(0.7) }, { id: "t2", debit: `fees:stripe:${p.currency}`, credit: `stripe:${p.currency}`, amount: p.fee, currency: p.currency, code: "fee", state: "posted", created_at: at(0.7) }] : [],
+  transfers: p.status === "succeeded" ? [{ id: "t1", debit: `stripe:${p.currency}`, credit: `sales:${p.app}:${p.currency}`, amount: p.amount, currency: p.currency, code: "sale", state: "posted", created_at: p.succeed_time! }, { id: "t2", debit: `fees:stripe:${p.currency}`, credit: `stripe:${p.currency}`, amount: p.fee, currency: p.currency, code: "fee", state: "posted", created_at: p.succeed_time! }] : [],
   timeline: [
     { time: p.create_time, kind: "created", amount: p.amount, currency: p.currency },
     ...(p.succeed_time ? [{ time: p.succeed_time, kind: "succeeded", object: p.charge_id }] : []),
@@ -47,7 +72,7 @@ const subscription = (n: number, plan: string, status: string, rest: Partial<Sub
 const subscriptions = [subscription(1, "studio-monthly", "past_due"), subscription(2, "studio-yearly", "active", { cancel_at_period_end: true }), subscription(3, "reader-monthly", "trialing", { trial_end: at(-4) }), subscription(4, "reader-monthly", "canceled", { cancel_time: at(12) })];
 const invoices: Invoice[] = [
   { id: "inv_1", stripe_invoice_id: "in_1Qmock2", amount_due: 1999, amount_paid: 0, currency: "USD", status: "open", attempt_count: 2, next_attempt_time: at(-2), create_time: at(1) },
-  { id: "inv_0", payment_id: payments[7].id, stripe_invoice_id: "in_1Qmock1", amount_due: 1999, amount_paid: 1999, currency: "USD", status: "paid", attempt_count: 1, create_time: at(31), pay_time: at(31) },
+  { id: "inv_0", payment_id: payments.find((p) => p.purpose === "subscription")!.id, stripe_invoice_id: "in_1Qmock1", amount_due: 1999, amount_paid: 1999, currency: "USD", status: "paid", attempt_count: 1, create_time: at(31), pay_time: at(31) },
 ];
 
 const credit: CreditAccount[] = [
@@ -63,38 +88,53 @@ const customer: CreditCustomer = {
   ],
 };
 const entries: CreditEntry[] = [
-  { seq: 3, kind: "top_up", amount: 1000, balance: 1350, reference: payments[1].id, create_time: at(1.4) },
+  { seq: 3, kind: "top_up", amount: 1000, balance: 1350, reference: payments.find((p) => p.pack)!.id, create_time: at(1.4) },
   { seq: 2, kind: "spend", amount: -150, balance: 350, reference: "order-88190", description: "Reading room, two hours", create_time: at(4) },
   { seq: 1, kind: "grant", amount: 500, balance: 500, reference: "", description: "Sorry for the late parcel", create_time: at(20) },
 ];
 
 const day = (n: number, rest: Partial<ReconciledDay> = {}): ReconciledDay => ({ day: date(n), status: "ok", transactions: 40 + n * 3, matched: 40 + n * 3, posted: 0, problems: [], run_time: at(n - 1, 3), running: false, ...rest });
 const days: ReconciledDay[] = [
-  day(1, { status: "problems", matched: 40, posted: 1, problems: [{ kind: "amount_mismatch", object: "ch_3QmockA1", detail: "till has 48.90 USD, Stripe 47.90 USD", payment: payments[0].id }, { kind: "unknown_charge", object: "ch_3QmockZZ", detail: "A charge of 12.00 USD that no payment is known for" }] }),
-  day(2), day(3, { running: true }), day(4), day(5),
+  day(1, { status: "problems", matched: 40, posted: 1, problems: [{ kind: "amount_mismatch", object: "ch_3QmockA1", detail: "till has 48.90 USD, Stripe 47.90 USD", payment: first.id }, { kind: "unknown_charge", object: "ch_3QmockZZ", detail: "A charge of 12.00 USD that no payment is known for" }] }),
+  day(2), day(3, { running: true }), ...Array.from({ length: 26 }, (_, i) => day(i + 4, i === 9 ? { status: "problems", matched: 78, problems: [{ kind: "fee_mismatch", object: "ch_3QmockB7", detail: "till has a fee of 0.59 USD, Stripe 0.61 USD" }] } : {})),
 ];
 const accounts: LedgerAccount[] = [["stripe", "USD", 18240055], ["fees:stripe", "USD", 541200], ["sales:bookshop", "USD", 19320100], ["stripe", "JPY", 3128000], ["sales:bookshop", "JPY", 3128000], ["stripe", "KRW", 945000], ["stripe", "UGX", 7500000], ["wechatpay", "CNY", 238000]].map(([id, currency, balance]) => ({ id: `${id}:${currency}`, currency: String(currency), normal: String(id).startsWith("sales") ? "credit" : "debit", balance: Number(balance), held: 0, create_time: at(200) }));
 const ledger: LedgerEntry[] = [
-  { seq: 2, transfer: "t2", code: "fee", side: "credit", debit: "fees:stripe:USD", credit: "stripe:USD", change: -147, balance: 18240055, payment_id: payments[0].id, create_time: at(0.7) },
-  { seq: 1, transfer: "t1", code: "sale", side: "debit", debit: "stripe:USD", credit: "sales:bookshop:USD", change: 4890, balance: 18240202, payment_id: payments[0].id, note: "order-88213", create_time: at(0.7) },
+  { seq: 2, transfer: "t2", code: "fee", side: "credit", debit: "fees:stripe:USD", credit: "stripe:USD", change: -147, balance: 18240055, payment_id: first.id, create_time: at(0.7) },
+  { seq: 1, transfer: "t1", code: "sale", side: "debit", debit: "stripe:USD", credit: "sales:bookshop:USD", change: 4890, balance: 18240202, payment_id: first.id, note: "order-88213", create_time: at(0.7) },
 ];
 const audit: AuditEvent[] = [
-  { id: "a1", time: at(0.4), app: "bookshop", operator_id: "usr_linxia", operator_name: "林夏", action: "payment.refund", resource_type: "payment", resource_id: payments[0].id, outcome: "success", reason: "One of two copies came damaged.", request_id: "req_1", client_ip: "203.0.113.8", details: { amount: 1200, currency: "USD" } },
+  { id: "a1", time: at(0.4), app: "bookshop", operator_id: "usr_linxia", operator_name: "林夏", action: "payment.refund", resource_type: "payment", resource_id: first.id, outcome: "success", reason: "One of two copies came damaged.", request_id: "req_1", client_ip: "203.0.113.8", details: { amount: 1200, currency: "USD" } },
   { id: "a2", time: at(20), app: "bookshop", operator_id: "usr_linxia", operator_name: "林夏", action: "credit.grant", resource_type: "credit", resource_id: "bookshop/customer-1054/PTS", outcome: "success", reason: "Sorry for the late parcel", details: { amount: 500, currency: "PTS" } },
   { id: "a3", time: at(21), operator_id: "usr_tomas", operator_name: "", action: "reconciliation.run", resource_type: "reconciliation", resource_id: date(1), outcome: "failed", details: { error: "stripe: 503" } },
 ];
 
 function overview(span: number, app: string): Overview {
-  const scale: [string, string, number][] = [["USD", "stripe", 4200], ["JPY", "stripe", 62000], ["KRW", "stripe", 45000], ["UGX", "stripe", 7500000], ["CNY", "wechatpay", 15800], ["CNY", "alipay", 9900]];
-  const n = (i: number, k: number) => 2 + ((i * 7 + k * 5) % 11);
-  const range = Array.from({ length: span }, (_, i) => i);
+  const from = date(span - 1);
+  const paid = payments.filter((p) => p.succeed_time && p.succeed_time.slice(0, 10) >= from && (!app || p.app === app));
+  const totals = new Map<string, Overview["totals"][number]>();
+  const range = new Map<string, Overview["days"][number]>();
+  for (const p of paid) {
+    const t = totals.get(`${p.currency} ${p.provider}`) ?? { currency: p.currency, provider: p.provider, payments: 0, amount: 0, fees: 0, refunds: 0, refunded: 0 };
+    totals.set(`${p.currency} ${p.provider}`, { ...t, payments: t.payments + 1, amount: t.amount + p.amount, fees: t.fees + p.fee, refunds: t.refunds + (p.amount_refunded ? 1 : 0), refunded: t.refunded + p.amount_refunded });
+    const day = p.succeed_time!.slice(0, 10);
+    const d = range.get(`${day} ${p.currency}`) ?? { day, currency: p.currency, payments: 0, amount: 0, refunded: 0 };
+    range.set(`${day} ${p.currency}`, { ...d, payments: d.payments + 1, amount: d.amount + p.amount, refunded: d.refunded + p.amount_refunded });
+  }
   return {
-    from: date(span - 1), to: date(0),
-    totals: scale.map(([currency, provider, unit], k) => { const count = range.reduce((s, i) => s + n(i, k), 0) >> k; return { currency, provider, payments: count, amount: count * unit, fees: Math.round(count * unit * 0.029), refunds: count >> 5, refunded: (count >> 5) * unit }; }),
-    days: range.flatMap((i) => scale.slice(0, 5).map(([currency, , unit], k) => ({ day: date(i), currency, payments: n(i, k), amount: n(i, k) * unit, refunded: 0 }))),
+    from, to: date(0),
+    totals: [...totals.values()].sort((x, y) => x.currency.localeCompare(y.currency) || x.provider.localeCompare(y.provider)),
+    days: [...range.values()].sort((x, y) => x.day.localeCompare(y.day)),
     attention: app === "fieldnotes" ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1 },
     reconciliation: { day: days[0].day, status: days[0].status!, problems: days[0].problems.length },
   };
+}
+
+function search(q: URLSearchParams) {
+  const size = Number(q.get("page_size") ?? 50), skip = Number(q.get("page_token") ?? 0), text = q.get("q") ?? "";
+  const from = q.get("from") ?? "", to = q.get("to") ?? "";
+  const found = payments.filter((p) => ["app", "customer_id", "currency", "status", "provider", "disputed"].every((k) => !q.get(k) || String(p[k as keyof Payment]) === q.get(k)) && (!text || [p.id, p.customer_id, p.reference, p.provider_id].includes(text)) && (!from || Date.parse(p.create_time) >= Date.parse(from)) && (!to || Date.parse(p.create_time) < Date.parse(to)));
+  return { payments: found.slice(skip, skip + size), next_page_token: found.length > skip + size ? String(skip + size) : "" };
 }
 
 function answer(method: string, url: URL): unknown {
@@ -103,7 +143,7 @@ function answer(method: string, url: URL): unknown {
   const matches = (x: object) => [...q].every(([k, v]) => k.startsWith("page_") || !(k in x) || String((x as Record<string, unknown>)[k]) === v);
   if (method !== "GET") return {};
   if (p === "/overview") return overview(Number(q.get("days") ?? 30), q.get("app") ?? "");
-  if (p === "/payments") return { payments: payments.filter(matches) };
+  if (p === "/payments") return search(q);
   if (p.startsWith("/payments/")) { const x = payments.find((x) => p.endsWith(x.id)); return x && detail(x); }
   if (p === "/subscriptions") return { subscriptions: subscriptions.filter(matches) };
   if (p.startsWith("/subscriptions/")) { const x = subscriptions.find((x) => p.endsWith(x.id)); return x && { subscription: x, metadata: { seats: "3" }, invoices }; }
