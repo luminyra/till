@@ -26,7 +26,7 @@ require (
 	github.com/luminyra/obs/telemetry v0.10.0
 	github.com/luminyra/pier/api v0.1.1
 	github.com/luminyra/pier/sdk v0.2.2
-	github.com/luminyra/resil v0.8.0
+	github.com/luminyra/resil v0.8.1
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.9.0

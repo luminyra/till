@@ -98,8 +98,8 @@ github.com/luminyra/pier/api v0.1.1 h1:ZRLdbkzTXEOCsPXgEmdkMNQkATWBEgs6WD0m3PUZy
 github.com/luminyra/pier/api v0.1.1/go.mod h1:aSo4XGPh1iaWs+31cwSySWfStKxdUkEKv0p2mRzubj0=
 github.com/luminyra/pier/sdk v0.2.2 h1:cRjegvImD/xw2E+3vAaATmE+pfvf89hjhn7+X7pBhO4=
 github.com/luminyra/pier/sdk v0.2.2/go.mod h1:Lm/q9BY2Swl3LTauks7CN915L+H+pY9Dqa9r0iiS50c=
-github.com/luminyra/resil v0.8.0 h1:vOQB/h+mRdAl5tgtoAvfb8kDRAs4Yz1LEfjk6wYaeHU=
-github.com/luminyra/resil v0.8.0/go.mod h1:0JlNAMbJQyWT336ztIHVWZEbTuw2xg3CrpSmYzCP8AQ=
+github.com/luminyra/resil v0.8.1 h1:Xg2A/oCRcHlsgcWFDDsWeHeRCopT2oHA0JIG3KOxCkE=
+github.com/luminyra/resil v0.8.1/go.mod h1:0JlNAMbJQyWT336ztIHVWZEbTuw2xg3CrpSmYzCP8AQ=
 github.com/luminyra/rx v0.3.2 h1:3ZdjWaYRN7giSAjV6ALhEWcmIgjGR6cHkCqz+ub1RXc=
 github.com/luminyra/rx v0.3.2/go.mod h1:20RIcd17Vps1HhLROzQruvBM6n7vqzJ3Bciut/UhUps=
 github.com/luminyra/seal v0.10.0 h1:4aTKWSEFFSO/j5VZLt1mSCRgTlUhbF6TvRJWSqtA/qI=
