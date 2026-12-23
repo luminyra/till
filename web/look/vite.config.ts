@@ -10,7 +10,7 @@ const root = path.join(import.meta.dirname, "..");
 
 // The policy that deploy/nginx.conf.template serves, less ward's and till's
 // origins, which here are the console's own.
-const csp = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const csp = "default-src 'self'; img-src 'self' data: https://images.luminyra.dev; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export default mergeConfig(base, {
   root,
