@@ -31,8 +31,8 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.9.0
 	github.com/luminyra/tick v0.4.0
-	github.com/luminyra/till/api v0.4.2-0.20261223054510-8b47b20e7ff2
-	github.com/luminyra/till/event v0.0.0-20261223054510-8b47b20e7ff2
+	github.com/luminyra/till/api v0.5.0
+	github.com/luminyra/till/event v0.1.0
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.7.0
 	github.com/luminyra/trans/rpc v0.8.0

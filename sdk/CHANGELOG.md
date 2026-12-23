@@ -2,12 +2,17 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+Released as `sdk/v0.7.0`.
+
 ### Changed
 
 - The events are those of the new module `github.com/luminyra/till/event`; `till/api/event` is gone, so change the import path of handlers written with it; the names are the same.
 - `Events.Dove` and `NewConsumer` drop an event whose type or data does not decode as permanent, as they did a body that is not JSON. It was delivered again up to `MaxAttempts`. A handler's own error is still delivered again, unless it matches `event.ErrMalformed`. `Events.Handle` fails with an error matching `event.ErrMalformed`.
 - `Webhook.Handler` answers 204 to a signed event that does not decode, after logging it, instead of 500, for which till sent it again until `webhooks.lifetime` ran out. The handler is now a `hail.Receiver`: its log messages are `webhook failed` and `webhook dropped` with `source=till`, in place of `till webhook failed`, and it logs refused signatures at the debug level.
 - The README and the example cover payments in WeChat Mini Programs and in mobile apps, which need till/api v0.5.0.
+- Requires till/api v0.5.0, till/event v0.1.0, dove v0.6.0, hail v0.10.0 and trans/rpc v0.8.0.
 
 ## [0.6.2] - 2026-12-22
 
