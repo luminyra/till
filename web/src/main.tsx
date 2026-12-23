@@ -3,6 +3,7 @@ import { renderConsole } from "@luminyra/console/console";
 import { type ConsoleMutationMeta, createQueryClient } from "@luminyra/console/lib/query";
 import { startTheme } from "@luminyra/console/theme-provider";
 
+import { productArt } from "./product-art";
 import { App, expireSession } from "@/app";
 import { ready } from "@/i18n";
 import { answered } from "@/lib/idempotency";
@@ -21,7 +22,7 @@ startTheme("till");
 // show while its chunk arrives.
 await ready;
 renderConsole(<App />, {
-  product: { name: "till" },
+  product: { name: "till", ...productArt },
   // Whether there was a change is unknown when the way to till or till
   // itself failed: the pages behind the form show what is there.
   queryClient: createQueryClient({ onExpired: expireSession, changedAnyway: (error) => !answered(error) && !unauthorized(error) }),

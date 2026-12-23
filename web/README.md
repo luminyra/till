@@ -61,7 +61,7 @@ docker run -p 8080:80 -e WARD_ISSUER=https://auth.example.com -e TILL_CONSOLE_AP
 
 The image writes `config.json` from the three variables, all required, and the optional `LOOK_DOMAIN` at start and serves the console with the headers below. On another host, set them yourself:
 
-- `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://auth.example.com https://till-admin.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with ward's and till's origins in `connect-src`;
+- `Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.luminyra.dev; style-src 'self'; script-src 'self'; connect-src 'self' https://auth.example.com https://till-admin.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with ward's and till's origins in `connect-src`;
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`;
 - `Cache-Control: no-cache` for `index.html`, `no-store` for `config.json`, and a long immutable lifetime for `assets/`, whose names carry their content hash.
 
