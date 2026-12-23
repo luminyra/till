@@ -7,6 +7,19 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
+
+### Changed
+
+- The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
+
+### Fixed
+
+- The console takes over a language and a scheme from its address only when they come with the answer to its own sign-in.
+- What the console says about a sign-in at ward that failed is in the language of the page.
+
 ## [0.12.0] - 2026-12-23
 
 Released as `v0.12.0`. The schema is unchanged. Deploy the console again.
