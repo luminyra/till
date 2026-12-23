@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
+Released as `v0.11.0`.
+
 ### Upgrading an existing database
 
 From 0.10.1, stop till, back up the database, and run this SQL before the new version starts. It is one transaction and all that the entries below need, with or without the console. Without its last statement, the new checksum of `0001_init.sql`, till refuses to start.
