@@ -1,5 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { DatePicker } from "@luminyra/console/date-picker";
 import { FormField } from "@luminyra/console/form-field";
+import { toDay } from "@luminyra/console/lib/days";
 import { SelectDropdown } from "@luminyra/console/select-dropdown";
 import { Button } from "@luminyra/console/ui/button";
 import { Input } from "@luminyra/console/ui/input";
@@ -99,7 +101,7 @@ export function GrantDialog({ app, customer: of, currencies = [] }: { app?: stri
         </FormField>
       </div>
       <FormField control={form.control} name="expires" label={t("grant.expires")} description={t("grant.expiresHint", { currency: unit })}>
-        {(field) => <Input {...field} type="date" className="tabular-nums sm:w-44" />}
+        {(field) => <DatePicker {...field} min={toDay(new Date())} clearable className="sm:w-52" />}
       </FormField>
       <FormField control={form.control} name="reason" label={t("common.reason")} description={t("grant.reasonHint")}>
         {(field) => <Textarea {...field} rows={3} maxLength={500} />}

@@ -1,3 +1,4 @@
+import { DatePicker } from "@luminyra/console/date-picker";
 import type { Option } from "@luminyra/console/select-dropdown";
 import { SelectDropdown } from "@luminyra/console/select-dropdown";
 import { Button } from "@luminyra/console/ui/button";
@@ -98,10 +99,11 @@ export function TextFilter({ label, value, placeholder, onChange, search, classN
 
 // DayFilter narrows a list to a day on, or up to one.
 export function DayFilter({ label, value, min, max, onChange }: { label: string; value: string | undefined; min?: string; max?: string; onChange: (value: string | undefined) => void }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <Labelled id={id} label={label}>
-      <Input id={id} type="date" className="tabular-nums sm:w-40" value={value ?? ""} min={min} max={max} onChange={(e) => onChange(e.target.value || undefined)} />
+      <DatePicker id={id} className="sm:w-48" value={value ?? ""} min={min} max={max} clearable placeholder={t("filters.any")} onChange={(day) => onChange(day || undefined)} />
     </Labelled>
   );
 }

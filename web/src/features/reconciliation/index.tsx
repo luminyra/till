@@ -1,9 +1,9 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
+import { DatePicker } from "@luminyra/console/date-picker";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Button } from "@luminyra/console/ui/button";
 import { Card } from "@luminyra/console/ui/card";
-import { Input } from "@luminyra/console/ui/input";
 import { When } from "@luminyra/console/when";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarSearch } from "lucide-react";
@@ -64,7 +64,7 @@ function GoToDay() {
         if (day) void navigate({ to: "/reconciliation/$day", params: { day } });
       }}
     >
-      <Input type="date" aria-label={t("reconciliation.day")} value={day} max={yesterday()} onChange={(e) => setDay(e.target.value)} className="w-40 tabular-nums" />
+      <DatePicker aria-label={t("reconciliation.day")} value={day} max={yesterday()} onChange={setDay} className="w-44" />
       <Button type="submit" variant="outline" disabled={!day}>
         <CalendarSearch data-icon="inline-start" />
         {t("reconciliation.open")}

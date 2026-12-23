@@ -190,7 +190,7 @@ importers:
     dependencies:
       '@base-ui/react':
         specifier: 1.9.0
-        version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/ibm-plex-sans':
         specifier: 5.3.1
         version: 5.3.1
@@ -198,8 +198,8 @@ importers:
         specifier: 7.0.18
         version: 7.0.18(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
       '@luminyra/console':
-        specifier: github:luminyra/theme#0d6118586408e9e264712000686e765f79052113&path:/console
-        version: https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113#path:/console(04ed3076773841fcc7619698a9b28e87)
+        specifier: github:luminyra/theme#f54bd5856b3189d15266bdaa874336f2a9ed1406&path:/console
+        version: https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406#path:/console(ad93993090c87415ddd8f4cc77735078)
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -233,6 +233,9 @@ importers:
       react:
         specifier: 19.3.1
         version: 19.3.1
+      react-day-picker:
+        specifier: 10.0.3
+        version: 10.0.3(@types/react@19.3.3)(react@19.3.1)
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
@@ -256,8 +259,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@luminyra/theme':
-        specifier: github:luminyra/theme#0d6118586408e9e264712000686e765f79052113
-        version: https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113(tailwindcss@4.3.5)
+        specifier: github:luminyra/theme#f54bd5856b3189d15266bdaa874336f2a9ed1406
+        version: https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406(tailwindcss@4.3.5)
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0))
@@ -460,6 +463,9 @@ packages:
       '@types/react':
         optional: true
 
+  '@date-fns/tz@1.5.0':
+    resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
+
   '@dotenvx/dotenvx@1.75.1':
     resolution: {integrity: sha512-/BITOC9dmS/edY2zQwZNicQ059O6RKabtQfyEafV0nGtfYRNHYy1DIPiYVcov40+tob9hfmBnbR963dS+EQ1DQ==}
     hasBin: true
@@ -579,8 +585,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113#path:/console':
-    resolution: {gitHosted: true, integrity: sha512-VmAQiLvOV1XkvFNfydvulmHZx50uBXmjfLfvABJgxGVSP3fbcEQFVbD5Udsfcj1XhMFHndn913tQxvWg6pYBcg==, path: /console, tarball: https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113}
+  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406#path:/console':
+    resolution: {gitHosted: true, integrity: sha512-EPi1COt7sl57u97zBq9mKHZjfcP+U1KF4VZf7761gPClP/3Q1F0q8SsVuKiaaJgwfAN5/VrVMasFSbSEl7mnYA==, path: /console, tarball: https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406}
     version: 0.1.0
     peerDependencies:
       '@base-ui/react': ^1.9.0
@@ -611,8 +617,8 @@ packages:
       tailwindcss:
         optional: true
 
-  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113':
-    resolution: {gitHosted: true, integrity: sha512-VmAQiLvOV1XkvFNfydvulmHZx50uBXmjfLfvABJgxGVSP3fbcEQFVbD5Udsfcj1XhMFHndn913tQxvWg6pYBcg==, tarball: https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113}
+  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406':
+    resolution: {gitHosted: true, integrity: sha512-EPi1COt7sl57u97zBq9mKHZjfcP+U1KF4VZf7761gPClP/3Q1F0q8SsVuKiaaJgwfAN5/VrVMasFSbSEl7mnYA==, tarball: https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406}
     version: 0.1.0
     peerDependencies:
       tailwindcss: '>=4.3.0'
@@ -1574,6 +1580,9 @@ packages:
     resolution: {integrity: sha512-1Il1aliroVSErrv5aulRBxAY+7+DnaoLIWGd1C6SsBTWDeobWiP/V69vwb8vT6abR1kKwaNe1196pmaQ1fK90A==}
     engines: {node: '>=12'}
 
+  date-fns@4.4.0:
+    resolution: {integrity: sha512-+1UMbeh68lH1SegH83CGWwpb6OHHbpSgr3+s5Eww5M4CAgswBpoWS0AjTOfEJ33HiYKz1hdj/KTFprzXHmq/6w==}
+
   debounce-fn@4.0.0:
     resolution: {integrity: sha512-8pYCQiL9Xdcg0UPSD3d+0KMlOjp+KGU5EPwYddgzQ7DATsg4fuUDjQtsYLmWjnk2obnNHgV3vE2Y4jejSOJVBQ==}
     engines: {node: '>=10'}
@@ -2216,6 +2225,16 @@ packages:
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
 
+  react-day-picker@10.0.3:
+    resolution: {integrity: sha512-FIKiz+fa1xZfxaPV16vTuVwFMjGh+XCNcRNVht7wIyXjHUc+9ITlWAB5AqfuTMbAo0RKsl/9Vp0coWPJjVxBAA==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@types/react': '>=16.8.0'
+      react: '>=16.8.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
   react-dom@19.3.1:
     resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
     peerDependencies:
@@ -2817,7 +2836,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
 
-  '@base-ui/react@1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 8.1.7
       '@base-ui/utils': 0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2827,7 +2846,9 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
+      '@date-fns/tz': 1.5.0
       '@types/react': 19.3.3
+      date-fns: 4.4.0
 
   '@base-ui/utils@0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -2839,6 +2860,8 @@ snapshots:
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.3
+
+  '@date-fns/tz@1.5.0': {}
 
   '@dotenvx/dotenvx@1.75.1':
     dependencies:
@@ -2911,9 +2934,9 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113#path:/console(04ed3076773841fcc7619698a9b28e87)':
+  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406#path:/console(ad93993090c87415ddd8f4cc77735078)':
     dependencies:
-      '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query': 5.108.7(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-router': 1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2931,10 +2954,11 @@ snapshots:
       sonner: 2.0.8(patch_hash=b4a73b9f86099bbf162746a2eae4d41ce2f8c48839606a367b971126deb1afcf)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       zod: 4.6.7
     optionalDependencies:
+      react-day-picker: 10.0.3(@types/react@19.3.3)(react@19.3.1)
       recharts: 3.11.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)
       tailwindcss: 4.3.5
 
-  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/0d6118586408e9e264712000686e765f79052113(tailwindcss@4.3.5)':
+  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/f54bd5856b3189d15266bdaa874336f2a9ed1406(tailwindcss@4.3.5)':
     optionalDependencies:
       tailwindcss: 4.3.5
 
@@ -3651,6 +3675,8 @@ snapshots:
 
   d3-timer@3.0.2: {}
 
+  date-fns@4.4.0: {}
+
   debounce-fn@4.0.0:
     dependencies:
       mimic-fn: 3.1.0
@@ -4148,6 +4174,14 @@ snapshots:
       sisteransi: 1.0.5
 
   queue-microtask@1.2.3: {}
+
+  react-day-picker@10.0.3(@types/react@19.3.3)(react@19.3.1):
+    dependencies:
+      '@date-fns/tz': 1.5.0
+      date-fns: 4.4.0
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
 
   react-dom@19.3.1(react@19.3.1):
     dependencies:

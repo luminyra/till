@@ -17,7 +17,7 @@
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/ibm-plex-sans": "5.3.1",
     "@hookform/resolvers": "7.0.18",
-    "@luminyra/console": "github:luminyra/theme#0d6118586408e9e264712000686e765f79052113&path:/console",
+    "@luminyra/console": "github:luminyra/theme#f54bd5856b3189d15266bdaa874336f2a9ed1406&path:/console",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-table": "9.3.1",
@@ -29,6 +29,7 @@
     "lucide-react": "1.93.0",
     "motion": "15.0.3",
     "react": "19.3.1",
+    "react-day-picker": "10.0.3",
     "react-dom": "19.3.1",
     "react-hook-form": "7.93.0",
     "react-i18next": "18.0.3",
@@ -38,7 +39,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/theme": "github:luminyra/theme#0d6118586408e9e264712000686e765f79052113",
+    "@luminyra/theme": "github:luminyra/theme#f54bd5856b3189d15266bdaa874336f2a9ed1406",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",

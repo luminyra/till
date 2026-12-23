@@ -13,6 +13,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Changed
 
+- The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. Days are picked from a calendar in the console's language, not the browser's own date field.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
 
 ### Fixed
