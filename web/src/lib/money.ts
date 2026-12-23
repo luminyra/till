@@ -10,7 +10,8 @@
 const none = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"]);
 const three = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
 
-const real = new Set(Intl.supportedValuesOf("currency"));
+// STD is withdrawn, so browsers do not list it, but Stripe still takes it.
+const real = new Set([...Intl.supportedValuesOf("currency"), "STD"]);
 
 // digits is how many decimals a currency's amounts have. An app's own
 // credit, such as points in PTS, is no currency and counts in whole units.

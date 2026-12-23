@@ -7,6 +7,19 @@ test("digits follows Stripe's table, and an app's own credit has none", () => {
   for (const [currency, want] of [["USD", 2], ["usd", 2], ["CNY", 2], ["JPY", 0], ["KRW", 0], ["ISK", 2], ["UGX", 2], ["KWD", 3], ["PTS", 0]] as const) assert.equal(digits(currency), want, currency);
 });
 
+// What Stripe takes with two decimals, from the list of
+// https://docs.stripe.com/currencies#presentment-currencies.
+const two =
+  "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BRL BSD BWP BYN BZD CAD CDF CHF CNY COP CRC CVE CZK " +
+  "DKK DOP DZD EGP ETB EUR FJD FKP GBP GEL GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR ISK JMD KES KGS KHR KYD KZT LAK " +
+  "LBP LKR LRD LSL MAD MDL MKD MMK MNT MOP MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR " +
+  "RON RSD RUB SAR SBD SCR SEK SGD SHP SLE SOS SRD STD SZL THB TJS TOP TRY TTD TWD TZS UAH UGX USD UYU UZS WST XCD XCG " +
+  "YER ZAR ZMW";
+
+test("every currency that Stripe takes with two decimals is known", () => {
+  for (const currency of two.split(" ")) assert.equal(digits(currency), 2, currency);
+});
+
 test("amounts are written with their currency's decimals", () => {
   assert.equal(decimal(5, "USD"), "0.05");
   assert.equal(decimal(-1250, "USD"), "-12.50");
