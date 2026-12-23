@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Released as `api/v0.5.0`.
+
 ### Removed
 
 - **Breaking:** the package `event`. Import the module `github.com/luminyra/till/event` instead, which does not bring gRPC and protobuf along; the names are the same.

@@ -4,41 +4,44 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/book v0.2.1
-	github.com/luminyra/cask v0.7.0
-	github.com/luminyra/codec v0.6.0
-	github.com/luminyra/conf v0.5.1
-	github.com/luminyra/disc/consul v0.5.2
-	github.com/luminyra/dove v0.5.2
-	github.com/luminyra/dove/nats v0.7.3
-	github.com/luminyra/dove/outbox v0.5.1
+	github.com/luminyra/book v0.3.0
+	github.com/luminyra/cask v0.8.0
+	github.com/luminyra/cask/casktest v0.1.0
+	github.com/luminyra/codec v0.7.0
+	github.com/luminyra/conf v0.6.0
+	github.com/luminyra/disc/consul v0.6.0
+	github.com/luminyra/dove v0.6.0
+	github.com/luminyra/dove/nats v0.8.0
+	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/errs v0.2.0
-	github.com/luminyra/hail v0.9.3
+	github.com/luminyra/hail v0.10.0
+	github.com/luminyra/mark v0.1.0
 	github.com/luminyra/moor v0.4.1
 	github.com/luminyra/moor/nats v0.3.0
-	github.com/luminyra/obs/otelcask v0.1.4
-	github.com/luminyra/obs/otelhail v0.1.2
+	github.com/luminyra/obs/otelcask v0.1.5
+	github.com/luminyra/obs/otelhail v0.1.3
 	github.com/luminyra/obs/otelresil v0.3.1
-	github.com/luminyra/obs/oteltick v0.1.1
+	github.com/luminyra/obs/oteltick v0.1.2
 	github.com/luminyra/obs/oteltrans v0.5.0
-	github.com/luminyra/obs/telemetry v0.9.0
+	github.com/luminyra/obs/telemetry v0.10.0
 	github.com/luminyra/pier/api v0.1.1
 	github.com/luminyra/pier/sdk v0.2.2
-	github.com/luminyra/resil v0.7.2
-	github.com/luminyra/seal v0.9.2
+	github.com/luminyra/resil v0.8.0
+	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.8.2
-	github.com/luminyra/tick v0.3.1
-	github.com/luminyra/till/api v0.4.2-0.20261222190822-7769ea8fae42
-	github.com/luminyra/trans v0.7.1
-	github.com/luminyra/trans/rest v0.6.1
-	github.com/luminyra/trans/rpc v0.7.1
-	github.com/luminyra/veto v0.3.3
-	github.com/luminyra/wake v0.2.2
-	github.com/luminyra/ward/sdk v0.8.3
+	github.com/luminyra/srv v0.9.0
+	github.com/luminyra/tick v0.4.0
+	github.com/luminyra/till/api v0.4.2-0.20261223054510-8b47b20e7ff2
+	github.com/luminyra/till/event v0.0.0-20261223054510-8b47b20e7ff2
+	github.com/luminyra/trans v0.8.0
+	github.com/luminyra/trans/rest v0.7.0
+	github.com/luminyra/trans/rpc v0.8.0
+	github.com/luminyra/veto v0.4.0
+	github.com/luminyra/wake v0.3.0
+	github.com/luminyra/ward/sdk v0.8.4-0.20261222214827-5d0e32ce7d93
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
-	github.com/luminyra/writ/writsql v0.5.0
+	github.com/luminyra/writ/writsql v0.6.0
 	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel v1.48.0
@@ -63,8 +66,9 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/conc v0.5.1 // indirect
-	github.com/luminyra/disc v0.5.2 // indirect
+	github.com/luminyra/conc v0.6.0 // indirect
+	github.com/luminyra/disc v0.6.0 // indirect
+	github.com/luminyra/dove/envelope v0.1.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect
@@ -72,8 +76,8 @@ require (
 	github.com/luminyra/rx v0.3.2 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/ws v0.5.1 // indirect
-	github.com/luminyra/ward/api v0.5.0 // indirect
-	github.com/luminyra/ward/event v0.2.0 // indirect
+	github.com/luminyra/ward/api v0.6.1-0.20261222214827-5d0e32ce7d93 // indirect
+	github.com/luminyra/ward/event v0.2.1-0.20261222214827-5d0e32ce7d93 // indirect
 	github.com/minio/highwayhash v1.0.4 // indirect
 	github.com/nats-io/jwt/v2 v2.9.1 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect
