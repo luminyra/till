@@ -1,12 +1,11 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { ErrorAlert } from "@luminyra/console/error-alert";
-import { IdTicket } from "@luminyra/console/id-ticket";
+import { DetailHeader } from "@luminyra/console/detail-header";
 import { columns } from "@luminyra/console/lib/table";
-import { Section } from "@luminyra/console/section";
+import { List, Section } from "@luminyra/console/section";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { CalendarCheck } from "lucide-react";
-import { CircleCheck } from "lucide-react";
+import { CalendarCheck, CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Detail } from "@/components/detail";
@@ -30,12 +29,13 @@ export function DayDetail() {
     <Detail query={q} title={day}>
       {(d) => (
         <>
-          <IdTicket
+          <DetailHeader
             name={dayName(d.day, true)}
             icon={CalendarCheck}
             status={<State group="reconciliation.statuses" state={d.running ? "processing" : (d.status ?? "absent")} pulse={d.running} />}
             actions={mayChange && <RunButton day={d} />}
             label={t("reconciliation.result")}
+            factsClassName="lg:grid-cols-4"
             facts={
               d.run_time
                 ? [
@@ -47,20 +47,15 @@ export function DayDetail() {
                 : []
             }
           />
-          {d.error && <ErrorAlert error={t("reconciliation.failed", { error: d.error })} className="mb-6" />}
+          {d.error && <ErrorAlert error={t("reconciliation.failed", { error: d.error })} className="mb-5" />}
           {d.run_time ? (
-            <div className="flex flex-col gap-6">
-              <Section flush title={t("reconciliation.problems")} description={d.problems.length > 0 ? t("reconciliation.problemsHint") : undefined}>
-                {d.problems.length > 0 ? (
-                  <Problems problems={d.problems} />
-                ) : (
-                  <p className="flex items-center gap-2 px-6 pb-6 text-sm text-muted-foreground">
-                    <CircleCheck className="size-4 text-success" aria-hidden="true" />
-                    {t("reconciliation.noProblems")}
-                  </p>
-                )}
-              </Section>
-            </div>
+            <Section flush title={t("reconciliation.problems")} description={d.problems.length > 0 ? t("reconciliation.problemsHint") : undefined}>
+              {d.problems.length > 0 ? (
+                <Problems problems={d.problems} />
+              ) : (
+                <List empty={<><CircleCheck className="text-success" aria-hidden="true" />{t("reconciliation.noProblems")}</>} />
+              )}
+            </Section>
           ) : (
             <p className="text-sm text-muted-foreground">{t("reconciliation.never")}</p>
           )}

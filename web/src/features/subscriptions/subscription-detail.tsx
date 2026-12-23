@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { Copyable, Facts } from "@luminyra/console/facts";
 import { FormField } from "@luminyra/console/form-field";
-import { IdTicket } from "@luminyra/console/id-ticket";
+import { DetailHeader } from "@luminyra/console/detail-header";
 import { columns } from "@luminyra/console/lib/table";
 import { Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
@@ -47,7 +47,7 @@ export function SubscriptionDetailPage() {
     <Detail query={q} title={id}>
       {({ subscription: s, invoices, metadata }) => (
         <>
-          <IdTicket
+          <DetailHeader
             name={s.plan}
             icon={Repeat}
             status={
@@ -93,7 +93,7 @@ export function SubscriptionDetailPage() {
               ]}
             />
           </Section>
-          <Section flush title={t("subscriptions.invoices")} className="mt-6">
+          <Section flush title={t("subscriptions.invoices")} className="mt-5">
             <Invoices invoices={invoices} />
           </Section>
         </>

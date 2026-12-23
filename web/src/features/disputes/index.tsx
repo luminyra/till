@@ -32,7 +32,7 @@ export function Disputes() {
     col.display({ id: "id", header: t("disputes.dispute"), cell: ({ row }) => <Id>{row.original.id}</Id> }),
     col.display({ id: "amount", header: t("common.amount"), meta: { align: "right" }, cell: ({ row: { original: d } }) => <Money amount={d.amount} currency={d.currency} className="font-medium" /> }),
     col.display({ id: "status", header: t("common.status"), cell: ({ row }) => <State group="disputes.statuses" state={row.original.status} /> }),
-    col.display({ id: "reason", header: t("common.reason"), cell: ({ row }) => label("disputes.reasons", row.original.reason) }),
+    col.display({ id: "reason", header: t("common.reason"), meta: { className: "min-w-40" }, cell: ({ row }) => label("disputes.reasons", row.original.reason) }),
     col.display({
       id: "payment",
       header: t("payments.payment"),

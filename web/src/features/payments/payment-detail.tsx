@@ -1,6 +1,6 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { Copyable, Facts } from "@luminyra/console/facts";
-import { IdTicket } from "@luminyra/console/id-ticket";
+import { DetailHeader } from "@luminyra/console/detail-header";
 import { columns } from "@luminyra/console/lib/table";
 import { Section } from "@luminyra/console/section";
 import { Badge } from "@luminyra/console/ui/badge";
@@ -36,7 +36,7 @@ export function PaymentDetailPage() {
     <Detail query={q} title={id}>
       {({ payment: p, refundable, refunds, disputes, transfers, timeline, metadata }) => (
         <>
-          <IdTicket
+          <DetailHeader
             name={p.description || p.pack || label("payments.purposes", p.purpose)}
             icon={CreditCard}
             status={
@@ -64,7 +64,7 @@ export function PaymentDetailPage() {
               ...(p.status === "succeeded" ? [[t("payments.refundable"), <Money key="refundable" amount={refundable} currency={p.currency} />] as [string, React.ReactNode]] : []),
             ]}
           />
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
             <Section title={t("payments.timeline")} className="lg:col-span-7">
               <Timeline moments={timeline} />
             </Section>
@@ -73,16 +73,16 @@ export function PaymentDetailPage() {
             </Section>
           </div>
           {refunds.length > 0 && (
-            <Section flush title={t("payments.refunds")} className="mt-6">
+            <Section flush title={t("payments.refunds")} className="mt-5">
               <Refunds refunds={refunds} />
             </Section>
           )}
           {disputes.length > 0 && (
-            <Section flush title={t("nav.pages.disputes")} description={t("disputes.answerAtStripe")} className="mt-6">
+            <Section flush title={t("nav.pages.disputes")} description={t("disputes.answerAtStripe")} className="mt-5">
               <DisputesOf disputes={disputes} />
             </Section>
           )}
-          <Section flush title={t("payments.ledger")} description={t("payments.ledgerHint")} className="mt-6">
+          <Section flush title={t("payments.ledger")} description={t("payments.ledgerHint")} className="mt-5">
             <Transfers transfers={transfers} />
           </Section>
         </>

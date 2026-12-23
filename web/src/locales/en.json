@@ -74,20 +74,16 @@
     "wechatpay": "WeChat Pay"
   },
   "overview": {
-    "hello": "Signed in as {{name}}.",
     "everyApp": "Every app",
     "range": "Range",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
     "openDisputes": "Open disputes",
     "disputesWait": "Answer them in Stripe before they are due.",
-    "nothingOpen": "Nothing to answer.",
-    "pastDue": "Past-due subscriptions",
+    "pastDue": "Past due",
     "pastDueNote": "Their last invoice could not be charged.",
-    "allPaid": "Every invoice is paid.",
     "pendingRefunds": "Pending refunds",
     "refundsNote": "Waiting for the provider.",
-    "allSettled": "Every refund has settled.",
     "problems": "Reconciliation problems",
     "reconciled": "Of {{day}}, the last day compared.",
     "neverReconciled": "No day has been reconciled yet.",
@@ -97,7 +93,25 @@
     "volumeHint": "Successful payments by day in UTC, before refunds.",
     "noVolume": "No payments in this range.",
     "paid": "Paid",
-    "fees": "Fees"
+    "fees": "Fees",
+    "todo": "To do",
+    "todoNone": "Nothing is waiting.",
+    "disputesTodo_one": "{{count}} open dispute",
+    "disputesTodo_other": "{{count}} open disputes",
+    "pastDueTodo_one": "{{count}} past-due subscription",
+    "pastDueTodo_other": "{{count}} past-due subscriptions",
+    "refundsTodo_one": "{{count}} pending refund",
+    "refundsTodo_other": "{{count}} pending refunds",
+    "problemsTodo_one": "{{count}} reconciliation problem",
+    "problemsTodo_other": "{{count}} reconciliation problems",
+    "fix": {
+      "disputes": "See disputes",
+      "pastDue": "See subscriptions",
+      "problems": "See the day"
+    },
+    "everyDay": "Every day",
+    "lastDay": "Last day compared",
+    "reconciliationHint": "Each day in UTC, payments are compared with what the providers' books say."
   },
   "payments": {
     "description": "Every payment of every app, newest first.",

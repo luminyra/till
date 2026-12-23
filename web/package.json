@@ -6,16 +6,18 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "look": "vite --config look/vite.config.ts",
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint",
     "types:check": "tsc --noEmit",
-    "test": "node --test 'src/**/*.test.ts'"
+    "test": "node --test 'src/**/*.test.ts'",
+    "test:browser": "node --test 'test/*.browser.ts'"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/ibm-plex-sans": "5.3.1",
     "@hookform/resolvers": "7.0.18",
-    "@luminyra/console": "github:luminyra/theme#3ca0d2badcc6e5c0a474294d65c54e06b26cc042&path:/console",
+    "@luminyra/console": "github:luminyra/theme#c69b65141681c6447f39efcd415bc9fa6f6ce1ab&path:/console",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-table": "9.3.1",
@@ -36,13 +38,15 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/theme": "github:luminyra/theme#3ca0d2badcc6e5c0a474294d65c54e06b26cc042",
+    "@luminyra/theme": "github:luminyra/theme#c69b65141681c6447f39efcd415bc9fa6f6ce1ab",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "4.14.1",
     "oxlint": "1.97.0",
+    "playwright": "1.66.0",
     "shadcn": "4.24.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",

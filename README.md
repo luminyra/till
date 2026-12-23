@@ -261,7 +261,7 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 
 | Page | What it has |
 | --- | --- |
-| Overview | Payments, refunds, fees and volume by currency and provider over 7, 30 or 90 days; open disputes, past-due subscriptions, pending refunds and the last reconciliation. |
+| Overview | What wants a look: open disputes, past-due subscriptions, pending refunds and the problems of the last reconciliation. Volume, payments, refunds and fees by currency and provider over 7, 30 or 90 days. |
 | Payments | Search by the ID of a payment, customer, refund or dispute, by reference or by the provider's IDs, and by state, provider, app, currency and date. A payment has its timeline, refunds, disputes and ledger entries. **Refund** in full or in part. |
 | Subscriptions | With their invoices. **Cancel** at the period's end or now, and **resume**. |
 | Credit | Customers' balances, lots and statements. **Grant** credit, which may expire. |

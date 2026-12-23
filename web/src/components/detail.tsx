@@ -1,6 +1,5 @@
 import { ErrorAlert } from "@luminyra/console/error-alert";
-import { IdTicketSkeleton } from "@luminyra/console/id-ticket";
-import { PageHeader } from "@luminyra/console/page-header";
+import { DetailError, DetailHeaderSkeleton } from "@luminyra/console/detail-header";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -11,18 +10,13 @@ export function Detail<T>({ query, title, children }: { query: UseQueryResult<T>
   if (query.data !== undefined) {
     return (
       <>
-        <ErrorAlert error={query.error} className="mb-4" />
+        <ErrorAlert error={query.error} className="mb-5" />
         {children(query.data)}
       </>
     );
   }
   if (query.error) {
-    return (
-      <>
-        <PageHeader title={title} />
-        <ErrorAlert error={query.error} />
-      </>
-    );
+    return <DetailError name={title} error={query.error} />;
   }
-  return <IdTicketSkeleton name={title} />;
+  return <DetailHeaderSkeleton name={title} />;
 }

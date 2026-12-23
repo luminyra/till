@@ -15,6 +15,12 @@ export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
+  // The dev server serves @luminyra/console as source, one copy of it, and
+  // bundles what that imports, which it does not look for in a package.
+  optimizeDeps: {
+    exclude: ["@luminyra/console"],
+    include: ["@base-ui/react/*", "@tanstack/react-table", "class-variance-authority", "cmdk", "i18next-browser-languagedetector", "motion/react", "react-dom/client"],
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

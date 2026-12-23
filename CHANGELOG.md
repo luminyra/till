@@ -9,7 +9,8 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Changed
 
-- The console has the ticket look of ward's console: the way around it on a blue field, the page on a white sheet torn along the perforation, and tickets for the overview, its figures, and a payment, a subscription, a customer and a day of reconciliation. The sign-in page is the same ticket, with till's drawing on its stub. Its shell, tables, forms and dialogs come from `@luminyra/console`, the package Luminyra's consoles share. Pages, fields and permissions are the same.
+- The console has a new look, the one Luminyra's consoles share: white cards on a cool page, in light and dark, with blue for what is pressed, selected or linked. Its shell, tables, forms and dialogs come from `@luminyra/console`. The language and the scheme can also be picked on the sign-in page, and go to ward's and back.
+- The overview opens with its figures in one line and lists what to do about them, each with a link to where it is done; pending refunds, which till has no list of, only as a number. An app picked there stays picked in the lists it leads to.
 - Dates follow the browser's region, as in the other consoles.
 
 ### Fixed
@@ -18,6 +19,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 - In the user menu, the arrow keys reach the theme colors.
 - A detail page has its heading while it loads.
 - A quick second click on the button of a dialog or a form no longer sends it twice.
+- `pnpm dev` serves the console again: it failed on the shared package's dependencies.
 
 ## [0.11.0] - 2026-12-23
 

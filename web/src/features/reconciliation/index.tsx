@@ -38,7 +38,7 @@ export function Reconciliation() {
     col.display({ id: "matched", header: t("reconciliation.matched"), meta: { align: "right" }, cell: ({ row }) => row.original.matched }),
     col.display({ id: "posted", header: t("reconciliation.posted"), meta: { align: "right" }, cell: ({ row }) => row.original.posted }),
     col.display({ id: "problems", header: t("reconciliation.problems"), meta: { align: "right" }, cell: ({ row }) => row.original.problems.length }),
-    col.display({ id: "run", header: t("reconciliation.lastRun"), cell: ({ row }) => <When value={row.original.run_time} /> }),
+    col.display({ id: "run", header: t("reconciliation.lastRun"), meta: { className: "sm:max-xl:hidden" }, cell: ({ row }) => <When value={row.original.run_time} /> }),
     ...(mayChange ? [col.display({ id: "actions", header: "", cell: ({ row }) => <RunButton day={row.original} small /> })] : []),
   ]);
   return (

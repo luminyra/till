@@ -49,7 +49,7 @@ export function Ledger() {
   return (
     <>
       <PageHeader title={t("nav.pages.ledger")} description={t("ledger.description")} />
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         <Section flush title={t("ledger.own")} action={currencies.length > 1 && currency && <Segmented className="max-sm:h-auto max-sm:flex-wrap" label={t("common.currency")} value={currency} onChange={setPicked} items={currencies.map((c) => ({ value: c, label: c }))} />}>
           <DataTable error={q.error} columns={cols} rowId={(a) => a.id} data={accounts.filter((a) => a.currency === currency)} loading={q.isPending} empty={t("ledger.empty")} />
         </Section>

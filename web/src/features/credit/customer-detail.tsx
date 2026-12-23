@@ -1,6 +1,6 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { EmptyState } from "@luminyra/console/empty-state";
-import { IdTicket } from "@luminyra/console/id-ticket";
+import { DetailHeader } from "@luminyra/console/detail-header";
 import { columns } from "@luminyra/console/lib/table";
 import { Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
@@ -38,12 +38,13 @@ export function CustomerDetail() {
         const balance = balances.find((b) => b.currency === picked) ?? balances[0];
         return (
           <>
-            <IdTicket
+            <DetailHeader
               name={customer}
               icon={Wallet}
               description={app}
               actions={mayChange && <GrantDialog app={app} customer={customer} currencies={balance ? [balance.currency, ...balances.map((b) => b.currency)] : []} />}
               label={t("credit.balance")}
+              factsClassName="lg:grid-cols-4"
               facts={balance ? balanceFacts(t, balance) : []}
               note={
                 <Link to="/payments" search={{ app, customer }} className="text-link">
@@ -51,9 +52,9 @@ export function CustomerDetail() {
                 </Link>
               }
             />
-            {balances.length > 1 && <Segmented className="mb-6" label={t("common.currency")} value={balance.currency} onChange={setPicked} items={balances.map((b) => ({ value: b.currency, label: b.currency }))} />}
+            {balances.length > 1 && <Segmented className="mb-5" label={t("common.currency")} value={balance.currency} onChange={setPicked} items={balances.map((b) => ({ value: b.currency, label: b.currency }))} />}
             {balance ? (
-              <div className="flex flex-col gap-6">
+              <div className="flex flex-col gap-5">
                 <Section flush title={t("credit.lots")} description={t("credit.lotsHint")}>
                   <Lots key={balance.currency} lots={balance.lots} currency={balance.currency} />
                 </Section>

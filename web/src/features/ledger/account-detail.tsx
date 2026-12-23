@@ -31,7 +31,7 @@ export function AccountDetail() {
     col.display({
       id: "other",
       header: t("ledger.counterpart"),
-      meta: { wide: true },
+      meta: { className: "min-w-44", wide: true },
       cell: ({ row: { original: e } }) => {
         const other = e.debit === account ? e.credit : e.debit;
         return (
@@ -53,7 +53,7 @@ export function AccountDetail() {
           "—"
         ),
     }),
-    col.display({ id: "note", header: t("credit.about"), meta: { className: "max-w-xs max-lg:hidden" }, cell: ({ row }) => <span className="[overflow-wrap:anywhere]">{row.original.note || "—"}</span> }),
+    col.display({ id: "note", header: t("credit.about"), meta: { className: "min-w-36 max-w-xs max-lg:hidden" }, cell: ({ row }) => <span className="[overflow-wrap:anywhere]">{row.original.note || "—"}</span> }),
     col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.create_time} /> }),
   ]);
   return (

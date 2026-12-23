@@ -2,15 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@luminyra/theme";
-@import "@luminyra/theme/ticket.css";
+@import "@luminyra/theme/console.css";
 @import "@luminyra/console/styles.css";
 @import "@fontsource-variable/ibm-plex-sans/wdth.css";
 
 @source "./";
-
-/* Chart ticks are slate, not the muted ink Recharts would take, so they
-   read on the dark card. */
-.recharts-cartesian-axis-tick-label,
-.recharts-cartesian-axis-tick-label * {
-  fill: var(--muted-foreground);
-}

@@ -1,0 +1,191 @@
+/*
+ * Builds the console and opens it on the made-up data of look/, under the
+ * policy it is served with: every page in both languages and schemes, at three
+ * widths, through axe; its other states; amounts as they are written; and a
+ * walk by the keyboard.
+ *
+ *   pnpm exec playwright install chromium && pnpm test:browser
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
+import { build, preview, type PreviewServer } from "vite";
+
+const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const payment = "pay_01kd4x7m0001q8r2v5w9z3";
+const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/bookshop/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "nowhere"];
+const looks = [
+  { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
+  { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
+  { locale: "zh-CN", colorScheme: "dark", viewport: { width: 390, height: 844 } },
+  { locale: "en-US", colorScheme: "dark", viewport: { width: 1440, height: 900 } },
+] satisfies BrowserContextOptions[];
+
+let browser: Browser;
+let server: PreviewServer;
+let base: string;
+let dist: string;
+before(async () => {
+  const configFile = path.join(import.meta.dirname, "../look/vite.config.ts");
+  dist = await mkdtemp(path.join(tmpdir(), "till-look-"));
+  const options = { configFile, logLevel: "error", build: { outDir: dist, emptyOutDir: true, reportCompressedSize: false } } as const;
+  await build(options);
+  [browser, server] = await Promise.all([chromium.launch(), preview({ ...options, preview: { port: 0 } })]);
+  base = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}`;
+});
+after(async () => {
+  await browser.close();
+  await server.close();
+  await rm(dist, { recursive: true });
+});
+
+// open is a new browser at a page of the console, signed in, with what went wrong.
+async function open(address: string, look: BrowserContextOptions = {}, state = "") {
+  const context = await browser.newContext({ locale: "en-US", reducedMotion: "reduce", ...look });
+  if (state) await context.addCookies([{ name: "look", value: state, url: base }]);
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("console", (m) => m.type() === "error" && !/status of [45]/.test(m.text()) && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.addInitScript(() => sessionStorage.setItem("till.session", JSON.stringify({ access_token: "look", id_token: "a.b.c", expires_at: Date.now() + 8e7, issuer: location.origin, client_id: "look" })));
+  await page.goto(`${base}/#/${address}`);
+  // The heading of the page itself: what stands in for it while it loads is a status.
+  await page.locator(state === "slow" ? "[data-slot=sidebar-wrapper] h1" : "h1:not([role=status] *)").first().waitFor({ state: "attached" });
+  return { page, problems, close: () => context.close() };
+}
+
+async function audit(page: Page): Promise<string[]> {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
+  // Through the debugger, as the page's policy lets no other script in.
+  await page.evaluate(axe);
+  return page.evaluate(async () => {
+    // @ts-expect-error axe is a global of the script above.
+    const { violations } = await axe.run(document, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"],
+      rules: { "target-size": { enabled: false }, region: { enabled: !document.querySelector("[role=menu],[role=listbox],[data-sonner-toast]") } },
+    });
+    return violations.flatMap((v: { id: string; nodes: { target: string[]; failureSummary: string }[] }) => v.nodes.map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
+  });
+}
+
+async function sound({ page, problems }: { page: Page; problems: string[] }) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
+  assert.equal(await page.locator("h1").count(), 1, "one h1");
+  assert.deepEqual(await audit(page), []);
+  assert.deepEqual(problems, []);
+}
+
+for (const look of looks) {
+  describe(`${look.locale} ${look.colorScheme} ${look.viewport.width}`, { concurrency: 3 }, () => {
+    for (const address of pages) {
+      test(`/${address}`, async () => {
+        const opened = await open(address, look);
+        await opened.page.waitForLoadState("networkidle");
+        await sound(opened);
+        await opened.close();
+      });
+    }
+    for (const state of ["empty", "error", "slow", "denied"]) {
+      test(`when the API is ${state}`, async () => {
+        for (const address of state === "denied" ? [""] : ["", "payments", `payments/${payment}`, "ledger"]) {
+          const opened = await open(address, look, state);
+          if (state !== "slow") await opened.page.waitForLoadState("networkidle");
+          await sound(opened);
+          await opened.close();
+        }
+      });
+    }
+  });
+}
+
+describe("what the overview says", { concurrency: 3 }, () => {
+  test("its figures are till's, and pending refunds lead nowhere", async () => {
+    const { page, close } = await open("");
+    const todo = page.getByRole("region", { name: "To do" });
+    assert.deepEqual(await todo.locator("li p.font-medium").allInnerTexts(), ["2 open disputes", "2 reconciliation problems", "1 past-due subscription", "3 pending refunds"]);
+    assert.equal(await todo.locator("li", { hasText: "pending refunds" }).locator("a, button").count(), 0);
+    assert.deepEqual(await todo.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href"))), ["/#/disputes?state=open", `/#/reconciliation/${day(1)}`, "/#/subscriptions?status=past_due"]);
+    await close();
+  });
+
+  test("amounts have the decimals of their currency", async () => {
+    const { page, close } = await open("payments");
+    const table = page.getByRole("table");
+    // Stripe takes UGX with two decimals and yen and won with none.
+    for (const amount of ["48.90 USD", "128,000 JPY", "45,000 KRW", "75,000.00 UGX"]) await table.getByText(amount, { exact: true }).waitFor();
+    await page.goto(`${base}/#/`);
+    const totals = page.getByRole("region", { name: "By currency and provider" });
+    await totals.getByRole("table").waitFor();
+    for (const row of await totals.locator("tbody tr").allInnerTexts()) assert.match(row, /JPY|KRW/.test(row) ? /\s[\d,]+ (JPY|KRW)/ : /\s[\d,]+\.\d\d (USD|UGX|CNY)/, row);
+    assert.doesNotMatch((await totals.locator("tbody tr", { hasText: /JPY|KRW/ }).allInnerTexts()).join(), /\d\.\d/);
+    await close();
+  });
+
+  test("someone who may only read is offered no change", async () => {
+    const { page, close } = await open(`payments/${payment}`, {}, "viewer");
+    await page.getByRole("region", { name: "Timeline" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Refund" }).count(), 0);
+    await close();
+  });
+});
+
+describe("by the keyboard", { concurrency: 3 }, () => {
+  test("every control of the overview is reached in turn, and shows that it has the focus", async () => {
+    const { page, close } = await open("");
+    await page.getByRole("link", { name: "See disputes" }).waitFor();
+    const reached: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => {
+        const e = document.activeElement as HTMLElement;
+        if (!e || e === document.body) return null;
+        const s = getComputedStyle(e);
+        const seen = (s.outlineStyle !== "none" && s.outlineWidth !== "0px") || s.boxShadow.replace(/rgba\(0, 0, 0, 0\)[^,]*,?/g, "").trim() !== "" || !!e.closest("[class*=focus-within],[class*=has-]");
+        return { name: (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() || e.tagName, seen };
+      });
+      if (!at) break;
+      assert.ok(at.seen, `${at.name} shows the focus`);
+      reached.push(at.name);
+    }
+    for (const name of ["Overview", "Payments", "See disputes", "See the day", "See subscriptions", "Every day"]) assert.ok(reached.includes(name), `${name} is reached, of ${reached}`);
+    await close();
+  });
+
+  test("a refund is asked about twice, and the focus goes back", async () => {
+    const { page, close } = await open(`payments/${payment}`);
+    const refund = page.getByRole("button", { name: "Refund" });
+    await refund.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Reason").fill("A test");
+    assert.deepEqual(await audit(page), []);
+    await dialog.getByRole("button", { name: "Continue" }).press("Enter");
+    await dialog.getByRole("button", { name: "Refund 36.90 USD" }).waitFor();
+    assert.deepEqual(await audit(page), []);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Refund"));
+    await close();
+  });
+
+  test("a filter and the search open, pick and close", async () => {
+    const { page, close } = await open("payments");
+    const status = page.getByRole("combobox", { name: "Status" });
+    await status.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: "Processing" }).waitFor();
+    assert.deepEqual(await audit(page), []);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("dialog").getByRole("combobox").fill("Ledger");
+    await page.getByRole("option", { name: /Ledger/ }).first().waitFor();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/ledger$/);
+    await close();
+  });
+});

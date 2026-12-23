@@ -15,7 +15,7 @@ export function Filters({ search, children, active, onClear }: { search?: ReactN
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <div role="search" className="flex flex-wrap items-end gap-3 px-4 py-4 sm:px-6">
+    <div role="search" className="flex flex-wrap items-end gap-3 border-b px-4 py-4 sm:px-5">
       {search}
       <Button variant="outline" aria-expanded={open} className="sm:hidden" onClick={() => setOpen(!open)}>
         <SlidersHorizontal data-icon="inline-start" />
