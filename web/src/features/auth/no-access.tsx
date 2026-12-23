@@ -1,4 +1,4 @@
-import { passButton, PassPage } from "@luminyra/console/pass-page";
+import { entryButton, EntryPage } from "@luminyra/console/entry-page";
 import { Button } from "@luminyra/console/ui/button";
 import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,11 +9,11 @@ import { useTranslation } from "react-i18next";
 export function NoAccess({ message, onSignOut }: { message: string; onSignOut: () => void }) {
   const { t } = useTranslation();
   return (
-    <PassPage title={t("noAccess.title")} hint={t("noAccess.description")} detail={message}>
-      <Button className={passButton} onClick={onSignOut}>
+    <EntryPage title={t("noAccess.title")} hint={t("noAccess.description")} detail={message}>
+      <Button className={entryButton} onClick={onSignOut}>
         <LogOut data-icon="inline-start" />
         {t("noAccess.signOut")}
       </Button>
-    </PassPage>
+    </EntryPage>
   );
 }

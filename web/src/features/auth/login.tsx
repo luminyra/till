@@ -1,4 +1,4 @@
-import { passButton, PassPage } from "@luminyra/console/pass-page";
+import { entryButton, EntryPage } from "@luminyra/console/entry-page";
 import { Button } from "@luminyra/console/ui/button";
 import { Spinner } from "@luminyra/console/ui/spinner";
 import { LogIn } from "lucide-react";
@@ -9,11 +9,11 @@ import { useTranslation } from "react-i18next";
 export function Login({ host, error, pending, onSignIn }: { host: string; error?: string; pending: boolean; onSignIn: () => void }) {
   const { t } = useTranslation();
   return (
-    <PassPage title={t("login.title")} hint={t("login.hint", { host })} error={error}>
-      <Button className={passButton} autoFocus disabled={pending} onClick={onSignIn}>
+    <EntryPage title={t("login.title")} hint={t("login.hint", { host })} error={error}>
+      <Button className={entryButton} autoFocus disabled={pending} onClick={onSignIn}>
         {pending ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}
         {t("login.submit")}
       </Button>
-    </PassPage>
+    </EntryPage>
   );
 }
