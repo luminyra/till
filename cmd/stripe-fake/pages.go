@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/luminyra/till/internal/stripe"
@@ -51,10 +52,26 @@ type pageData struct {
 	CancelURL, Next                    string
 }
 
-// money formats an amount in minor units, for currencies of two decimals,
-// as the fake's pages show it.
+// The currencies whose amounts do not have two decimals at Stripe, as in the
+// console's web/src/lib/money.ts. UGX is on Stripe's list of those without
+// decimals too, but its special cases say that 5 UGX is an amount of 500:
+// https://docs.stripe.com/currencies#special-cases
+var (
+	zeroDecimal  = []string{"BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"}
+	threeDecimal = []string{"BHD", "JOD", "KWD", "OMR", "TND"}
+)
+
+// money formats an amount in minor units, which is not negative, as the
+// fake's pages show it.
 func money(amount int64, currency string) string {
-	return fmt.Sprintf("%d.%02d %s", amount/100, amount%100, strings.ToUpper(currency))
+	currency = strings.ToUpper(currency)
+	switch {
+	case slices.Contains(zeroDecimal, currency):
+		return fmt.Sprintf("%d %s", amount, currency)
+	case slices.Contains(threeDecimal, currency):
+		return fmt.Sprintf("%d.%03d %s", amount/1000, amount%1000, currency)
+	}
+	return fmt.Sprintf("%d.%02d %s", amount/100, amount%100, currency)
 }
 
 func render(w http.ResponseWriter, status int, d pageData) {

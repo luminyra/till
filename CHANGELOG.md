@@ -57,6 +57,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Fixed
 
+- `cmd/stripe-fake`: the payment and Checkout pages show amounts with the decimals that Stripe gives the currency, 500 JPY as `500` and 1500 KWD as `1.500`. They showed two for every currency.
 - Canceling a subscription whose customer finishes the checkout at the same moment cancels it at Stripe. It used to stay active.
 - till creates its NATS stream again when the stream is deleted while till runs. Events stayed in the outbox until a restart.
 - `till check` reports an `auth.jwks_url`, or an `auth.issuer` that ward's keys are read from, that is plain http on another machine without `auth.jwks.allow_http`. It passed, and till then refused to start.

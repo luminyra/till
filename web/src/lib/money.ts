@@ -5,6 +5,8 @@
 // The exceptions to two decimals, from https://docs.stripe.com/currencies.
 // ISK and UGX have none in practice, but Stripe has them with two, and so
 // they are not here.
+// bell writes the amounts in customers' notices from the same lists, in its
+// internal/port/till/till.go. Change both.
 const none = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"]);
 const three = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
 
