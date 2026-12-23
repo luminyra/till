@@ -17,7 +17,7 @@
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/ibm-plex-sans": "5.3.1",
     "@hookform/resolvers": "7.0.18",
-    "@luminyra/console": "github:luminyra/theme#c54956b81fd86120ef3d1cd00aa6ecc6c63d4f9f&path:/console",
+    "@luminyra/console": "github:luminyra/theme#6f306f4cd66fd044ecaae707d5a0055ae1e82b56&path:/console",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-table": "9.3.1",
@@ -39,7 +39,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/theme": "github:luminyra/theme#c54956b81fd86120ef3d1cd00aa6ecc6c63d4f9f",
+    "@luminyra/theme": "github:luminyra/theme#6f306f4cd66fd044ecaae707d5a0055ae1e82b56",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",
