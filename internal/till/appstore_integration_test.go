@@ -23,7 +23,9 @@ import (
 )
 
 // TestAppStoreOnly runs till with the App Store and no other provider, as a
-// signed-in user of an iOS app uses it.
+// signed-in user of an iOS app uses it. Its jobs do not run: the one that
+// polls would do so at each full minute, and take a failure that is meant
+// for a notification.
 func TestAppStoreOnly(t *testing.T) {
 	s := appstoretest.New()
 	t.Cleanup(s.Close)
@@ -44,6 +46,10 @@ addr = "127.0.0.1:0"
 addr = "127.0.0.1:0"
 [lifecycle]
 drain_delay = "0s"
+[payments]
+poll_interval = "87600h"
+[reconciliation]
+disabled = true
 `
 	cfg, err := loadDoc(t, doc)
 	if err != nil {
