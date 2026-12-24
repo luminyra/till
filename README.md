@@ -40,7 +40,7 @@ Four modules:
 | --- | --- |
 | `github.com/luminyra/till` | The service, `cmd/till`. |
 | [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings. |
-| [`github.com/luminyra/till/sdk`](sdk) | The Go SDK for backends, package `till`: a client, a webhook receiver and a NATS consumer. |
+| [`github.com/luminyra/till/sdk`](sdk) | The Go SDK for backends, package `till`: a client, a webhook receiver, a NATS consumer, and [`usage`](sdk/README.md#charging-for-usage), which holds credit for a call and takes what it cost. |
 | [`github.com/luminyra/till/event`](event) | The events till sends, for services that decode them without the SDK or gRPC. |
 
 ## Quick start
@@ -127,8 +127,11 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 | --- | --- |
 | `GetBalance`, `ListEntries` | Balance, available, held, what is available split into `granted` and `purchased`, what `expiring` expires first at `next_expire_time`; and the statement, newest first, with each spend's description, grant's reason or pack's name. |
 | `GrantCredit` | Credit nobody paid for, once per key, from `promotions`, expiring at `expire_time` when set. With `purchased`, credit paid for outside till, such as an opening balance moved from another system, from `opening`. |
-| `SpendCredit` | Take credit under a spend ID; with `hold`, reserve it until `CaptureSpend` takes all or part, `ReleaseSpend` returns it, or `hold_timeout` passes. |
+| `SpendCredit` | Take credit under a spend ID; with `hold`, reserve it until `SettleSpend` or `CaptureSpend` takes all or part, `ReleaseSpend` returns it, or `hold_timeout` passes. |
+| `SettleSpend` | End a hold by what was used: take `amount` and return the rest. 0 means 0 and returns it all, and `amount` may not be left out. |
 
+- **What a hold ends as.** `CaptureSpend` with `amount` 0, or without one, takes the whole hold. That stays as it is for the apps that rely on it. Where the amount is computed and may be 0, call `SettleSpend`, or `ReleaseSpend` for 0.
+- **Charging for usage.** When the cost is known only after the fact, as with a call to a model, the SDK's [`usage`](sdk/README.md#charging-for-usage) package holds, asks what it cost, takes that and survives restarts on the way.
 - **Lots.** Every top-up, pack and grant is a lot of credit, kept next to the ledger. Spends and holds take from the lots in a fixed order: those that expire, soonest first; then granted credit; then purchased; each oldest first. A capture of part of a hold gives back what it did not use to the lots it took last; a release or a hold that times out gives all back.
 - **Expiry.** Every minute, what is left of lots that expired is posted from the customer to `expired:<CUR>`, as an `expiry` entry whose reference is the grant. Credit held when its lot expired expires when the hold gives it back.
 - **Packs.** Each app lists packs: a price, and the credit it buys, in the price's currency or the app's own.
@@ -402,7 +405,7 @@ See [web/README.md](web/README.md) for the app in ward, building and deploying.
 | `POST /v1/payments/{payment_id}/refunds`, `GET` | `RefundPayment`, `ListRefunds` | backends; users list their own |
 | `GET /v1/customers/{customer_id}/balances/{currency}` and `/entries` | `GetBalance`, `ListEntries` | backends; users for their own |
 | `POST …/balances/{currency}:grant`, `:spend` | `GrantCredit`, `SpendCredit` | backends |
-| `GET /v1/spends/{id}`, `POST …:capture`, `…:release` | `GetSpend`, `CaptureSpend`, `ReleaseSpend` | backends |
+| `GET /v1/spends/{id}`, `POST …:settle`, `…:capture`, `…:release` | `GetSpend`, `SettleSpend`, `CaptureSpend`, `ReleaseSpend` | backends |
 | `GET /v1/plans` | `ListPlans` | backends; users see the plans they may choose |
 | `POST /v1/subscriptions`, `GET /v1/subscriptions/{id}`, `GET /v1/subscriptions` | `CreateSubscription`, `GetSubscription`, `ListSubscriptions` | backends; users for their own |
 | `POST /v1/subscriptions/{id}:cancel`, `:resume`, `:change` | `CancelSubscription`, `ResumeSubscription`, `ChangeSubscription` | backends; users for their own |

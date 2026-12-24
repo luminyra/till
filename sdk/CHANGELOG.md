@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- The package `usage` charges customers' credit for what is priced only once it was used: it holds the most a call may cost, asks a `Meter` what it did cost, and takes that. Charges are kept in a `Store` of the app's, `usage.Postgres` or its own, so that a crash of the app, till or the meter neither loses a charge nor takes it twice. It works with a till that is already out: it needs no `SettleSpend`.
+
+### Changed
+
+- Requires till/api with `SettleSpend`.
+
 ## [0.8.0] - 2026-12-24
 
 Released as `sdk/v0.8.0`.

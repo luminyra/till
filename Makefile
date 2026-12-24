@@ -5,6 +5,7 @@ BUF ?= buf
 # TILL_TEST_DATABASE_URL.
 COVER_MIN ?= 84
 SDK_COVER_MIN ?= 95
+USAGE_TESTS := sdk/usage/integration
 
 # Inside the Luminyra workspace, build against the local libraries in
 # ../go.work; a standalone checkout, such as CI, uses published versions.
@@ -31,16 +32,19 @@ tidy: ## Verify module metadata against the selected dependencies
 	cd api && GOWORK=off $(GO) mod tidy -diff
 	cd event && GOWORK=off $(GO) mod tidy -diff
 	cd sdk && GOWORK=off $(GO) mod tidy -diff
+	cd $(USAGE_TESTS) && GOWORK=off $(GO) mod tidy -diff
 
 vet: ## Run Go static analysis, the integration tests included
 	$(GO) vet -tags=integration ./...
 	cd api && $(GO) vet ./...
 	cd event && $(GO) vet ./...
 	cd sdk && $(GO) vet ./...
+	cd $(USAGE_TESTS) && GOWORK=off $(GO) vet -tags=integration ./...
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
-	@status=0; for dir in . api event sdk; do \
-		out=$$(cd "$$dir" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...); \
+	@status=0; for dir in . api event sdk $(USAGE_TESTS); do \
+		work="$$GOWORK"; [ "$$dir" != $(USAGE_TESTS) ] || work=off; \
+		out=$$(cd "$$dir" && export GOWORK="$$work" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...); \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
 
@@ -50,10 +54,15 @@ test: ## Run the unit tests of every module
 	cd event && $(GO) test -count=1 ./...
 	cd sdk && $(GO) test -count=1 ./...
 
+# The PostgreSQL store of sdk/usage is tested in a module of its own, which
+# brings the driver, so coverage merges both runs.
 sdk-cover: ## Test the SDK module with the race detector and check its coverage
-	@set -eu; out=$$(mktemp); trap 'rm -f "$$out"' EXIT; \
-	cd sdk; $(GO) test -race -count=1 -coverprofile="$$out" ./...; \
-	$(GO) tool cover -func="$$out" | awk -v min="$(SDK_COVER_MIN)" '/^total:/ { print "sdk coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }'
+	@set -eu; tmp=$$(mktemp -d); out="$$tmp/all"; trap 'rm -r "$$tmp"' EXIT; \
+	(cd sdk; $(GO) test -race -count=1 -coverprofile="$$tmp/unit" ./...); \
+	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)" -coverpkg=github.com/luminyra/till/sdk/usage -coverprofile="$$tmp/sql"; \
+	awk 'NR == 1 { print; next } FNR == 1 { next } { k = $$1 " " $$2; if (!(k in c)) o[++n] = k; c[k] += $$3 } \
+		END { for (i = 1; i <= n; i++) print o[i], c[o[i]] }' "$$tmp/unit" "$$tmp/sql" > "$$out"; \
+	cd sdk; $(GO) tool cover -func="$$out" | awk -v min="$(SDK_COVER_MIN)" '/^total:/ { print "sdk coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }'
 
 cover: ## Check unit, integration and end-to-end coverage with the race detector
 	@set -eu; out=$$(mktemp); source=$$(mktemp); trap 'rm -f "$$out" "$$source"' EXIT; \
@@ -65,6 +74,7 @@ check: fmt-check tidy vet fix test sdk-cover cover ## Run the repository checks
 
 integration: ## Run unit and integration tests against a disposable PostgreSQL
 	./scripts/integration.sh "$(GO)"
+	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)"
 
 live: ## Run the opt-in test against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
 	$(GO) test -count=1 -run Live -v ./internal/stripe/
