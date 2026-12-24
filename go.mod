@@ -11,7 +11,7 @@ require (
 	github.com/luminyra/conf v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/nats v0.8.0
+	github.com/luminyra/dove/nats v0.9.0
 	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.10.0
@@ -31,17 +31,17 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.9.0
 	github.com/luminyra/tick v0.4.0
-	github.com/luminyra/till/api v0.5.0
-	github.com/luminyra/till/event v0.1.0
+	github.com/luminyra/till/api v0.6.0
+	github.com/luminyra/till/event v0.2.0
 	github.com/luminyra/trans v0.8.0
-	github.com/luminyra/trans/rest v0.7.0
-	github.com/luminyra/trans/rpc v0.8.0
+	github.com/luminyra/trans/rest v0.7.1
+	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
-	github.com/luminyra/ward/sdk v0.9.0
+	github.com/luminyra/ward/sdk v0.10.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
-	github.com/luminyra/writ/writsql v0.6.0
+	github.com/luminyra/writ/writsql v0.7.0
 	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel v1.48.0
@@ -77,8 +77,8 @@ require (
 	github.com/luminyra/rx v0.3.2 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/ws v0.5.1 // indirect
-	github.com/luminyra/ward/api v0.7.0 // indirect
-	github.com/luminyra/ward/event v0.3.0 // indirect
+	github.com/luminyra/ward/api v0.8.0 // indirect
+	github.com/luminyra/ward/event v0.4.0 // indirect
 	github.com/minio/highwayhash v1.0.4 // indirect
 	github.com/nats-io/jwt/v2 v2.9.1 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect
