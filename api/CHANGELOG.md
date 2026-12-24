@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+Released as `api/v0.6.0`.
+
 ### Added
 
 - `AppStoreService`, for purchases in Apple's App Store: `GetAppStoreAccount`, with the account token and products an app gives StoreKit, and `SubmitAppStoreTransaction`.
