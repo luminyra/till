@@ -18,12 +18,23 @@ func (c Caller) ownsSubscription(s domain.Subscription) bool {
 }
 
 // billing fails when till has no Stripe account to bill subscriptions
-// with: they are Stripe's alone.
+// with. Those of the App Store are started in the app.
 func (s *Service) billing() error {
 	if s.stripe == nil {
 		return domain.Fail(domain.ErrUnsupported, "Subscriptions need Stripe, which this till is not configured with.", "subscriptions without Stripe")
 	}
 	return nil
+}
+
+// manages fails for a subscription that till cannot change, as what says:
+// one that the App Store bills, which only its customer changes, at Apple's,
+// or one of Stripe's when till has no Stripe account.
+func (s *Service) manages(sub domain.Subscription, what string) error {
+	if sub.Provider == domain.AppStore {
+		return domain.Fail(domain.ErrAppStoreManaged, "Apple bills this subscription: only the customer can "+what+", at "+domain.AppStoreManageURL+".",
+			"%s of %s, which the App Store bills", what, sub.ID())
+	}
+	return s.billing()
 }
 
 // CreateSubscription subscribes a customer to a plan, or returns the

@@ -7,8 +7,61 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Upgrading an existing database
+
+`0001_init.sql` changes in place. From 0.12.0, stop till, back up the database, and run this SQL before the new version starts, with or without the App Store. Without its last statement, the new checksum, till refuses to start.
+
+```sql
+BEGIN;
+
+ALTER TABLE payments
+  DROP CONSTRAINT payments_amount_check,
+  ADD CONSTRAINT payments_amount_check CHECK (amount >= 0),
+  ADD COLUMN app_store_signed_at TIMESTAMPTZ NULL;
+CREATE UNIQUE INDEX payments_app_store ON payments (provider_trade) WHERE provider = 'appstore';
+
+CREATE TABLE app_store_accounts (
+  token      TEXT PRIMARY KEY,
+  app        TEXT NOT NULL,
+  customer   TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (app, customer)
+);
+CREATE TABLE app_store_cursors (
+  bundle     TEXT PRIMARY KEY,
+  read_to    TIMESTAMPTZ NOT NULL,
+  checked_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE subscriptions
+  ADD COLUMN provider            TEXT NOT NULL DEFAULT 'stripe',
+  ADD COLUMN app_store_original  TEXT NOT NULL DEFAULT '',
+  ADD COLUMN app_store_signed_at TIMESTAMPTZ NULL;
+CREATE UNIQUE INDEX subscriptions_app_store_customer ON subscriptions (app, customer)
+  WHERE provider = 'appstore' AND status NOT IN ('canceled', 'incomplete_expired');
+CREATE UNIQUE INDEX subscriptions_app_store_open ON subscriptions (app_store_original)
+  WHERE app_store_original <> '' AND status NOT IN ('canceled', 'incomplete_expired');
+CREATE INDEX subscriptions_app_store ON subscriptions (app_store_original, created_at) WHERE app_store_original <> '';
+
+ALTER TABLE invoices
+  DROP CONSTRAINT invoices_stripe_invoice_key,
+  ALTER COLUMN stripe_invoice SET DEFAULT '',
+  ADD COLUMN app_store_transaction TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX invoices_stripe ON invoices (stripe_invoice) WHERE stripe_invoice <> '';
+CREATE UNIQUE INDEX invoices_app_store ON invoices (app_store_transaction) WHERE app_store_transaction <> '';
+
+UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598e5abbe92835fce892272d1a' WHERE version = 1;
+
+COMMIT;
+```
+
 ### Added
 
+- Apple's App Store as a provider, for credit packs and subscriptions sold inside iOS and macOS apps with StoreKit 2; off until `[appstore]` and an app's `appstore` are set. The app gives StoreKit the account token of the new `GetAppStoreAccount` and hands the signed transaction to `SubmitAppStoreTransaction`. till checks Apple's signature, certificate chain and revocation, reads the transaction from the App Store Server API, and records it once, for its owner alone, whether the app or Apple's notification (version 2, at `/appstore/notify`) comes first. Refunds by Apple, in part, in full or reversed, renewals, grace periods, billing retries, upgrades and ends are followed, and what no notification told of is found in Apple's notification history, by polling and by the reconciliation. Apple's commission and payouts are not known to till: see Limitations in the README. New settings `appstore.*`, `apps[].appstore`, `appstore_products` of packs and plans; new errors `TILL_APP_STORE_MANAGED` and `TILL_SUBSCRIPTION_EXISTS`; new ledger account `appstore:<CUR>`.
+- In an app that sells subscriptions in the App Store, a customer has at most one subscription that has not ended, at Stripe or in the App Store. Other apps are as before.
+- `till check` proves the App Store key of each app.
+- `cmd/appstore-fake`, a fake App Store for development and tests, and its image, the Dockerfile's target `appstore-fake`.
+- The admin API returns `provider`, `manage_url` and `app_store_original_transaction_id` of subscriptions and `app_store_transaction_id` of invoices, and takes `provider=appstore`.
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
 - The overview of the web console draws how payments go, from the app through the provider to the result, and has the success rate, why payments failed, and what payments are made of. Amounts are of one currency at a time, which can be picked, and never added up across currencies.
 - A payment has a timeline that says why it failed and what to do, and a bar of what was kept and refunded. The payments say why they failed in the list. Reconciliation shows the last four weeks a day each, and what each problem means; disputes count the days left to answer; subscriptions are counted by status.

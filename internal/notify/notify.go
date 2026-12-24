@@ -122,7 +122,8 @@ func Subscription(s domain.Subscription) event.Subscription {
 		ID: s.ID(), CustomerID: s.Customer, PlanID: s.Plan, Status: string(s.Status), Reference: s.Reference,
 		Metadata: s.Metadata, CurrentPeriodStart: s.CurrentPeriodStart, CurrentPeriodEnd: s.CurrentPeriodEnd,
 		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CanceledAt: s.CanceledAt,
-		StripeSubscriptionID: s.StripeSubscription, CreatedAt: s.CreatedAt,
+		StripeSubscriptionID: s.StripeSubscription, CreatedAt: s.CreatedAt, Provider: string(cmp.Or(s.Provider, domain.Stripe)),
+		ManageURL: s.ManageURL(), AppStoreOriginalTransactionID: s.AppStoreOriginal,
 	}
 }
 
@@ -133,5 +134,6 @@ func Invoice(i domain.Invoice) event.Invoice {
 		AmountPaid: i.AmountPaid, Currency: i.Currency, Status: string(i.Status), PeriodStart: i.PeriodStart,
 		PeriodEnd: i.PeriodEnd, HostedInvoiceURL: i.HostedURL, AttemptCount: i.AttemptCount,
 		NextAttemptAt: i.NextAttemptAt, StripeInvoiceID: i.StripeInvoice, CreatedAt: i.CreatedAt, PaidAt: i.PaidAt,
+		AppStoreTransactionID: i.AppStoreTransaction,
 	}
 }

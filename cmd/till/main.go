@@ -2,8 +2,9 @@
 // customers' credit in a double-entry ledger.
 //
 //	till -config till.toml        serve
-//	till check -config till.toml  validate the configuration, and the plans'
-//	                              prices at Stripe when it answers, and exit
+//	till check -config till.toml  validate the configuration, the plans'
+//	                              prices at Stripe and the key of the App
+//	                              Store when they answer, and exit
 //	till key                      print a new till key for an app's backend
 //	till version                  print the version
 package main
@@ -53,6 +54,9 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 		return err
 	}
 	if err := till.CheckPlans(ctx, cfg, stdout); err != nil {
+		return srv.UsageError(err)
+	}
+	if err := till.CheckAppStore(ctx, cfg, stdout); err != nil {
 		return srv.UsageError(err)
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))

@@ -152,6 +152,32 @@ func ExampleClient_subscriptions() {
 	}
 }
 
+func ExampleClient_appStore() {
+	client, err := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: "till_sk_..."})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	ctx := context.Background()
+	// Before the app sells: the token that it gives to StoreKit.
+	account, err := client.AppStore.GetAppStoreAccount(ctx, &paymentv1.GetAppStoreAccountRequest{CustomerId: "user-42"})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	log.Print(account.GetAppAccountToken(), len(account.GetProducts()))
+	// After: the jwsRepresentation of what StoreKit gave the app. The app
+	// finishes the transaction once this returns.
+	bought, err := client.AppStore.SubmitAppStoreTransaction(ctx, &paymentv1.SubmitAppStoreTransactionRequest{
+		CustomerId: "user-42", SignedTransaction: "eyJ...",
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	log.Print(bought.GetPayment().GetCredit(), bought.GetSubscription().GetStatus())
+}
+
 func ExampleWebhook() {
 	handler, err := till.Webhook{
 		PaymentSucceeded: func(_ context.Context, m event.Message[event.PaymentData]) error {

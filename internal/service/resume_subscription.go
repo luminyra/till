@@ -22,6 +22,9 @@ type resumeSubscription struct{ s *Service }
 func (h resumeSubscription) Handle(ctx context.Context, in ResumeSubscription) (domain.Subscription, error) {
 	s := h.s
 	sub, err := s.Subscription(ctx, in.Caller, in.Subscription)
+	if err == nil && !sub.Status.Final() {
+		err = s.manages(sub, "resume it")
+	}
 	switch {
 	case err != nil:
 		return sub, err

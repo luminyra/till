@@ -1,7 +1,8 @@
 package service
 
 // Keeping subscriptions in step with Stripe: the webhooks and the poller
-// apply Stripe's subscriptions and invoices, which are the truth.
+// apply Stripe's subscriptions and invoices, which are the truth. Those of
+// the App Store are in app_store_subscriptions.go.
 
 import (
 	"cmp"
@@ -310,10 +311,14 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 	return sub, nil
 }
 
-// refreshSubscription reads a subscription from Stripe and brings it up to
-// date, or submits one Stripe never got.
+// refreshSubscription reads a subscription from its provider and brings it
+// up to date, or submits one Stripe never got.
 func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscription) (domain.Subscription, error) {
 	switch {
+	case sub.Provider == domain.AppStore:
+		return s.syncAppStoreSubscription(ctx, sub.App, sub.AppStoreOriginal, nil)
+	case s.stripe == nil:
+		return sub, domain.Fail(domain.ErrUnsupported, "", "subscription %s of Stripe without Stripe", sub.ID())
 	case sub.Status == domain.SubPending && sub.StripeCheckoutSession == "":
 		return s.submitSubscription(ctx, sub)
 	case sub.StripeSubscription != "":
@@ -333,8 +338,8 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 }
 
 // checkSubscriptions is the poller's part for subscriptions: it ends those
-// that never reached Stripe, asks Stripe about those that wait for
-// something, and about open invoices.
+// that never reached Stripe, asks the providers about those that wait for
+// something, and Stripe about open invoices.
 func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit int) (int, error) {
 	var errs []error
 	n := 0
@@ -354,9 +359,21 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 	}
 	for _, sub := range due {
 		n++
-		if _, err := s.refreshSubscription(ctx, sub); err != nil && !errors.Is(err, domain.ErrStripeRejected) {
+		_, err := s.refreshSubscription(ctx, sub)
+		switch {
+		case errors.Is(err, domain.ErrUnsupported), sub.Provider == domain.AppStore && err != nil && !temporary(err):
+			s.log.WarnContext(ctx, "subscription not read from its provider", slog.String("subscription", sub.ID()),
+				slog.String("provider", string(sub.Provider)), slog.Any("error", err))
+			// Look at the others first the next time.
+			if err := s.store.SubscriptionLooked(ctx, sub.ID(), now); err != nil {
+				errs = append(errs, err)
+			}
+		case err != nil && !errors.Is(err, domain.ErrStripeRejected):
 			errs = append(errs, err)
 		}
+	}
+	if s.stripe == nil {
+		return n, errors.Join(errs...)
 	}
 	invoices, err := s.store.InvoicesToCheck(ctx, now.Add(-s.cfg.PollAfter), limit)
 	if err != nil {

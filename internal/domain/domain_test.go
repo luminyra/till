@@ -252,10 +252,10 @@ func TestRefundRequestID(t *testing.T) {
 
 func TestLedgerAccounts(t *testing.T) {
 	accounts := domain.Accounts("USD")
-	if len(accounts) != 13 || accounts[0].ID != "stripe:USD" || accounts[0].Normal != book.Debit ||
+	if len(accounts) != 14 || accounts[0].ID != "stripe:USD" || accounts[0].Normal != book.Debit ||
 		accounts[8].ID != "alipay:USD" || accounts[9].ID != "wechatpay:USD" || accounts[9].Normal != book.Debit ||
 		accounts[10].ID != "opening:USD" || accounts[11].ID != "packs:USD" || accounts[12].ID != "expired:USD" ||
-		accounts[12].Normal != book.Credit {
+		accounts[12].Normal != book.Credit || accounts[13].ID != "appstore:USD" || accounts[13].Normal != book.Debit {
 		t.Fatalf("Accounts: %+v", accounts)
 	}
 	if domain.BalanceAccount(domain.Alipay, "CNY") != "alipay:CNY" || domain.BalanceAccount("", "USD") != "stripe:USD" {

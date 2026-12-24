@@ -1,5 +1,5 @@
-// Package rpc serves till.payment.v1's PaymentService, CreditService and
-// SubscriptionService over gRPC and, through trans's gateway, HTTP/JSON,
+// Package rpc serves till.payment.v1's PaymentService, CreditService,
+// SubscriptionService and AppStoreService over gRPC and, through trans's gateway, HTTP/JSON,
 // for apps' backends with a till key and for users with ward's access
 // tokens. It also makes the payloads of the pushes to customers' devices.
 package rpc
@@ -50,6 +50,8 @@ var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"TILL_PROVIDER_UNAVAILABLE": trans.Unavailable,
 	"TILL_PROVIDER_REJECTED":    trans.FailedPrecondition,
 	"TILL_UNSUPPORTED":          trans.FailedPrecondition,
+	"TILL_APP_STORE_MANAGED":    trans.FailedPrecondition,
+	"TILL_SUBSCRIPTION_EXISTS":  trans.FailedPrecondition,
 })
 
 // Auth authenticates calls: an app's backend by one of the app's till

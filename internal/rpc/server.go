@@ -345,6 +345,8 @@ func providerProto(p domain.Provider) paymentv1.Provider {
 		return paymentv1.Provider_PROVIDER_ALIPAY
 	case domain.WeChatPay:
 		return paymentv1.Provider_PROVIDER_WECHATPAY
+	case domain.AppStore:
+		return paymentv1.Provider_PROVIDER_APP_STORE
 	}
 	return paymentv1.Provider_PROVIDER_UNSPECIFIED
 }
@@ -416,6 +418,7 @@ var flows = []struct {
 	{domain.AlipayApp, paymentv1.Flow_FLOW_ALIPAY_APP},
 	{domain.WeChatMiniProgram, paymentv1.Flow_FLOW_WECHAT_MINI_PROGRAM},
 	{domain.WeChatApp, paymentv1.Flow_FLOW_WECHAT_APP},
+	{domain.AppStoreFlow, paymentv1.Flow_FLOW_APP_STORE},
 }
 
 // flowOf maps a flow; unspecified is empty, which the payment's and the

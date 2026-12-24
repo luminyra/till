@@ -189,6 +189,9 @@ type subscription struct {
 	CancelAtPeriodEnd  bool      `json:"cancel_at_period_end"`
 	StripeSubscription string    `json:"stripe_subscription_id,omitempty"`
 	StripeCustomer     string    `json:"stripe_customer_id,omitempty"`
+	Provider           string    `json:"provider"`
+	AppStoreOriginal   string    `json:"app_store_original_transaction_id,omitempty"`
+	ManageURL          string    `json:"manage_url,omitempty"`
 	PeriodStart        time.Time `json:"current_period_start,omitzero"`
 	PeriodEnd          time.Time `json:"current_period_end,omitzero"`
 	TrialEnd           time.Time `json:"trial_end,omitzero"`
@@ -199,6 +202,7 @@ type subscription struct {
 func subscriptionOf(s domain.Subscription) subscription {
 	return subscription{ID: s.ID(), App: s.App, CustomerID: s.Customer, Plan: s.Plan, Flow: string(s.Flow), Status: string(s.Status),
 		Reference: s.Reference, CancelAtPeriodEnd: s.CancelAtPeriodEnd, StripeSubscription: s.StripeSubscription, StripeCustomer: s.StripeCustomer,
+		Provider: string(s.Provider), AppStoreOriginal: s.AppStoreOriginal, ManageURL: s.ManageURL(),
 		PeriodStart: s.CurrentPeriodStart, PeriodEnd: s.CurrentPeriodEnd, TrialEnd: s.TrialEnd, CancelTime: s.CanceledAt, CreateTime: s.CreatedAt}
 }
 
@@ -206,6 +210,7 @@ type invoice struct {
 	ID              string    `json:"id"`
 	PaymentID       string    `json:"payment_id,omitempty"`
 	StripeInvoice   string    `json:"stripe_invoice_id"`
+	AppStoreCharge  string    `json:"app_store_transaction_id,omitempty"`
 	AmountDue       int64     `json:"amount_due"`
 	AmountPaid      int64     `json:"amount_paid"`
 	Currency        string    `json:"currency"`
@@ -217,7 +222,7 @@ type invoice struct {
 }
 
 func invoiceOf(i domain.Invoice) invoice {
-	return invoice{ID: i.ID, PaymentID: i.PaymentID, StripeInvoice: i.StripeInvoice, AmountDue: i.AmountDue, AmountPaid: i.AmountPaid,
+	return invoice{ID: i.ID, PaymentID: i.PaymentID, StripeInvoice: i.StripeInvoice, AppStoreCharge: i.AppStoreTransaction, AmountDue: i.AmountDue, AmountPaid: i.AmountPaid,
 		Currency: i.Currency, Status: string(i.Status), AttemptCount: i.AttemptCount, NextAttemptTime: i.NextAttemptAt, CreateTime: i.CreatedAt, PayTime: i.PaidAt}
 }
 

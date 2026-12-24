@@ -42,6 +42,8 @@ type commands struct {
 	refundPayment      writ.Command[RefundPayment, domain.Refund]
 	handleStripeEvent  writ.Command[HandleStripeEvent, struct{}]
 	handleNotification writ.Command[HandleNotification, struct{}]
+	submitAppStore     writ.Command[SubmitAppStoreTransaction, AppStoreResult]
+	handleAppStore     writ.Command[HandleAppStoreNotification, struct{}]
 
 	createSubscription writ.Command[CreateSubscription, domain.Subscription]
 	cancelSubscription writ.Command[CancelSubscription, domain.Subscription]
@@ -72,6 +74,11 @@ type commands struct {
 	applyInvoice   writ.Command[ApplyInvoice, struct{}]
 	endPending     writ.Command[EndPending, domain.Subscription]
 	warnTrialEnds  writ.Command[WarnTrialEnding, struct{}]
+
+	recordAppStore   writ.Command[RecordAppStorePurchase, domain.Payment]
+	applyAppStoreSub writ.Command[ApplyAppStoreSubscription, AppStoreApplied]
+	recordCharges    writ.Command[RecordAppStoreCharges, bool]
+	revokeAppStore   writ.Command[ApplyAppStoreRevocation, bool]
 }
 
 // buildCommands builds the commands once, with their layers.
@@ -96,17 +103,27 @@ func (s *Service) buildCommands(d Deps) {
 		}
 		return next(ctx)
 	})
+	// A till with the App Store alone has subscriptions too, that it cannot
+	// change: their use cases say so.
+	billed := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
+		if err := s.billing(); err != nil && s.appstore == nil {
+			return err
+		}
+		return next(ctx)
+	})
 	s.cmd = commands{
 		createPayment:      writ.NewCommand("payments.CreatePayment", createPayment{s}, useCase()...),
 		cancelPayment:      writ.NewCommand("payments.CancelPayment", cancelPayment{s}, useCase()...),
 		refundPayment:      writ.NewCommand("payments.RefundPayment", refundPayment{s}, useCase(backendOnly("refund"), validate)...),
 		handleStripeEvent:  writ.NewCommand("payments.HandleStripeEvent", handleStripeEvent{s}, useCase()...),
 		handleNotification: writ.NewCommand("payments.HandleNotification", handleNotification{s}, useCase()...),
+		submitAppStore:     writ.NewCommand("appstore.SubmitTransaction", submitAppStoreTransaction{s}, useCase()...),
+		handleAppStore:     writ.NewCommand("appstore.HandleNotification", handleAppStoreNotification{s}, useCase()...),
 
 		createSubscription: writ.NewCommand("subscriptions.CreateSubscription", createSubscription{s}, useCase(billing)...),
-		cancelSubscription: writ.NewCommand("subscriptions.CancelSubscription", cancelSubscription{s}, useCase(billing)...),
-		resumeSubscription: writ.NewCommand("subscriptions.ResumeSubscription", resumeSubscription{s}, useCase(billing)...),
-		changeSubscription: writ.NewCommand("subscriptions.ChangeSubscription", changeSubscription{s}, useCase(billing, validate)...),
+		cancelSubscription: writ.NewCommand("subscriptions.CancelSubscription", cancelSubscription{s}, useCase(billed)...),
+		resumeSubscription: writ.NewCommand("subscriptions.ResumeSubscription", resumeSubscription{s}, useCase(billed)...),
+		changeSubscription: writ.NewCommand("subscriptions.ChangeSubscription", changeSubscription{s}, useCase(billed, validate)...),
 
 		grant:        writ.NewCommand("credit.Grant", grant{s}, useCase(backendOnly("grant credit"), validate)...),
 		spend:        writ.NewCommand("credit.Spend", spend{s}, useCase(backendOnly("spend credit"), validate)...),
@@ -132,6 +149,11 @@ func (s *Service) buildCommands(d Deps) {
 		applyInvoice:   writ.NewCommand("subscriptions.ApplyInvoice", applyInvoice{s}, change()...),
 		endPending:     writ.NewCommand("subscriptions.EndPending", endPending{s}, change()...),
 		warnTrialEnds:  writ.NewCommand("subscriptions.WarnTrialEnding", warnTrialEnding{s}, change()...),
+
+		recordAppStore:   writ.NewCommand("appstore.RecordPurchase", recordAppStorePurchase{s}, change()...),
+		applyAppStoreSub: writ.NewCommand("appstore.ApplySubscription", applyAppStoreSubscription{s}, change()...),
+		recordCharges:    writ.NewCommand("appstore.RecordCharges", recordAppStoreCharges{s}, change()...),
+		revokeAppStore:   writ.NewCommand("appstore.ApplyRevocation", applyAppStoreRevocation{s}, change()...),
 	}
 }
 

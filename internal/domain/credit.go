@@ -2,6 +2,7 @@ package domain
 
 import (
 	"cmp"
+	"math/bits"
 	"regexp"
 	"time"
 )
@@ -16,6 +17,9 @@ type Pack struct {
 	Credit         int64
 	CreditCurrency string
 	UserSelectable bool
+	// AppStoreProducts are the App Store's consumable products that sell
+	// it, at Apple's price of the customer's storefront.
+	AppStoreProducts []string
 }
 
 var packPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -40,7 +44,10 @@ func RefundCredit(p Payment, amount, pending, taken int64) int64 {
 	if amount >= p.Refundable(pending) {
 		return max(0, p.Credit-taken)
 	}
-	return min(p.Credit*amount/p.Amount, max(0, p.Credit-taken))
+	// In 128 bits: prices of the App Store may be large.
+	hi, lo := bits.Mul64(uint64(p.Credit), uint64(max(0, amount)))
+	share, _ := bits.Div64(hi, lo, uint64(p.Amount))
+	return min(int64(share), max(0, p.Credit-taken))
 }
 
 // LotKind says how a lot of credit was had.

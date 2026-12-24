@@ -34,7 +34,9 @@ const (
 // their providers one by one: a payment whose notification was lost is
 // settled, and one that the provider says otherwise of is reported. With
 // their bills turned on, the bill of the same date, a day of China, tells
-// their fees, withdrawals and other movements.
+// their fees, withdrawals and other movements. The transactions of the App
+// Store recorded that day are read back too, for what Apple gave back since;
+// its commission and payouts are in its financial reports alone.
 func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconciliation, error) {
 	return s.reconcile(ctx, day, nil)
 }
@@ -61,6 +63,9 @@ func (s *Service) reconcile(ctx context.Context, day time.Time, a *audit) (store
 		if err := s.reconcileBill(ctx, p, from, &r); err != nil {
 			return r, fmt.Errorf("%s bill of %s: %w", p, from.Format(time.DateOnly), err)
 		}
+	}
+	if err := s.reconcileAppStore(ctx, from, to, &r); err != nil {
+		return r, fmt.Errorf("App Store transactions of %s: %w", from.Format(time.DateOnly), err)
 	}
 	r.Status, r.RanAt = ReconciledOK, s.now()
 	if len(r.Problems) > 0 {

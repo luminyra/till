@@ -90,6 +90,7 @@ type paymentRow struct {
 	SucceededAt           *time.Time                         `db:"succeeded_at"`
 	CheckedAt             *time.Time                         `db:"checked_at"`
 	Version               int64                              `db:"version"`
+	AppStoreSignedAt      *time.Time                         `db:"app_store_signed_at"`
 }
 
 const paymentColumns = `id, app, customer, purpose, flow, amount, currency, status, description, reference, metadata,
@@ -97,7 +98,7 @@ const paymentColumns = `id, app, customer, purpose, flow, amount, currency, stat
 	stripe_payment_intent, stripe_checkout_session, stripe_charge, amount_refunded, fee, failure_code,
 	failure_message, disputed, created_at, updated_at, succeeded_at, checked_at, provider, provider_trade,
 	redirect_url, code_url, jsapi, client_ip, payer_openid, expires_at, pack, credit, credit_currency, version,
-	order_string, wechat_app`
+	order_string, wechat_app, app_store_signed_at`
 
 func (r paymentRow) payment() domain.Payment {
 	return domain.Payment{
@@ -112,6 +113,7 @@ func (r paymentRow) payment() domain.Payment {
 		Provider: domain.Provider(r.Provider), ProviderTrade: r.ProviderTrade, RedirectURL: r.RedirectURL,
 		CodeURL: r.CodeURL, JSAPI: r.JSAPI.V, ClientIP: r.ClientIP, PayerOpenID: r.PayerOpenID, ExpiresAt: deref(r.ExpiresAt),
 		Pack: r.Pack, Credit: r.Credit, CreditCurrency: r.CreditCurrency, OrderString: r.OrderString, WeChatApp: r.WeChatApp.V,
+		AppStoreSignedAt: deref(r.AppStoreSignedAt),
 	}
 }
 
@@ -132,7 +134,8 @@ func paymentArgs(p domain.Payment) cask.Args {
 		"client_ip": p.ClientIP, "payer_openid": p.PayerOpenID, "expires_at": ptr(p.ExpiresAt),
 		"pack": p.Pack, "credit": p.Credit, "credit_currency": p.CreditCurrency,
 		"order_string": p.OrderString, "wechat_app": cask.JSON[*domain.WeChatAppParams]{V: p.WeChatApp},
-		"version": p.Version(), "next": p.Next(),
+		"app_store_signed_at": ptr(p.AppStoreSignedAt),
+		"version":             p.Version(), "next": p.Next(),
 	}
 }
 
@@ -175,7 +178,7 @@ func (s *Store) SavePayment(ctx context.Context, p *domain.Payment) error {
 			@stripe_charge, @amount_refunded, @fee, @failure_code, @failure_message, @disputed, @created_at, @updated_at,
 			@succeeded_at, @checked_at, @provider, @provider_trade, @redirect_url, @code_url, @jsapi, @client_ip,
 			@payer_openid, @expires_at, @pack, @credit, @credit_currency, @next,
-			@order_string, @wechat_app)`, paymentArgs(*p)); err != nil {
+			@order_string, @wechat_app, @app_store_signed_at)`, paymentArgs(*p)); err != nil {
 			return err
 		}
 		writ.Track(ctx, p)
@@ -188,7 +191,8 @@ func (s *Store) SavePayment(ctx context.Context, p *domain.Payment) error {
 		failure_message = @failure_message, disputed = @disputed, updated_at = @updated_at,
 		succeeded_at = @succeeded_at, checked_at = @checked_at, provider_trade = @provider_trade,
 		redirect_url = @redirect_url, code_url = @code_url, jsapi = @jsapi,
-		order_string = @order_string, wechat_app = @wechat_app, expires_at = @expires_at, version = @next
+		order_string = @order_string, wechat_app = @wechat_app, expires_at = @expires_at,
+		app_store_signed_at = @app_store_signed_at, version = @next
 		WHERE id = @id AND version = @version`, paymentArgs(*p))
 	if err != nil {
 		return errs.Wrap(err, "till: write payment")

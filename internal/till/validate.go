@@ -56,6 +56,8 @@ func (c *Config) Validate() error {
 	p.Check("stripe", c.Stripe.validate())
 	p.Check("alipay", c.Alipay.validate())
 	p.Check("wechatpay", c.WeChatPay.validate())
+	p.Check("appstore", c.AppStore.validate())
+	c.validateAppStore(&p)
 	c.validateProviders(&p)
 	p.Check("payments", c.Payments.validate())
 	p.Check("reconciliation", c.Reconciliation.validate())
@@ -106,11 +108,11 @@ func (c *Config) validateApps(p *veto.Collector) {
 // sections and of one another.
 func (c *Config) validateProviders(p *veto.Collector) {
 	trades := c.Alipay.Enabled() || c.WeChatPay.Enabled()
-	if !c.Stripe.Enabled() && !trades {
-		p.Addf("stripe", "configure at least one provider: stripe, alipay or wechatpay")
+	if !c.Stripe.Enabled() && !trades && !c.AppStore.Enabled() {
+		p.Addf("stripe", "configure at least one provider: stripe, alipay, wechatpay or appstore")
 	}
-	if !c.Stripe.Enabled() && hasPlans(*c) {
-		p.Addf("apps.plans", "plans need stripe: subscriptions are billed by Stripe alone")
+	if !c.Stripe.Enabled() && plansOf(*c, func(l Plan) bool { return l.StripePrice != "" }) {
+		p.Addf("apps.plans", "plans with a stripe_price need stripe")
 	}
 	takesCNY := len(c.Payments.Currencies) == 0 || slices.ContainsFunc(c.Payments.Currencies, func(cur string) bool { return strings.EqualFold(cur, domain.CNY) })
 	if trades && !takesCNY {
@@ -124,6 +126,7 @@ func (c *Config) validateProviders(p *veto.Collector) {
 		{"stripe.webhook_path", c.Stripe.WebhookPath, c.Stripe.Enabled()},
 		{"alipay.notify_path", c.Alipay.NotifyPath, c.Alipay.Enabled()},
 		{"wechatpay.notify_path", c.WeChatPay.NotifyPath, c.WeChatPay.Enabled()},
+		{"appstore.notify_path", c.AppStore.NotifyPath, c.AppStore.Enabled()},
 	} {
 		if !hook.enabled || hook.path == "" {
 			continue
@@ -235,8 +238,8 @@ func (l Plan) validate() error {
 	if !domain.ValidPlanID(l.ID) {
 		p.Addf("id", "must be 1 to 64 letters, digits and ._-")
 	}
-	if !strings.HasPrefix(l.StripePrice, "price_") {
-		p.Addf("stripe_price", "must be a Stripe price, price_")
+	if !strings.HasPrefix(l.StripePrice, "price_") && (l.StripePrice != "" || len(l.AppStoreProducts) == 0) {
+		p.Addf("stripe_price", "must be a Stripe price, price_; only a plan with appstore_products may leave it out")
 	}
 	if len(l.Name) > 200 {
 		p.Addf("name", "must be at most 200 bytes")

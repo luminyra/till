@@ -44,7 +44,9 @@ func (s *Service) channel(p domain.Payment) (provider.Channel, error) {
 }
 
 // trades reports whether a payment is one of a provider of trades.
-func trades(p domain.Payment) bool { return p.Provider != "" && p.Provider != domain.Stripe }
+func trades(p domain.Payment) bool {
+	return p.Provider == domain.Alipay || p.Provider == domain.WeChatPay
+}
 
 // stripeOff fails a payment of Stripe's when till has no Stripe account,
 // as after a configuration changed.

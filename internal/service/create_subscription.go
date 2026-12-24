@@ -35,6 +35,9 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 	if !ok {
 		return domain.Subscription{}, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", r.Plan, c.App)
 	}
+	if plan.StripePrice == "" {
+		return domain.Subscription{}, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
+	}
 	if !c.Backend {
 		switch {
 		case !plan.UserSelectable:

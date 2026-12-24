@@ -41,6 +41,10 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 	if err != nil {
 		return domain.Refund{}, err
 	}
+	if p.Provider == domain.AppStore {
+		return domain.Refund{}, domain.Fail(domain.ErrAppStoreManaged, "Apple refunds what was bought in the App Store: the customer asks in the app or at https://reportaproblem.apple.com.",
+			"refund of App Store payment %s", p.ID())
+	}
 	if trades(p) {
 		if _, err := s.channel(p); err != nil {
 			return domain.Refund{}, err

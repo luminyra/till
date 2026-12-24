@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `AppStoreService`, for purchases in Apple's App Store: `GetAppStoreAccount`, with the account token and products an app gives StoreKit, and `SubmitAppStoreTransaction`.
+- `FLOW_APP_STORE` and `PROVIDER_APP_STORE`, on what was bought there: a client that does not know them reads an unknown value, only in apps that sell in the App Store. `Subscription`: `provider`, `manage_url` and `app_store_original_transaction_id`. `Invoice`: `app_store_transaction_id`.
+
 ## [0.5.0] - 2026-12-23
 
 Released as `api/v0.5.0`.

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Client.AppStore`, for a backend that stands between its iOS or macOS app and till: customers' account tokens, and the transactions of what they bought in the App Store. Requires the next till/api and till/event.
+
 ## [0.7.0] - 2026-12-23
 
 Released as `sdk/v0.7.0`.

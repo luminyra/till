@@ -13,6 +13,7 @@ import (
 //	stripe:USD           money in the Stripe balance (asset)
 //	alipay:CNY           money in the Alipay account (asset)
 //	wechatpay:CNY        money in the WeChat Pay merchant account (asset)
+//	appstore:USD         what customers paid Apple, before its commission and taxes (asset)
 //	bank:USD             money paid out to the bank (asset)
 //	fees:USD             the providers' fees, less what they give back (expense)
 //	sales:USD            orders paid (income)
@@ -35,7 +36,7 @@ func Accounts(currency string) []book.Account {
 	}
 	return []book.Account{debit("stripe"), debit("bank"), debit("fees"), credit("sales"), debit("refunds"),
 		credit("usage"), debit("promotions"), debit("adjustments"), debit("alipay"), debit("wechatpay"),
-		debit("opening"), debit("packs"), credit("expired")}
+		debit("opening"), debit("packs"), credit("expired"), debit("appstore")}
 }
 
 // BalanceAccount returns the ID of the asset account that holds the money

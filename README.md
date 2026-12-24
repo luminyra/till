@@ -6,16 +6,17 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/luminyra/till/sdk.svg)](https://pkg.go.dev/github.com/luminyra/till/sdk)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/doc/devel/release)
 
-till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout, on Alipay's cashier, or with WeChat; the provider tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
+till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what customers buy in your iOS and macOS apps through Apple's App Store, and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout, on Alipay's cashier, or with WeChat; the provider tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
 
 - **One Stripe account, several apps.** Each app has its own till keys, webhook and payments. Users of [ward](https://github.com/luminyra/ward) top up and read their own payments with their access tokens, or behind a gateway such as [quay](https://github.com/luminyra/quay).
 - **PaymentIntents and Checkout.** An order or a top-up is paid with a PaymentIntent, whose client secret goes to Stripe.js, or a Checkout Session, whose URL the customer opens. till never sees or stores card data.
 - **Alipay and WeChat Pay.** In CNY, Alipay's cashier for computers and phones, and WeChat Pay's Native QR code, H5 and JSAPI, through their APIs with till's own RSA2 and WECHATPAY2-SHA256-RSA2048 signatures. A till takes Stripe, the Chinese providers, or both, as it is configured.
+- **The App Store.** Credit packs and subscriptions sold inside an app with StoreKit. The app hands the signed transaction to till, which checks Apple's signature and reads the transaction from Apple; it is credited once, to the customer it was bought for, whether the app or Apple's notification tells of it first.
 - **Charged once.** Every request carries your idempotency key. till keeps it and forwards a key of its own to Stripe, so a retry, from any replica and after any failure, returns the first payment and makes no second charge.
 - **The provider is the truth.** Stripe's webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets; Alipay's notifications by RSA2, WeChat Pay's by its platform certificate or public key, their resources decrypted with the APIv3 key. till reads the payment from the provider's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks the providers about what no webhook settled.
 - **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard, or in the consoles of Alipay and WeChat Pay. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
 - **Books that balance.** Every payment, fee, refund, payout, dispute and change of credit is a transfer in [book](https://github.com/luminyra/book), in int64 minor units, posted once under an ID derived from Stripe's objects.
-- **Subscriptions.** Plans in the configuration, priced by Stripe Prices. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
+- **Subscriptions.** Plans in the configuration, priced by Stripe Prices or sold in the App Store. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
 - **Prepaid credit.** Top-ups and credit packs credit the customer. Backends grant credit, which may expire, spend it, or hold it for a job and capture what it used; holds expire by themselves. Spends use what expires first, then granted, then purchased credit. A refund of a top-up takes its credit back first and is refused once it is spent.
 - **Daily reconciliation.** Each day's Stripe balance transactions are matched against payments and refunds, and each day's Alipay and WeChat Pay trades are read back. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
@@ -27,7 +28,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay and keeps t
 
 ## Contents
 
-[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
+[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
 
 ## Status
 
@@ -51,7 +52,7 @@ till check -config deploy/till.toml        # validate the configuration
 till -config deploy/till.toml              # serve
 ```
 
-With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`. With Alipay or WeChat Pay, set `alipay.notify_url` and `wechatpay.notify_url` to the public URLs of `https://<till>/alipay/notify` and `https://<till>/wechatpay/notify`; till sends them with every trade, so nothing is set in their consoles but the keys.
+With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`. With Alipay or WeChat Pay, set `alipay.notify_url` and `wechatpay.notify_url` to the public URLs of `https://<till>/alipay/notify` and `https://<till>/wechatpay/notify`; till sends them with every trade, so nothing is set in their consoles but the keys. The App Store is set up as [below](#setting-it-up).
 
 From your backend, with the [SDK](sdk):
 
@@ -110,7 +111,7 @@ Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. 
 - **Metadata.** Up to 40 keys; till adds `till_payment`, `till_app`, `till_customer`, `till_purpose` and `till_reference` to Stripe's metadata. `till_payment` only finds a payment that has no PaymentIntent yet or has that one: another intent naming it is ignored.
 - **Amount check.** A payment is posted only when what the provider collected matches it: a Stripe PaymentIntent that succeeded must have received the payment's amount in its currency, and an Alipay or WeChat Pay trade must be paid for them. One that does not is logged as an error and refused with `TILL_PROVIDER_REJECTED`, and posts nothing. Checkout sessions are created with Adaptive Pricing off, so that Stripe collects the payment's own currency.
 - **Fees.** Stripe's fee is read from the charge's balance transaction and posted. A payment settled in another currency gets its fee reported by the reconciliation instead. Alipay's and WeChat Pay's fees are in their daily bills, and posted from them when the [bills are turned on](#the-bills-of-alipay-and-wechat-pay).
-- **Accounts.** A payment is posted to the account of its provider's money: `stripe:<CUR>`, `alipay:CNY` or `wechatpay:CNY`.
+- **Accounts.** A payment is posted to the account of its provider's money: `stripe:<CUR>`, `alipay:CNY`, `wechatpay:CNY` or `appstore:<CUR>`.
 
 ## Refunds
 
@@ -147,7 +148,7 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 
 ## Subscriptions
 
-Subscriptions are Stripe's alone: a till without Stripe fails `SubscriptionService` with `TILL_UNSUPPORTED`, and its configuration may list no plans. Each app lists its plans:
+This section is of the subscriptions that Stripe bills; those that customers make in an app are in [the App Store](#subscriptions-in-the-app-store). A till with neither fails `SubscriptionService` with `TILL_UNSUPPORTED`. Each app lists its plans:
 
 ```toml
 [[apps.plans]]
@@ -173,6 +174,107 @@ A subscription is `pending` until Stripe has it, then `incomplete` until the fir
 
 Stripe's subscription and invoice, read from its API, are the truth: a subscription that ended never comes back, and an invoice moves only from open to paid, void or uncollectible, so late or repeated webhooks change nothing. Each paid invoice becomes a `SUBSCRIPTION` payment whose `reference` is the subscription's ID, posted to `sales` with its fee as an order is. It can be refunded, and the reconciliation matches its charge. The poller asks Stripe about subscriptions that wait for something and about open invoices.
 
+A customer may have several subscriptions at Stripe, unless the app sells subscriptions in the App Store: then they have [one](#one-subscription-for-each-customer).
+
+## The App Store
+
+Apple takes the money for what is sold inside an app, with StoreKit, in the app. till starts nothing there: it learns of a purchase afterwards, from the app and from Apple, and then reads it from Apple's [App Store Server API](https://developer.apple.com/documentation/appstoreserverapi), which is the truth.
+
+```
+app  ──GetAppStoreAccount──▶ till: the customer's account token, the products
+app  ──Product.purchase(options: [.appAccountToken(token)])──▶ StoreKit, Apple
+app  ──SubmitAppStoreTransaction(jwsRepresentation)──▶ till ──Get Transaction Info──▶ Apple
+Apple ──App Store Server Notification V2──▶ till ──the same──▶ Apple
+till: payment succeeded → ledger, credit → event; the app calls transaction.finish()
+```
+
+| RPC | What it does |
+| --- | --- |
+| `GetAppStoreAccount` | The customer's `app_account_token`, a UUID that is theirs for good; the `products` to ask StoreKit for, with the pack and credit or the plan each sells; the `environment` till takes; and `open_subscription_id`. |
+| `SubmitAppStoreTransaction` | Takes the `jwsRepresentation` of a StoreKit transaction and returns the `payment` of a pack or the `subscription`. Handing it in again returns the same. |
+
+What the app does:
+
+1. Read `GetAppStoreAccount` before it sells. Do not sell when the app's `AppTransaction.environment` is not till's `environment`, nor a subscription while `open_subscription_id` is one that is not the App Store's.
+2. Give the token to every purchase. It is how till knows whose a transaction is; one without a token is nobody's and is refused.
+3. Hand in each transaction, those of `Transaction.updates` and `Transaction.unfinished` too, and call `finish()` once till has answered. On `TILL_PROVIDER_UNAVAILABLE` try again later. On `TILL_FORBIDDEN` the purchase was made by another customer of the app on the same device: leave it unfinished for them.
+
+till accepts a transaction only when its JWS is signed with ES256 by a certificate that goes back to one of [Apple's root certificates](https://www.apple.com/certificateauthority/), which are built in and never taken from the message, through certificates with Apple's marker extensions, valid now and, as Apple's OCSP responder says, not revoked: the checks of Apple's own [App Store Server Library](https://github.com/apple/app-store-server-library-node). Its bundle ID and environment must be the app's. Then the transaction that Apple's API gives counts, not the one handed in.
+
+- **Once.** A transaction is recorded under its ID, with a lock and a unique index over every app, so that it credits once however often, from wherever and at the same time it arrives. Handed in by another customer, it fails with `TILL_FORBIDDEN` and does not say whose it is.
+- **Packs.** A pack's `appstore_products` are consumables that sell it. The payment is a `TOP_UP` with flow `APP_STORE`, of what the customer paid in their storefront's currency, not the pack's `amount`; it credits the pack's `credit` for each of the transaction's quantity. `user_selectable` does not matter there: Apple sells a product to anyone. Free with an offer code, it credits all the same, with an amount of zero.
+- **Amounts.** Apple gives prices in [thousandths of the currency's unit](https://developer.apple.com/documentation/appstoreserverapi/price); till keeps the smallest unit, as Stripe counts it: 1990 USD is 199 cents, 300000 JPY is 300.
+- **Refunds.** Only Apple refunds: `RefundPayment` fails with `TILL_APP_STORE_MANAGED`, and customers ask in the app or at [reportaproblem.apple.com](https://reportaproblem.apple.com). till records what Apple gave back, in part or in full, as an external refund, and takes back the credit as [other external refunds](#refunds) do: when it was spent already, the money is still booked as refunded, no credit is taken, and a warning is logged. When Apple reverses a refund after a dispute, the refund becomes `CANCELED`, `refund.failed` tells of it with the reason `refund_reversed`, and the credit it took is given back.
+
+### Subscriptions in the App Store
+
+A plan's `appstore_products` are auto-renewable subscriptions of the app's one `subscription_group`; a plan may have a `stripe_price` too, or only those. `ListPlans` lists the plans that Stripe prices; the products of the App Store are in `GetAppStoreAccount`, and StoreKit has their prices.
+
+A subscription's state is that of [Get All Subscription Statuses](https://developer.apple.com/documentation/appstoreserverapi/get-all-subscription-statuses):
+
+| The App Store says | till's status | The customer |
+| --- | --- | --- |
+| 1, active, in a free trial | `TRIALING` | has the service |
+| 1, active | `ACTIVE` | has the service |
+| 4, in the Billing Grace Period | `PAST_DUE` | keeps the service while Apple tries to collect, when the grace period is on in App Store Connect |
+| 3, in billing retry | `UNPAID` | has not paid; Apple tries for up to 60 days, after which it is active again or expired |
+| 2, expired | `CANCELED` | has no service |
+| 5, revoked, as by a full refund | `CANCELED` | has no service |
+
+- **Renewals.** Every transaction that charged a period becomes an invoice, `PAID`, with its `SUBSCRIPTION` payment; a free period has an invoice of zero and no payment. An upgrade takes effect, and is charged, at once and changes the plan; a downgrade does at the next renewal, and until then nothing shows it.
+- **It ends for good.** A canceled subscription never comes back, as everywhere in till. When the customer subscribes again, or Apple reverses the refund that revoked it, it is a new subscription with the same `app_store_original_transaction_id`.
+- **Theirs to change.** `CancelSubscription`, `ResumeSubscription` and `ChangeSubscription`, by backends and in the console alike, fail with `TILL_APP_STORE_MANAGED`: a server cannot do it at Apple. Send the customer to the subscription's `manage_url`, [apps.apple.com/account/subscriptions](https://apps.apple.com/account/subscriptions), or show `AppStore.showManageSubscriptions(in:)`. `cancel_at_period_end` is true once they turned the renewal off.
+- **Another customer.** An Apple Account has one subscription in a group. When it subscribes with the token of another customer of the app, the first customer's subscription ends in till and the other's begins.
+
+#### One subscription for each customer
+
+In an app that sells subscriptions in the App Store, a customer has at most one that has not ended, wherever it is billed. till enforces it in the transaction that starts one, under a lock of the customer, so that two started at once leave one:
+
+- `CreateSubscription` fails with `TILL_SUBSCRIPTION_EXISTS` while there is another, also one at Stripe that waits for its first payment: cancel that first.
+- A purchase in the App Store ends the customer's subscriptions at Stripe that were never paid. Beside one that was paid it is refused with `TILL_SUBSCRIPTION_EXISTS`. **Apple has the customer's money then**, and till cannot give it back: check `open_subscription_id` before selling. till logs an error; when the subscription at Stripe ends, handing the transaction in again starts the App Store's.
+
+Apps that sell no subscriptions in the App Store are as they were.
+
+### What is missed
+
+Apple sends a notification that till did not take five times more, over six and a half days, but [only once in the sandbox](https://developer.apple.com/documentation/appstoreservernotifications/responding-to-app-store-server-notifications). Every `payments.poll_after` till also reads Apple's [notification history](https://developer.apple.com/documentation/appstoreserverapi/get-notification-history) for those it did not take, from where it last read without a failure, up to 180 days back. The poller reads subscriptions whose period is over or whose payment failed, and the others once a day, with their whole new history. The daily reconciliation reads back the App Store payments of its days, records refunds, and reports `amount_mismatch` and `status_mismatch`.
+
+### The books
+
+`appstore:<CUR>` holds what customers paid Apple, taxes included, less what Apple gave back: `sales` gets the full price. Apple's commission, the taxes it withholds, currency conversion and its payouts are in no answer of the API but only in the [financial reports](https://developer.apple.com/help/app-store-connect/getting-paid/download-financial-reports) of App Store Connect, monthly, and Apple says [not to use the API's prices for revenue](https://developer.apple.com/documentation/appstoreserverapi/jwstransactiondecodedpayload). So till posts no fee for these payments (`fee` stays 0, which means unknown, not free) and no payout, and the balance of `appstore:<CUR>` only grows. Take proceeds from Apple's reports, not from till.
+
+### Setting it up
+
+```toml
+[appstore]                                          # App Store Connect → Users and Access → Integrations → In-App Purchase
+issuer_id = "57246542-96fe-1a63-e053-0824d011072a"
+key_id = "2X9R4HXF34"
+private_key_file = "/etc/till/appstore/AuthKey.p8"
+environment = "production"                          # or "sandbox"
+
+[[apps]]
+id = "shop"
+appstore = { bundle_id = "com.example.shop", apple_id = 1234567890, subscription_group = "20990001" }
+# in a pack: appstore_products = ["points.100"]; in a plan: appstore_products = ["pro.month", "pro.year"]
+```
+
+In App Store Connect, set the app's App Store Server Notifications URL, **version 2**, to `https://<till>/appstore/notify`. `till check` proves that Apple takes the key for each bundle ID; it cannot check product IDs or the group.
+
+**A till is of one environment.** Purchases of TestFlight, developers and App Review are in the sandbox, where nobody pays, also in the version that is later released. A production till refuses them, so that they never become real credit. Run a second till with its own database and `environment = "sandbox"`, set its URL as the sandbox URL in App Store Connect, and have the app choose by `AppTransaction.environment`; without it, App Review cannot complete a purchase.
+
+### Testing with a real app
+
+The tests and [the fake](#a-fake-app-store-for-development-and-tests) follow Apple's documentation; only the sandbox proves that Apple does. Before going live, with a sandbox till that Apple reaches, an app with the products in App Store Connect, and a [Sandbox Apple Account](https://developer.apple.com/help/app-store-connect/test-in-app-purchases/overview-of-testing-in-sandbox):
+
+1. `till check -config sandbox.toml` says `App Store ok`.
+2. Buy a pack with the token of `GetAppStoreAccount` and hand it in: one payment, of the storefront's price, and the credit once. Hand it in again, and as another customer.
+3. Buy another and do not hand it in: Apple's notification credits it (`till.provider.notifications` with `provider=appstore`).
+4. Stop till, buy, start it: within `payments.poll_after` it is credited from the history.
+5. Subscribe, let it renew (a month lasts minutes there), upgrade, downgrade, turn the renewal off at `manage_url`, let it expire, and subscribe again. Compare each state with the table above.
+6. Turn on Billing Grace Period and failing renewals for the account, and see `PAST_DUE`, `UNPAID` and the recovery.
+7. Ask for a refund with `beginRefundRequest(in:)`, and see the refund and the credit taken back; also once the credit was spent.
+8. Compare `appstore:<CUR>` after the first month in production with Apple's financial report.
+
 ## Pushes
 
 With `push.enabled`, till tells a customer's connected devices at once when their credit, a payment or a subscription changes. It delivers through [pier](https://github.com/luminyra/pier)'s SDK, over pier's routes and node inboxes in NATS, to user `<app>:<customer>`, with a moor `Push` frame whose payload is protobuf:
@@ -195,8 +297,8 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `payment.failed` | An attempt to pay failed. |
 | `payment.canceled` | A payment was canceled, expired or abandoned. |
 | `payment.disputed` | The customer disputed the charge. |
-| `refund.succeeded`, `refund.failed` | A refund settled. |
-| `subscription.created` | Stripe has the subscription. |
+| `refund.succeeded`, `refund.failed` | A refund settled; `refund.failed`, with the status `canceled`, also when the App Store [reversed](#the-app-store) one that had succeeded. |
+| `subscription.created` | Stripe has the subscription, or till learned of one in the App Store. |
 | `subscription.updated` | Its status, plan, period, trial or cancellation changed. |
 | `subscription.canceled` | It ended: canceled or never paid. |
 | `subscription.trial_ending` | Its trial ends within three days, as Stripe warns, and it is still trialing: remind the customer. Once per warning. |
@@ -305,6 +407,7 @@ See [web/README.md](web/README.md) for the app in ward, building and deploying.
 | `POST /v1/subscriptions`, `GET /v1/subscriptions/{id}`, `GET /v1/subscriptions` | `CreateSubscription`, `GetSubscription`, `ListSubscriptions` | backends; users for their own |
 | `POST /v1/subscriptions/{id}:cancel`, `:resume`, `:change` | `CancelSubscription`, `ResumeSubscription`, `ChangeSubscription` | backends; users for their own |
 | `GET /v1/subscriptions/{subscription_id}/invoices` | `ListInvoices` | backends; users for their own |
+| `GET /v1/app-store/account`, `POST /v1/app-store/transactions` | `GetAppStoreAccount`, `SubmitAppStoreTransaction` | backends; users for their own |
 
 Backends send `Authorization: Bearer till_sk_…`. Users send ward's access token, or come through a gateway that signs `Identity-*` headers with `auth.gateway_secrets`.
 
@@ -320,20 +423,22 @@ Errors carry a reason in domain `till.luminyra.dev`:
 | `TILL_NOT_FOUND` | NotFound / 404 |
 | `TILL_FORBIDDEN` | PermissionDenied / 403 |
 | `TILL_IDEMPOTENCY_CONFLICT` | AlreadyExists / 409 |
-| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED`, `TILL_PROVIDER_REJECTED`, `TILL_UNSUPPORTED` | FailedPrecondition / 400 |
+| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED`, `TILL_PROVIDER_REJECTED`, `TILL_UNSUPPORTED`, `TILL_APP_STORE_MANAGED`, `TILL_SUBSCRIPTION_EXISTS` | FailedPrecondition / 400 |
 | `TILL_STRIPE_UNAVAILABLE`, `TILL_PROVIDER_UNAVAILABLE` | Unavailable / 503: retry with the same key |
 
-`TILL_PROVIDER_*` are Alipay's and WeChat Pay's; `TILL_UNSUPPORTED` is a flow, or subscriptions, of a provider the till is not configured with.
+`TILL_PROVIDER_*` are Alipay's, WeChat Pay's and the App Store's; `TILL_UNSUPPORTED` is a flow, or subscriptions, of a provider the till is not configured with, or an App Store purchase of the other environment or of a kind till does not take. `TILL_APP_STORE_MANAGED` is for the customer to do at Apple.
 
 ## Configuration
 
-TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml). Each of `[stripe]`, `[alipay]` and `[wechatpay]` is optional, but one is needed; a section that is set is checked whole, so partial credentials fail `till check` and the start.
+TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml). Each of `[stripe]`, `[alipay]`, `[wechatpay]` and `[appstore]` is optional, but one is needed; a section that is set is checked whole, so partial credentials fail `till check` and the start.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `apps[].id`, `keys`, `webhook`, `top_up` | | Each app: its ward ID, till keys, webhook and the top-ups users may start. |
 | `apps[].webhook.enabled`, `url`, `secrets`, `types` | off | The app's webhook. Off, nothing is sent to it and its URL and secrets are not checked; on, `url` must be http or https and each secret `whsec_` and base64 of at least 16 bytes. |
 | `apps[].plans[].id`, `name`, `stripe_price`, `trial_days`, `user_selectable` | | The app's plans: a recurring Stripe Price each, a trial of up to 730 days, and whether users may choose it. |
+| `apps[].plans[].appstore_products`, `apps[].packs[].appstore_products` | | The product IDs of App Store Connect that sell the plan, auto-renewable subscriptions, or the pack, consumables. A plan with them may leave `stripe_price` out. |
+| `apps[].appstore.bundle_id`, `apple_id`, `subscription_group` | | The app in the App Store: its bundle ID, its Apple ID, needed in production, and the subscription group of its plans' products. |
 | `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
 | `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. Leave `[stripe]` out for a till without Stripe. |
@@ -354,6 +459,11 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `wechatpay.notify_url`, `notify_path` | , `/wechatpay/notify` | The public https URL of the path where WeChat Pay posts, for payments and refunds. |
 | `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`, and `wechat_mini_program` and `wechat_app`, which need their app IDs. |
 | `wechatpay.bills.enabled` | off | Read WeChat Pay's daily trade and fund flow bills in the reconciliation. |
+| `appstore.issuer_id`, `key_id`, `private_key` or `private_key_file` | | The In-App Purchase key of App Store Connect, which turns [the App Store](#the-app-store) on, and its `.p8`. |
+| `appstore.environment` | `production` | `production` or `sandbox`: whose purchases the till takes. |
+| `appstore.notify_path`, `timeout` | `/appstore/notify`, `30s` | Where Apple posts its notifications, on the HTTP listener. |
+| `appstore.ocsp_disabled` | off | Do not ask `http://ocsp.apple.com` whether Apple's certificates are revoked, for a till that cannot reach it. |
+| `appstore.base_url`, `root_cert_file` | | For tests alone: the fake's API and its root certificate, instead of Apple's. |
 | `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
 | `admin.console_app` | | The ID in ward of the [web console](#the-web-console)'s app, not one of `apps`. Turns the admin API on; needs `auth.issuer`. |
@@ -374,7 +484,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 
 ## Operating till
 
-- **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay and WeChat Pay on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
+- **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay, WeChat Pay and the App Store on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
 - **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
 - **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
 - **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
@@ -382,7 +492,12 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 
 ## Limitations
 
-- One Stripe account, no Stripe Connect; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
+- **The App Store's proceeds are not in till.** Its commission, taxes, conversion and payouts are only in Apple's financial reports, which till does not read; see [the books](#the-books). `appstore:<CUR>` is therefore never reconciled with a bank account, and `payments.currencies` does not bound its currencies, which are the storefronts'.
+- Of the App Store, till takes consumables and auto-renewable subscriptions that the customer bought for themselves: no non-consumables, non-renewing subscriptions, Family Sharing, subscription bundles, or purchases of several seats. For a monthly plan with a 12-month commitment it books what each month's transaction says. An app has one bundle ID and one subscription group.
+- Apple does not tell of a prorated refund of an upgrade unless the old transaction says it was revoked; till books what the transaction says. Credit of a pack that was free is not taken back when Apple revokes it.
+- `CONSUMPTION_REQUEST` is not answered: Apple wants [the customer's consent](https://developer.apple.com/documentation/appstoreserverapi/send-consumption-information), which till does not know. Purchases made outside the app without a token, as by redeeming an offer code in the App Store, are refused; till does not call Set App Account Token.
+- A downgrade that waits for the next renewal is not shown, and `subscription.trial_ending` is not sent for the App Store.
+- One Stripe account, no Stripe Connect; one App Store Connect key, in one environment; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
 - Alipay and WeChat Pay take CNY alone. Their fees and withdrawals are posted from their bills alone, the day after, and only when the bills are turned on. With the bills off, a refund made in their consoles is recorded only if the provider notifies till of it; if several Alipay refunds of one payment have no number, only the first is recorded and the others are reported.
 - Of WeChat Pay's accounts the bills are of the basic one; bills in its old format, without 应结订单金额, are refused. Coupons that the merchant pays for are reported, not posted, and so is what orders that are not till's cost.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
@@ -406,7 +521,7 @@ make web-check     # lint, types, tests and build of the web console, with Node 
 
 The use cases are in `internal/service`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/notify` turns the events into webhooks and outbox messages.
 
-The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/alipay/alipaytest`) and WeChat Pay (`internal/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted.
+The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/alipay/alipaytest`) and WeChat Pay (`internal/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The fake App Store (`internal/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
 
 ### A fake Alipay and WeChat Pay for development and tests
 
@@ -432,6 +547,30 @@ On its first start it makes its keys in `-keys-dir` (the application's and Alipa
 | `POST /fake/alipay/trades/<out_trade_no>/refund`, `POST /fake/wechatpay/orders/<out_trade_no>/refund` with `amount=<fen>` | Refunds a paid trade as the merchant's console does, without till, and posts the notification. |
 
 When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID. The bills of a day, with a fee of 0.60%, come when the providers' would: the day after, from 9:00 or 10:00 in China.
+
+### A fake App Store for development and tests
+
+`cmd/appstore-fake` serves the App Store fake over HTTP, so that a development platform sells packs and subscriptions as an app would, without an app. **It is not the App Store and never for production:** nobody pays, and only a till that is given its root certificate, which `till` refuses together with Apple's API, believes it.
+
+```sh
+go run ./cmd/appstore-fake -addr :12113 -public-url http://127.0.0.1:12113 -keys-dir ./appstore-fake \
+  -notify-url http://127.0.0.1:8080/appstore/notify \
+  -product points.100=1990:USD -product pro.month=9990:USD:720h -product max.month=19990:USD:720h
+cat ./appstore-fake/till.toml >> till.toml     # [appstore], pointed at the fake; it says what the app needs
+docker build -f Dockerfile --target appstore-fake ..   # its image, from the workspace root
+```
+
+A product is `id=price:CUR`, the price in thousandths as Apple has it, and for a subscription `:period`. Each flag may come from an `APPSTORE_FAKE_` variable instead (`APPSTORE_FAKE_PRODUCTS` separated by commas). It serves:
+
+| Path | What |
+| --- | --- |
+| `/inApps/...`, `/ocsp` | The App Store Server API and the OCSP responder, as till calls them. |
+| `POST /fake/purchases` with `product`, `token` and, if you like, `quantity`, `account`, `trial=true` | Buys as StoreKit does, with the `app_account_token` of `GetAppStoreAccount`, and returns `signed_transaction`, which the app would hand in. |
+| `POST /fake/transactions/<id>/refund` with `percent`, `/reverse-refund` | Refunds as Apple does, or takes that back. |
+| `POST /fake/subscriptions/<original>/renew`, `/grace`, `/fail`, `/expire`, `/cancel`, `/resume`, `/upgrade` with `product` | What befalls a subscription. |
+| `GET /fake/transactions` | Every transaction. |
+
+Each change posts its signed notification to `-notify-url` half a second later, again for about a minute while till does not take it, and leaves it to the notification history after. Purchases are kept in memory, the keys in `-keys-dir`.
 
 ### A fake Stripe for local platforms
 

@@ -127,7 +127,7 @@ type SubscriptionSearch struct {
 func (s *Store) SearchSubscriptions(ctx context.Context, q SubscriptionSearch) ([]domain.Subscription, error) {
 	var w where
 	if q.Text != "" {
-		w.add(`(id = @text OR customer = @text OR reference = @text OR stripe_subscription = @text)`, cask.Args{"text": q.Text})
+		w.add(`(id = @text OR customer = @text OR reference = @text OR stripe_subscription = @text OR app_store_original = @text)`, cask.Args{"text": q.Text})
 	}
 	w.eq("app", q.App)
 	w.eq("status", q.Status)

@@ -1,5 +1,5 @@
 // Package service is what till does: it takes payments and refunds through
-// Stripe, Alipay and WeChat Pay, bills subscriptions through Stripe
+// Stripe, Alipay and WeChat Pay, records those made in the App Store, bills subscriptions through Stripe
 // Billing, follows them to the end by webhook, notification and polling,
 // posts every movement of money to the ledger, keeps customers' prepaid
 // credit, reconciles the providers with the ledger each day, and tells
@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/event"
+	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
@@ -42,6 +43,8 @@ type App struct {
 	Plans []domain.Plan
 	// Packs are the credit packs the app sells.
 	Packs []domain.Pack
+	// AppStore is the app in the App Store; nil for an app without one.
+	AppStore *AppStoreApp
 }
 
 // Config configures the service.
@@ -73,7 +76,8 @@ type Metrics interface {
 	PaymentSucceeded(ctx context.Context, app, currency string, amount int64)
 	RefundSucceeded(ctx context.Context, app, currency string, amount int64)
 	StripeEvent(ctx context.Context, typ, outcome string)
-	// Notification observes a notification of Alipay or WeChat Pay.
+	// Notification observes a notification of Alipay, WeChat Pay or the App
+	// Store.
 	Notification(ctx context.Context, provider, outcome string)
 	Reconciled(ctx context.Context, status string, problems int)
 }
@@ -84,7 +88,9 @@ type Service struct {
 	store  *store.Store
 	ledger *book.Ledger
 	// stripe is nil without a Stripe account.
-	stripe   *stripe.Client
+	stripe *stripe.Client
+	// appstore is nil without the App Store.
+	appstore *appstore.Client
 	channels map[domain.Provider]provider.Channel
 	bills    map[domain.Provider]bool
 	cfg      Config
@@ -126,6 +132,9 @@ type Deps struct {
 	// Stripe, when set, takes the payments of the Stripe flows and bills
 	// the subscriptions.
 	Stripe *stripe.Client
+	// AppStore, when set, reads the purchases that customers make in the
+	// apps that have an AppStore.
+	AppStore *appstore.Client
 	// Channels take the payments of the other providers' flows, one per
 	// provider.
 	Channels []provider.Channel
@@ -165,7 +174,7 @@ func New(d Deps, cfg Config) *Service {
 	for _, ch := range d.Channels {
 		channels[ch.Provider()] = ch
 	}
-	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, channels: channels, cfg: cfg,
+	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, appstore: d.AppStore, channels: channels, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push,
 		audit: d.Audit, reconciles: make(chan reconcileRun, maxReconcileRuns)}
 	s.bills = map[domain.Provider]bool{}

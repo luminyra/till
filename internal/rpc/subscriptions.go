@@ -181,7 +181,8 @@ func SubscriptionProto(s domain.Subscription) *paymentv1.Subscription {
 		CurrentPeriodEnd: timestamp(s.CurrentPeriodEnd), TrialEnd: timestamp(s.TrialEnd),
 		CancelAtPeriodEnd: s.CancelAtPeriodEnd, CancelTime: timestamp(s.CanceledAt), ClientSecret: s.ClientSecret,
 		CheckoutUrl: s.CheckoutURL, LatestInvoiceId: s.LatestInvoice, StripeSubscriptionId: s.StripeSubscription,
-		CreateTime: timestamp(s.CreatedAt), UpdateTime: timestamp(s.UpdatedAt),
+		CreateTime: timestamp(s.CreatedAt), UpdateTime: timestamp(s.UpdatedAt), Provider: providerProto(s.Provider),
+		ManageUrl: s.ManageURL(), AppStoreOriginalTransactionId: s.AppStoreOriginal,
 	}
 }
 
@@ -193,6 +194,7 @@ func InvoiceProto(i domain.Invoice) *paymentv1.Invoice {
 		PeriodStart: timestamp(i.PeriodStart), PeriodEnd: timestamp(i.PeriodEnd), HostedInvoiceUrl: i.HostedURL,
 		AttemptCount: int32(i.AttemptCount), NextAttemptTime: timestamp(i.NextAttemptAt),
 		StripeInvoiceId: i.StripeInvoice, CreateTime: timestamp(i.CreatedAt), PaidTime: timestamp(i.PaidAt),
+		AppStoreTransactionId: i.AppStoreTransaction,
 	}
 }
 

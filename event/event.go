@@ -35,10 +35,12 @@ const (
 	PaymentDisputed Type = "payment.disputed"
 	// RefundSucceeded tells that a refund returned money to the customer.
 	RefundSucceeded Type = "refund.succeeded"
-	// RefundFailed tells that a refund could not be made, or was canceled.
+	// RefundFailed tells that a refund could not be made, or was canceled,
+	// also after it succeeded: the App Store reverses one after a dispute.
 	RefundFailed Type = "refund.failed"
-	// SubscriptionCreated tells that a subscription reached Stripe: it
-	// waits for its first payment, or is in its trial, or is paid for.
+	// SubscriptionCreated tells that a subscription reached Stripe, or was
+	// made in the App Store: it waits for its first payment, or is in its
+	// trial, or is paid for.
 	SubscriptionCreated Type = "subscription.created"
 	// SubscriptionUpdated tells that a subscription changed: its status,
 	// plan, period, or whether it ends with its period.
@@ -160,10 +162,10 @@ type Payment struct {
 	Disputed       bool              `json:"disputed"`
 	// StripePaymentIntentID is the PaymentIntent that paid it.
 	StripePaymentIntentID string `json:"stripe_payment_intent_id,omitempty"`
-	// Provider is stripe, alipay or wechatpay.
+	// Provider is stripe, alipay, wechatpay or appstore.
 	Provider string `json:"provider,omitempty"`
 	// ProviderTradeID is the trade of Alipay, trade_no, or WeChat Pay,
-	// transaction_id, that paid it.
+	// transaction_id, or the transaction of the App Store that paid it.
 	ProviderTradeID string `json:"provider_trade_id,omitempty"`
 	// Pack is the credit pack the payment buys, which credits Credit in
 	// CreditCurrency.
@@ -208,6 +210,13 @@ type Subscription struct {
 	CanceledAt           time.Time `json:"canceled_at,omitzero"`
 	StripeSubscriptionID string    `json:"stripe_subscription_id,omitempty"`
 	CreatedAt            time.Time `json:"created_at"`
+	// Provider is stripe or appstore.
+	Provider string `json:"provider,omitempty"`
+	// ManageURL is the page where the customer cancels or changes one that
+	// till cannot, as Apple's for the App Store.
+	ManageURL string `json:"manage_url,omitempty"`
+	// AppStoreOriginalTransactionID is Apple's ID of it.
+	AppStoreOriginalTransactionID string `json:"app_store_original_transaction_id,omitempty"`
 }
 
 // Invoice is an invoice of a subscription as an event tells of it.
@@ -230,6 +239,9 @@ type Invoice struct {
 	StripeInvoiceID string    `json:"stripe_invoice_id,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	PaidAt          time.Time `json:"paid_at,omitzero"`
+	// AppStoreTransactionID is the transaction with which the App Store
+	// charged the period.
+	AppStoreTransactionID string `json:"app_store_transaction_id,omitempty"`
 }
 
 // ErrMalformed marks a body that is not an event, which no retry can handle:

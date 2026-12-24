@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Subscription`: `Provider`, `ManageURL` and `AppStoreOriginalTransactionID`. `Invoice`: `AppStoreTransactionID`. `Payment.Provider` may be `appstore`. `RefundFailed` also tells of a refund that had succeeded and that the App Store reversed; its status is `canceled`.
+
 ## [0.1.0] - 2026-12-23
 
 Released as `event/v0.1.0`.

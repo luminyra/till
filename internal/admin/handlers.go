@@ -171,7 +171,7 @@ func (s *Server) payments(r *http.Request, _ caller) (any, error) {
 		Text: q.text("q"), App: q.text("app"), Customer: q.text("customer_id"), Currency: q.currency(),
 		Status: q.oneOf("status", string(domain.Pending), string(domain.RequiresPayment), string(domain.RequiresAction),
 			string(domain.Processing), string(domain.Succeeded), string(domain.Canceled)),
-		Provider: q.oneOf("provider", string(domain.Stripe), string(domain.Alipay), string(domain.WeChatPay)),
+		Provider: q.oneOf("provider", string(domain.Stripe), string(domain.Alipay), string(domain.WeChatPay), string(domain.AppStore)),
 		Disputed: q.flag("disputed"), From: q.time("from"), To: q.time("to"), Before: q.before(), Limit: q.size(),
 	}
 	if q.err != nil {

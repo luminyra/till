@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/luminyra/till/internal/domain"
@@ -36,7 +37,7 @@ func (s *Service) RefreshPrices(ctx context.Context) error {
 	var errs []error
 	for _, app := range s.cfg.Apps {
 		for _, plan := range app.Plans {
-			if seen[plan.StripePrice] {
+			if plan.StripePrice == "" || seen[plan.StripePrice] {
 				continue
 			}
 			seen[plan.StripePrice] = true
@@ -102,14 +103,18 @@ func (s *Service) planOfPrice(app, price string) string {
 	return ""
 }
 
-// Plans lists the plans of the caller's app that Stripe priced: all of them
+// Plans lists the plans of the caller's app that Stripe priced, not those
+// that only the App Store sells, whose prices StoreKit has: all of them
 // for a backend, those users may choose for a user. When prices are
 // missing it asks Stripe again first.
 func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
+	if s.stripe == nil && s.appstore != nil {
+		return nil, nil
+	}
 	if err := s.billing(); err != nil {
 		return nil, err
 	}
-	plans := s.cfg.Apps[c.App].Plans
+	plans := slices.DeleteFunc(slices.Clone(s.cfg.Apps[c.App].Plans), func(p domain.Plan) bool { return p.StripePrice == "" })
 	for _, p := range plans {
 		if _, ok := s.prices.Load(p.StripePrice); !ok {
 			if err := s.RefreshPrices(ctx); err != nil {

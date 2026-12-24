@@ -359,9 +359,16 @@ func (s *Subscription) Apply(st SubscriptionState, now time.Time, invoice func(S
 		s.ClientSecret = ""
 	}
 	changed := s.looked(old, now)
+	s.tellChanges(old, old.StripeSubscription == "", now)
+	return changed, nil
+}
+
+// tellChanges records the events of a change of the subscription since old,
+// which its provider did not have yet when created is set.
+func (s *Subscription) tellChanges(old Subscription, created bool, now time.Time) {
 	var events []event.Type
 	switch {
-	case old.StripeSubscription == "" && !old.Status.Final():
+	case created && !old.Status.Final():
 		events = append(events, event.SubscriptionCreated)
 	case updated(old, *s) && !(s.Status.Final() && !old.Status.Final()):
 		events = append(events, event.SubscriptionUpdated)
@@ -372,7 +379,6 @@ func (s *Subscription) Apply(st SubscriptionState, now time.Time, invoice func(S
 	for _, t := range events {
 		s.Tell(t, now)
 	}
-	return changed, nil
 }
 
 // ApplySession brings a subscription of the checkout flow up to what
@@ -440,5 +446,6 @@ func updated(a, b Subscription) bool {
 func subscriptionChanged(a, b Subscription) bool {
 	return updated(a, b) || a.StripeSubscription != b.StripeSubscription || a.StripeCheckoutSession != b.StripeCheckoutSession ||
 		a.CheckoutURL != b.CheckoutURL || a.ClientSecret != b.ClientSecret || a.LatestInvoice != b.LatestInvoice ||
-		a.StripePrice != b.StripePrice || a.StripeItem != b.StripeItem || a.StripeCustomer != b.StripeCustomer
+		a.StripePrice != b.StripePrice || a.StripeItem != b.StripeItem || a.StripeCustomer != b.StripeCustomer ||
+		a.AppStoreOriginal != b.AppStoreOriginal
 }

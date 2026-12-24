@@ -22,8 +22,10 @@ import (
 	till "github.com/luminyra/till/sdk"
 	"github.com/luminyra/trans/rpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 const key = "till_sk_0123456789abcdefghijklmnopqrstuv"
@@ -60,6 +62,7 @@ func TestClient(t *testing.T) {
 	paymentv1.RegisterPaymentServiceServer(s, server{})
 	paymentv1.RegisterCreditServiceServer(s, server{})
 	paymentv1.RegisterSubscriptionServiceServer(s, server{})
+	paymentv1.RegisterAppStoreServiceServer(s, paymentv1.UnimplementedAppStoreServiceServer{})
 	go func() { _ = s.Serve(lis) }()
 	defer s.Stop()
 	for _, bad := range []till.ClientConfig{{Key: key}, {Address: "x:1", Key: "sk_live"}} {
@@ -88,6 +91,9 @@ func TestClient(t *testing.T) {
 	sub, err := c.Subscriptions.GetSubscription(t.Context(), &paymentv1.GetSubscriptionRequest{Id: "sub_1"})
 	if err != nil || sub.Id != "sub_1" || sub.Reference != "Bearer "+key {
 		t.Fatalf("subscription call %v, %v", sub, err)
+	}
+	if _, err := c.AppStore.GetAppStoreAccount(t.Context(), &paymentv1.GetAppStoreAccountRequest{}); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("App Store call: %v", err)
 	}
 	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {

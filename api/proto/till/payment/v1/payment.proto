@@ -157,8 +157,11 @@ service CreditService {
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
-// Subscriptions are Stripe's alone: a till without Stripe fails every call
-// with TILL_UNSUPPORTED.
+// A till without Stripe fails every call that needs it with
+// TILL_UNSUPPORTED. Subscriptions that customers make in Apple's App Store,
+// with AppStoreService, are listed here with the others; only the customer
+// changes, cancels and resumes them, at their manage_url, and the calls that
+// would fail with TILL_APP_STORE_MANAGED.
 service SubscriptionService {
   // ListPlans lists the plans of the caller's app.
   rpc ListPlans(ListPlansRequest) returns (ListPlansResponse) {
@@ -229,6 +232,35 @@ service SubscriptionService {
   }
 }
 
+// AppStoreService takes the purchases that customers make with StoreKit in
+// an iOS or macOS app: credit packs and subscriptions. Apple takes the money.
+// Before it buys, the app reads the customer's account token and gives it to
+// StoreKit; after, it hands the signed transaction to till, which reads it
+// from Apple, credits the pack or records the subscription, once, and then
+// finishes the transaction. An app that did not get to it is no loss: Apple
+// also notifies till. A till or an app without the App Store fails every call
+// with TILL_UNSUPPORTED.
+service AppStoreService {
+  // GetAppStoreAccount returns the app account token of a customer, which is
+  // theirs for good, and the products that they may buy.
+  rpc GetAppStoreAccount(GetAppStoreAccountRequest) returns (AppStoreAccount) {
+    option (google.api.http) = {get: "/v1/app-store/account"};
+    option (trans.v1.access) = {};
+  }
+
+  // SubmitAppStoreTransaction hands in a transaction that StoreKit gave the
+  // app. Handing one in again, or after Apple told till of it, returns the
+  // same payment or subscription. One bought with another customer's token
+  // fails with TILL_FORBIDDEN: do not finish it, it is theirs.
+  rpc SubmitAppStoreTransaction(SubmitAppStoreTransactionRequest) returns (SubmitAppStoreTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/app-store/transactions"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+}
+
 // Purpose says what a payment pays for.
 enum Purpose {
   PURPOSE_UNSPECIFIED = 0;
@@ -276,6 +308,9 @@ enum Flow {
   // WeChat Pay in a mobile app: pass wechat_app to WeChat's OpenSDK as a
   // PayReq. CNY only.
   FLOW_WECHAT_APP = 10;
+  // A purchase in Apple's App Store, made in the app with StoreKit and
+  // handed in with SubmitAppStoreTransaction. Nothing is created with it.
+  FLOW_APP_STORE = 11;
 }
 
 // Provider is who takes the money of a payment.
@@ -284,6 +319,7 @@ enum Provider {
   PROVIDER_STRIPE = 1;
   PROVIDER_ALIPAY = 2;
   PROVIDER_WECHATPAY = 3;
+  PROVIDER_APP_STORE = 4;
 }
 
 // WeChatJSAPIParams are the parameters of WeChat Pay's JSAPI and of a Mini
@@ -357,7 +393,8 @@ message Payment {
   // amount_refunded is what refunds that succeeded returned.
   int64 amount_refunded = 15;
   // fee is the provider's fee: Stripe's, once its balance transaction is
-  // known; Alipay's and WeChat Pay's, once a daily bill told till.
+  // known; Alipay's and WeChat Pay's, once a daily bill told till. It stays
+  // zero for the App Store, whose commission till does not learn.
   int64 fee = 16;
   // failure_code and failure_message tell why the last attempt to pay
   // failed, as Stripe said, until another attempt succeeds.
@@ -372,7 +409,7 @@ message Payment {
   Provider provider = 23;
   // provider_trade_id is the trade of Alipay, trade_no, or WeChat Pay,
   // transaction_id, once the customer paid. Their trades' out_trade_no is
-  // the payment's id.
+  // the payment's id. For the App Store it is the transaction's ID.
   string provider_trade_id = 24;
   // redirect_url is the page the customer opens: Alipay's cashier, or
   // WeChat Pay's H5 page, which lasts five minutes: call CreatePayment
@@ -704,7 +741,8 @@ message ListPlansResponse {
   repeated Plan plans = 1;
 }
 
-// SubscriptionStatus is where a subscription stands, as Stripe says.
+// SubscriptionStatus is where a subscription stands, as Stripe or the App
+// Store says.
 enum SubscriptionStatus {
   SUBSCRIPTION_STATUS_UNSPECIFIED = 0;
   // Recorded, but the provider has not been reached yet; till keeps trying.
@@ -715,9 +753,11 @@ enum SubscriptionStatus {
   SUBSCRIPTION_STATUS_TRIALING = 3;
   // Paid up.
   SUBSCRIPTION_STATUS_ACTIVE = 4;
-  // An invoice failed and Stripe is retrying it.
+  // An invoice failed and Stripe is retrying it; or a renewal failed and the
+  // App Store gives a grace period: keep up the service.
   SUBSCRIPTION_STATUS_PAST_DUE = 5;
-  // Stripe gave up retrying; the subscription stays but is not paid.
+  // Stripe gave up retrying; the subscription stays but is not paid. Or a
+  // renewal failed and the App Store retries it, without a grace period.
   SUBSCRIPTION_STATUS_UNPAID = 6;
   // Ended. A canceled subscription never comes back.
   SUBSCRIPTION_STATUS_CANCELED = 7;
@@ -752,6 +792,14 @@ message Subscription {
   string stripe_subscription_id = 15;
   google.protobuf.Timestamp create_time = 16;
   google.protobuf.Timestamp update_time = 17;
+  // provider bills it: Stripe, or the App Store.
+  Provider provider = 18;
+  // manage_url, when set, is the page where the customer cancels, resumes or
+  // changes it, which till cannot do: Apple's, for the App Store.
+  string manage_url = 19;
+  // app_store_original_transaction_id is Apple's ID of a subscription made
+  // in the App Store.
+  string app_store_original_transaction_id = 20;
 }
 
 message CreateSubscriptionRequest {
@@ -844,6 +892,9 @@ message Invoice {
   string stripe_invoice_id = 13;
   google.protobuf.Timestamp create_time = 14;
   google.protobuf.Timestamp paid_time = 15;
+  // app_store_transaction_id is the transaction with which the App Store
+  // charged the period, for a subscription made there.
+  string app_store_transaction_id = 16;
 }
 
 message ListInvoicesRequest {
@@ -856,6 +907,70 @@ message ListInvoicesRequest {
 message ListInvoicesResponse {
   repeated Invoice invoices = 1;
   string next_page_token = 2;
+}
+
+message GetAppStoreAccountRequest {
+  // customer_id is the customer who buys. A user leaves it empty.
+  string customer_id = 1;
+}
+
+// AppStoreEnvironment is one of the App Store's two worlds.
+enum AppStoreEnvironment {
+  APP_STORE_ENVIRONMENT_UNSPECIFIED = 0;
+  APP_STORE_ENVIRONMENT_PRODUCTION = 1;
+  // Where TestFlight, App Review and developers buy without paying.
+  APP_STORE_ENVIRONMENT_SANDBOX = 2;
+}
+
+message AppStoreAccount {
+  // app_account_token is the UUID to give every purchase of the customer:
+  // Product.PurchaseOption.appAccountToken. till knows whose a transaction is
+  // by it, and refuses one without.
+  string app_account_token = 1;
+  // products are those the app sells through till, to ask StoreKit for:
+  // StoreKit has their prices in the customer's storefront.
+  repeated AppStoreProduct products = 2;
+  // open_subscription_id is the customer's subscription that has not ended,
+  // whoever bills it. While it is set, sell no subscription, unless it is the
+  // App Store's own, which StoreKit changes: till would refuse a second one
+  // that the customer has paid.
+  string open_subscription_id = 3;
+  // environment is the one till takes purchases of. Do not sell when the
+  // app's AppTransaction is of the other.
+  AppStoreEnvironment environment = 4;
+}
+
+// AppStoreProduct is a product in App Store Connect that sells a credit pack
+// or a plan.
+message AppStoreProduct {
+  string product_id = 1;
+  // pack is the credit pack it sells, which credits credit in
+  // credit_currency for each one bought.
+  string pack = 2;
+  int64 credit = 3;
+  string credit_currency = 4;
+  // plan_id is the plan it sells, for a subscription.
+  string plan_id = 5;
+  // name is the pack's or the plan's.
+  string name = 6;
+}
+
+message SubmitAppStoreTransactionRequest {
+  // customer_id is the customer who bought. A user leaves it empty.
+  string customer_id = 1;
+  // signed_transaction is the jwsRepresentation of the StoreKit
+  // VerificationResult<Transaction>.
+  string signed_transaction = 2;
+}
+
+// SubmitAppStoreTransactionResponse has what the transaction bought. Finish
+// the transaction once it is here.
+message SubmitAppStoreTransactionResponse {
+  // payment is set for a credit pack. Its amount_refunded says what Apple
+  // gave back since.
+  Payment payment = 1;
+  // subscription is set for a subscription, as it stands now.
+  Subscription subscription = 2;
 }
 
 // The payloads of the Push frames till sends to a customer's connected

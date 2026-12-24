@@ -30,6 +30,9 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if sub.Status.Final() {
 		return sub, nil
 	}
+	if err := s.manages(sub, "cancel it"); err != nil {
+		return sub, err
+	}
 	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
 		return sub, err
 	}

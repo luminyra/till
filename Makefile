@@ -58,7 +58,7 @@ sdk-cover: ## Test the SDK module with the race detector and check its coverage
 cover: ## Check unit, integration and end-to-end coverage with the race detector
 	@set -eu; out=$$(mktemp); source=$$(mktemp); trap 'rm -f "$$out" "$$source"' EXIT; \
 	./scripts/integration.sh "$(GO)" -shuffle=on -coverpkg=./... -coverprofile="$$out"; \
-	awk '!/\.pb\.go:|stripetest|alipaytest|wechatpaytest/' "$$out" > "$$source"; \
+	awk '!/\.pb\.go:|stripetest|alipaytest|wechatpaytest|appstoretest/' "$$out" > "$$source"; \
 	$(GO) tool cover -func="$$source" | awk -v min="$(COVER_MIN)" '/^total:/ { print "source coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }'
 
 check: fmt-check tidy vet fix test sdk-cover cover ## Run the repository checks

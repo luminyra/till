@@ -27,13 +27,18 @@ const (
 	Year  Interval = "year"
 )
 
-// Plan is a price an app offers: configured in till, and priced by Stripe.
+// Plan is a price an app offers: configured in till, and priced by Stripe
+// or, inside an app, by the App Store.
 type Plan struct {
 	// ID is the app's name for the plan, such as pro-monthly.
 	ID   string
 	Name string
-	// StripePrice is the recurring Stripe Price the plan bills.
+	// StripePrice is the recurring Stripe Price the plan bills; empty for a
+	// plan sold in the App Store alone.
 	StripePrice string
+	// AppStoreProducts are the App Store's auto-renewable subscriptions that
+	// sell the plan.
+	AppStoreProducts []string
 	// TrialDays is the free trial of a new subscription.
 	TrialDays int
 	// UserSelectable lets users subscribe themselves to the plan.
@@ -53,7 +58,8 @@ var planPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 // and ._-.
 func ValidPlanID(s string) bool { return planPattern.MatchString(s) }
 
-// SubscriptionStatus is where a subscription stands, as Stripe says.
+// SubscriptionStatus is where a subscription stands, as Stripe or the App
+// Store says.
 type SubscriptionStatus string
 
 const (
@@ -102,10 +108,34 @@ type Subscription struct {
 	CancelAtPeriodEnd                              bool
 	CanceledAt                                     time.Time
 
+	// Provider bills it: Stripe or the App Store.
+	Provider Provider
+	// AppStoreOriginal is the original transaction by which the App Store
+	// knows it. A customer who subscribes again after it ended gets another
+	// subscription of till's with the same original transaction.
+	AppStoreOriginal string
+	// AppStoreSignedAt is when the App Store signed the state that the
+	// subscription has: an older one changes nothing.
+	AppStoreSignedAt time.Time
+
 	CreatedAt, UpdatedAt time.Time
-	// CheckedAt is when till last read the subscription from Stripe.
+	// CheckedAt is when till last read the subscription from its provider.
 	CheckedAt time.Time
 }
+
+// ManageURL returns the page where the customer manages a subscription that
+// till cannot change: Apple's, for one that the App Store bills.
+func (s Subscription) ManageURL() string {
+	if s.Provider == AppStore {
+		return AppStoreManageURL
+	}
+	return ""
+}
+
+// AppStoreManageURL is Apple's page of the customer's subscriptions, which
+// opens the App Store on their device:
+// https://developer.apple.com/documentation/storekit/handling-subscriptions-billing.
+const AppStoreManageURL = "https://apps.apple.com/account/subscriptions"
 
 // SubscriptionRequest is what an app asks to subscribe a customer to.
 type SubscriptionRequest struct {
@@ -160,7 +190,7 @@ func NewSubscription(app string, r SubscriptionRequest, now time.Time) Subscript
 	return Subscription{
 		Root: writ.NewRoot(NewID("sub")), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
 		Reference: r.Reference, Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
-		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, CreatedAt: now, UpdatedAt: now,
+		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, Provider: Stripe, CreatedAt: now, UpdatedAt: now,
 	}
 }
 
@@ -205,6 +235,9 @@ type Invoice struct {
 	PaymentID           string
 	StripeInvoice       string
 	StripePaymentIntent string
+	// AppStoreTransaction is the transaction that charged a period of a
+	// subscription of the App Store, which has no invoices of its own.
+	AppStoreTransaction string
 	AmountDue           int64
 	AmountPaid          int64
 	Currency            string

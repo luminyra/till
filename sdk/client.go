@@ -35,6 +35,10 @@ type Client struct {
 	// Subscriptions lists plans, and subscribes customers to them, changes,
 	// cancels and resumes their subscriptions and lists their invoices.
 	Subscriptions paymentv1.SubscriptionServiceClient
+	// AppStore returns customers' App Store account tokens and takes the
+	// transactions of what they bought in the app, for a backend that stands
+	// between the app and till.
+	AppStore paymentv1.AppStoreServiceClient
 }
 
 // Dial returns a client of the till that cfg names. It connects when first
@@ -68,7 +72,8 @@ func Connect(cfg ClientConfig, opts rpc.ClientOptions) (*Client, error) {
 func New(conn *grpc.ClientConn, key string) *Client {
 	cc := rpc.WithDefaultKey(conn, key)
 	return &Client{conn: conn, Payments: paymentv1.NewPaymentServiceClient(cc), Credits: paymentv1.NewCreditServiceClient(cc),
-		Subscriptions: paymentv1.NewSubscriptionServiceClient(cc)}
+		Subscriptions: paymentv1.NewSubscriptionServiceClient(cc),
+		AppStore:      paymentv1.NewAppStoreServiceClient(cc)}
 }
 
 // Close closes the connection.

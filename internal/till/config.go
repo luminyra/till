@@ -30,7 +30,7 @@ type Config struct {
 	Auth Auth `toml:"auth" env:"AUTH"`
 	// Stripe is the one Stripe account that takes the payments of the
 	// flows payment_intent and checkout, and bills the subscriptions. It
-	// may be left out when Alipay or WeChat Pay is configured.
+	// may be left out when another provider is configured.
 	Stripe Stripe `toml:"stripe" env:"STRIPE"`
 	// Alipay takes the payments of the flows alipay_page, alipay_wap and
 	// alipay_app.
@@ -38,6 +38,8 @@ type Config struct {
 	// WeChatPay takes the payments of the flows wechat_native, wechat_h5,
 	// wechat_jsapi, wechat_mini_program and wechat_app.
 	WeChatPay WeChatPay `toml:"wechatpay" env:"WECHATPAY"`
+	// AppStore reads what customers buy in apps from Apple's App Store.
+	AppStore AppStore `toml:"appstore" env:"APPSTORE"`
 	// Payments tunes the payments and the polling for what webhooks missed.
 	Payments Payments `toml:"payments" env:"PAYMENTS"`
 	// Reconciliation matches each day's balance transactions.
@@ -87,6 +89,9 @@ type App struct {
 	Plans []Plan `toml:"plans"`
 	// Packs are the credit packs the app sells.
 	Packs []Pack `toml:"packs"`
+	// AppStore is the app in the App Store, where its packs and plans with
+	// appstore_products are sold.
+	AppStore AppInStore `toml:"appstore"`
 }
 
 // Pack is a fixed amount of credit the app sells for a fixed price, bought
@@ -102,12 +107,17 @@ type Pack struct {
 	// default, or a currency of the app's own, three letters, such as PTS.
 	Credit         int64  `toml:"credit"`
 	CreditCurrency string `toml:"credit_currency"`
-	// UserSelectable lets users buy it themselves.
+	// UserSelectable lets users buy it themselves, but in the App Store,
+	// where its products are for sale to anyone.
 	UserSelectable bool `toml:"user_selectable"`
+	// AppStoreProducts are the consumables of App Store Connect that sell
+	// it, at Apple's price instead of Amount.
+	AppStoreProducts []string `toml:"appstore_products"`
 }
 
 // Plan is a plan an app offers. Its amount, currency and interval are its
-// Stripe price's, which till reads at start and every hour.
+// Stripe price's, which till reads at start and every hour. One without a
+// Stripe price is sold in the App Store alone.
 type Plan struct {
 	// ID is the app's name for it, 1 to 64 letters, digits and ._-.
 	ID   string `toml:"id"`
@@ -118,6 +128,9 @@ type Plan struct {
 	TrialDays int `toml:"trial_days"`
 	// UserSelectable lets users subscribe themselves to it.
 	UserSelectable bool `toml:"user_selectable"`
+	// AppStoreProducts are the auto-renewable subscriptions of App Store
+	// Connect that sell it, in the app's subscription group.
+	AppStoreProducts []string `toml:"appstore_products"`
 }
 
 // AppWebhook is where an app's events are posted, signed as Standard

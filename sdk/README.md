@@ -33,7 +33,19 @@ sub, err := client.Subscriptions.CreateSubscription(ctx, &paymentv1.CreateSubscr
 })
 // Give sub.ClientSecret to Stripe.js to pay the first invoice.
 ```
- `AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
+
+An iOS or macOS app may call till itself with the user's token. When the backend stands between, `client.AppStore` gives it the account token for StoreKit and takes the signed transaction of what the user bought:
+
+```go
+acc, err := client.AppStore.GetAppStoreAccount(ctx, &paymentv1.GetAppStoreAccountRequest{CustomerId: "user-42"})
+// The app: product.purchase(options: [.appAccountToken(acc.AppAccountToken)])
+got, err := client.AppStore.SubmitAppStoreTransaction(ctx, &paymentv1.SubmitAppStoreTransactionRequest{
+	CustomerId: "user-42", SignedTransaction: jws, // the VerificationResult's jwsRepresentation
+})
+// got.Payment credited a pack, or got.Subscription is under way: the app finishes the transaction.
+```
+
+`AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
 
 ## Hearing from till
 

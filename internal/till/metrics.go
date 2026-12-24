@@ -32,7 +32,7 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 		{&out.refunded, "till.refunds.succeeded", "{refund}", "Refunds that succeeded, by app and currency."},
 		{&out.returned, "till.refunds.amount", "{minor_unit}", "Amounts refunded, in minor units, by app and currency."},
 		{&out.events, "till.stripe.events", "{event}", "Stripe events received, by type and outcome."},
-		{&out.notifications, "till.provider.notifications", "{notification}", "Notifications of Alipay and WeChat Pay received, by provider and outcome."},
+		{&out.notifications, "till.provider.notifications", "{notification}", "Notifications of Alipay, WeChat Pay and the App Store received, by provider and outcome."},
 		{&out.reconciled, "till.reconciliations", "{day}", "Days reconciled, by status."},
 	}
 	for _, c := range counters {

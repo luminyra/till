@@ -22,7 +22,7 @@ func CheckPlans(ctx context.Context, cfg Config, out io.Writer) error {
 	var prices []string
 	for _, a := range cfg.Apps {
 		for _, p := range a.Plans {
-			if !slices.Contains(prices, p.StripePrice) {
+			if p.StripePrice != "" && !slices.Contains(prices, p.StripePrice) {
 				prices = append(prices, p.StripePrice)
 			}
 		}

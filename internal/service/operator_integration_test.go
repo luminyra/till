@@ -443,7 +443,7 @@ func TestOverviewAndSearch(t *testing.T) {
 		}
 	}
 	accounts, credit, err := e.svc.LedgerAccounts(e.ctx)
-	if err != nil || len(accounts) != 13 || len(credit) != 0 {
+	if err != nil || len(accounts) != 14 || len(credit) != 0 {
 		t.Fatalf("accounts %d, credit %+v, %v", len(accounts), credit, err)
 	}
 	entries, err := e.svc.LedgerEntries(e.ctx, "stripe:USD", 0, 2)

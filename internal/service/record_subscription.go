@@ -8,13 +8,17 @@ import (
 
 // RecordSubscription records a new subscription, before Stripe is asked
 // for it. One of the app under the same idempotency key fails with
-// cask.ErrConflict.
+// cask.ErrConflict, and one that the customer may not have beside another
+// with ErrSubscriptionExists.
 type RecordSubscription struct{ Subscription domain.Subscription }
 
 type recordSubscription struct{ s *Service }
 
 func (h recordSubscription) Handle(ctx context.Context, in RecordSubscription) (domain.Subscription, error) {
 	sub := in.Subscription
+	if err := h.s.oneSubscription(ctx, sub.App, sub.Customer, sub.IdempotencyKey); err != nil {
+		return domain.Subscription{}, err
+	}
 	if err := h.s.store.SaveSubscription(ctx, &sub); err != nil {
 		return domain.Subscription{}, err
 	}

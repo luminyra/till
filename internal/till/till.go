@@ -40,6 +40,7 @@ import (
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/admin"
+	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/push"
@@ -170,6 +171,11 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return srv.UsageError(err)
 	}
+	apple, err := newAppStore(cfg, ins.HTTPTransport(http.DefaultTransport),
+		retries.Retry("appstore", resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second}), now)
+	if err != nil {
+		return srv.UsageError(err)
+	}
 	metrics, err := newMetrics(ins.MeterProvider())
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
@@ -195,7 +201,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		return err
 	}
 	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Stripe: client, Channels: chans, Events: events, Now: now, Logger: logger, Metrics: metrics,
+		Store: store.New(db), Ledger: ledger, Stripe: client, AppStore: apple, Channels: chans, Events: events, Now: now, Logger: logger, Metrics: metrics,
 		Layers: []writ.Layer{otelwrit.Middleware(ins)}, Audit: auditor,
 	}
 	if pusher != nil {
@@ -254,7 +260,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
-		Handlers:        webhookHandlers(cfg, chans, svc, now, logger),
+		Handlers:        webhookHandlers(cfg, chans, apple, svc, now, logger),
 	})
 	if err := paymentv1.RegisterPaymentServiceTrans(server.Gateway(), &rpc.Payments{Service: svc, Auth: auth}); err != nil {
 		return err
@@ -263,6 +269,9 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		return err
 	}
 	if err := paymentv1.RegisterSubscriptionServiceTrans(server.Gateway(), &rpc.Subscriptions{Service: svc, Auth: auth}); err != nil {
+		return err
+	}
+	if err := paymentv1.RegisterAppStoreServiceTrans(server.Gateway(), &rpc.AppStore{Service: svc, Auth: auth}); err != nil {
 		return err
 	}
 	addrs["http"], addrs["grpc"] = server.HTTPAddr, server.GRPCAddr
@@ -319,7 +328,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if pusher != nil {
 		lifecycle.Add(srv.Serve("push", pusher))
 	}
-	if hasPlans(cfg) && client != nil {
+	if client != nil && plansOf(cfg, func(l Plan) bool { return l.StripePrice != "" }) {
 		lifecycle.Add(srv.Worker("prices", func(ctx context.Context) error { return refreshPrices(ctx, svc, logger) }))
 	}
 	lifecycle.Add(
@@ -339,7 +348,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 				}
 			}
 			logger.Info("serving", slog.Any("apps", cfg.AppIDs()), slog.Bool("users", auth.Verifier != nil),
-				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()),
+				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()), slog.Bool("appstore", apple != nil),
 				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled), slog.Bool("console", cfg.Admin.Enabled()))
 			if o.Started != nil {
 				o.Started(bound)
@@ -354,8 +363,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 }
 
 // webhookHandlers are the endpoints the providers post to: Stripe's
-// webhook, and Alipay's and WeChat Pay's notifications.
-func webhookHandlers(cfg Config, chans []provider.Channel, svc *service.Service, now func() time.Time, logger *slog.Logger) map[string]http.Handler {
+// webhook, and the notifications of Alipay, WeChat Pay and the App Store.
+func webhookHandlers(cfg Config, chans []provider.Channel, apple *appstore.Client, svc *service.Service, now func() time.Time, logger *slog.Logger) map[string]http.Handler {
 	out := map[string]http.Handler{}
 	if cfg.Stripe.Enabled() {
 		out["POST "+cfg.Stripe.WebhookPath] = &stripeWebhook{
@@ -370,6 +379,9 @@ func webhookHandlers(cfg Config, chans []provider.Channel, svc *service.Service,
 		}
 		out["POST "+path] = &notifications{channel: ch, service: svc, logger: logger}
 	}
+	if apple != nil {
+		out["POST "+cfg.AppStore.NotifyPath] = &appStoreNotifications{client: apple, service: svc, logger: logger}
+	}
 	return out
 }
 
@@ -382,14 +394,20 @@ func serviceConfig(cfg Config) service.Config {
 		}
 		plans := make([]domain.Plan, len(a.Plans))
 		for i, p := range a.Plans {
-			plans[i] = domain.Plan{ID: p.ID, Name: p.Name, StripePrice: p.StripePrice, TrialDays: p.TrialDays, UserSelectable: p.UserSelectable}
+			plans[i] = domain.Plan{ID: p.ID, Name: p.Name, StripePrice: p.StripePrice, TrialDays: p.TrialDays, UserSelectable: p.UserSelectable,
+				AppStoreProducts: p.AppStoreProducts}
 		}
 		packs := make([]domain.Pack, len(a.Packs))
 		for i, p := range a.Packs {
 			packs[i] = domain.Pack{ID: p.ID, Name: p.Name, Amount: p.Amount, Currency: strings.ToUpper(p.Currency), Credit: p.Credit,
-				CreditCurrency: strings.ToUpper(cmp.Or(p.CreditCurrency, p.Currency)), UserSelectable: p.UserSelectable}
+				CreditCurrency: strings.ToUpper(cmp.Or(p.CreditCurrency, p.Currency)), UserSelectable: p.UserSelectable,
+				AppStoreProducts: p.AppStoreProducts}
 		}
-		apps[a.ID] = service.App{TopUpCurrencies: currencies, TopUpMin: a.TopUp.Min, TopUpMax: a.TopUp.Max, Plans: plans, Packs: packs}
+		app := service.App{TopUpCurrencies: currencies, TopUpMin: a.TopUp.Min, TopUpMax: a.TopUp.Max, Plans: plans, Packs: packs}
+		if a.AppStore.Enabled() {
+			app.AppStore = &service.AppStoreApp{BundleID: a.AppStore.BundleID, Group: a.AppStore.SubscriptionGroup}
+		}
+		apps[a.ID] = app
 	}
 	currencies := make([]string, len(cfg.Payments.Currencies))
 	for i, c := range cfg.Payments.Currencies {
@@ -609,11 +627,6 @@ func eventRelay(cfg Config, box *outbox.Outbox, retries *otelresil.Metrics, logg
 		Claimer: box.Claimer(), Logger: logger,
 	})
 	return relay, closeNATS, nil
-}
-
-// hasPlans reports whether any app offers plans.
-func hasPlans(cfg Config) bool {
-	return slices.ContainsFunc(cfg.Apps, func(a App) bool { return len(a.Plans) > 0 })
 }
 
 // newPusher connects to pier's NATS, in the background, and returns the

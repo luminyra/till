@@ -9,3 +9,4 @@
 *.test
 bin/
 !internal/provider/testdata/*.pem
+!internal/appstore/testdata/*.pem

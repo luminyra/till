@@ -85,6 +85,8 @@ var statuses = map[string]int{
 	"TILL_STRIPE_REJECTED":      http.StatusUnprocessableEntity,
 	"TILL_PROVIDER_REJECTED":    http.StatusUnprocessableEntity,
 	"TILL_UNSUPPORTED":          http.StatusUnprocessableEntity,
+	"TILL_APP_STORE_MANAGED":    http.StatusUnprocessableEntity,
+	"TILL_SUBSCRIPTION_EXISTS":  http.StatusUnprocessableEntity,
 	"TILL_STRIPE_UNAVAILABLE":   http.StatusServiceUnavailable,
 	"TILL_PROVIDER_UNAVAILABLE": http.StatusServiceUnavailable,
 }

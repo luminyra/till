@@ -2,14 +2,15 @@
 -- database to take a new version.
 
 -- Payments, one per app and idempotency key. Card details never reach
--- till: customers pay Stripe, Alipay or WeChat Pay directly.
+-- till: customers pay Stripe, Alipay, WeChat Pay or Apple directly.
 CREATE TABLE IF NOT EXISTS payments (
 	id                      TEXT PRIMARY KEY,
 	app                     TEXT NOT NULL,
 	customer                TEXT NOT NULL,
 	purpose                 TEXT NOT NULL,
 	flow                    TEXT NOT NULL,
-	amount                  BIGINT NOT NULL CHECK (amount > 0),
+	-- Zero only for an App Store purchase that an offer made free.
+	amount                  BIGINT NOT NULL CHECK (amount >= 0),
 	currency                TEXT NOT NULL,
 	status                  TEXT NOT NULL,
 	description             TEXT NOT NULL DEFAULT '',
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS payments (
 	updated_at              TIMESTAMPTZ NOT NULL,
 	succeeded_at            TIMESTAMPTZ NULL,
 	checked_at              TIMESTAMPTZ NULL,
-	-- stripe, alipay or wechatpay. The trades of Alipay and WeChat Pay are
+	-- stripe, alipay, wechatpay or appstore. The trades of Alipay and WeChat Pay are
 	-- asked for by the payment's ID, their out_trade_no.
 	provider                TEXT NOT NULL DEFAULT 'stripe',
 	provider_trade          TEXT NOT NULL DEFAULT '',
@@ -55,6 +56,9 @@ CREATE TABLE IF NOT EXISTS payments (
 	-- What an app hands to Alipay's SDK, and to WeChat's.
 	order_string            TEXT NOT NULL DEFAULT '',
 	wechat_app              JSONB NULL,
+	-- When the App Store signed the state of the transaction, its
+	-- provider_trade, that the payment has.
+	app_store_signed_at     TIMESTAMPTZ NULL,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS payments_customer ON payments (app, customer, created_at DESC, id DESC);
@@ -70,6 +74,8 @@ CREATE INDEX IF NOT EXISTS payments_created ON payments (created_at DESC, id DES
 CREATE INDEX IF NOT EXISTS payments_any_customer ON payments (customer, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS payments_reference ON payments (reference) WHERE reference <> '';
 CREATE INDEX IF NOT EXISTS payments_trade ON payments (provider_trade) WHERE provider_trade <> '';
+-- A transaction of the App Store pays one payment, of whichever app.
+CREATE UNIQUE INDEX IF NOT EXISTS payments_app_store ON payments (provider_trade) WHERE provider = 'appstore';
 
 -- Refunds of payments, by till or in Stripe's dashboard. Those of Alipay
 -- and WeChat Pay are asked for by the refund's ID, their out_request_no or
@@ -130,7 +136,27 @@ CREATE TABLE IF NOT EXISTS stripe_customers (
 	PRIMARY KEY (app, customer)
 );
 
--- Subscriptions, one per app and idempotency key, billed by Stripe.
+-- The account token of each customer of an app who buys in the App Store:
+-- the UUID that the app gives to a purchase and that Apple's transactions
+-- carry back.
+CREATE TABLE IF NOT EXISTS app_store_accounts (
+	token      TEXT PRIMARY KEY,
+	app        TEXT NOT NULL,
+	customer   TEXT NOT NULL,
+	created_at TIMESTAMPTZ NOT NULL,
+	UNIQUE (app, customer)
+);
+
+-- How far the notifications that Apple could not deliver were read back, for
+-- each bundle.
+CREATE TABLE IF NOT EXISTS app_store_cursors (
+	bundle     TEXT PRIMARY KEY,
+	read_to    TIMESTAMPTZ NOT NULL,
+	checked_at TIMESTAMPTZ NOT NULL
+);
+
+-- Subscriptions, one per app and idempotency key, billed by Stripe or the
+-- App Store.
 CREATE TABLE IF NOT EXISTS subscriptions (
 	id                      TEXT PRIMARY KEY,
 	app                     TEXT NOT NULL,
@@ -163,6 +189,12 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	checked_at              TIMESTAMPTZ NULL,
 	-- The subscription's version, as a payment's.
 	version                 BIGINT NOT NULL DEFAULT 1,
+	-- stripe or appstore.
+	provider                TEXT NOT NULL DEFAULT 'stripe',
+	-- The App Store's original transaction, and when it signed the state
+	-- that the subscription has.
+	app_store_original      TEXT NOT NULL DEFAULT '',
+	app_store_signed_at     TIMESTAMPTZ NULL,
 	UNIQUE (app, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (app, customer, created_at DESC, id DESC);
@@ -170,6 +202,13 @@ CREATE INDEX IF NOT EXISTS subscriptions_app ON subscriptions (app, created_at D
 CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_stripe ON subscriptions (stripe_subscription) WHERE stripe_subscription <> '';
 CREATE INDEX IF NOT EXISTS subscriptions_session ON subscriptions (stripe_checkout_session) WHERE stripe_checkout_session <> '';
 CREATE INDEX IF NOT EXISTS subscriptions_created ON subscriptions (created_at DESC, id DESC);
+-- Of the App Store's, a customer has one that has not ended, and so has an
+-- original transaction.
+CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_app_store_customer ON subscriptions (app, customer)
+	WHERE provider = 'appstore' AND status NOT IN ('canceled', 'incomplete_expired');
+CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_app_store_open ON subscriptions (app_store_original)
+	WHERE app_store_original <> '' AND status NOT IN ('canceled', 'incomplete_expired');
+CREATE INDEX IF NOT EXISTS subscriptions_app_store ON subscriptions (app_store_original, created_at) WHERE app_store_original <> '';
 CREATE INDEX IF NOT EXISTS subscriptions_open ON subscriptions (COALESCE(checked_at, created_at)) WHERE status NOT IN ('canceled', 'incomplete_expired');
 
 -- The lots of customers' prepaid credit: what each top-up, pack or grant
@@ -217,14 +256,15 @@ CREATE TABLE IF NOT EXISTS subscription_changes (
 	PRIMARY KEY (app, idempotency_key)
 );
 
--- The invoices of subscriptions, as Stripe bills them. A paid one has the
+-- The invoices of subscriptions, as Stripe bills them, and one for each
+-- transaction with which the App Store charged a period. A paid one has the
 -- payment of purpose subscription that paid it.
 CREATE TABLE IF NOT EXISTS invoices (
 	id                    TEXT PRIMARY KEY,
 	app                   TEXT NOT NULL,
 	subscription_id       TEXT NOT NULL REFERENCES subscriptions (id),
 	payment_id            TEXT NOT NULL DEFAULT '',
-	stripe_invoice        TEXT NOT NULL UNIQUE,
+	stripe_invoice        TEXT NOT NULL DEFAULT '',
 	stripe_payment_intent TEXT NOT NULL DEFAULT '',
 	amount_due            BIGINT NOT NULL,
 	amount_paid           BIGINT NOT NULL,
@@ -239,13 +279,16 @@ CREATE TABLE IF NOT EXISTS invoices (
 	created_at            TIMESTAMPTZ NOT NULL,
 	updated_at            TIMESTAMPTZ NOT NULL,
 	paid_at               TIMESTAMPTZ NULL,
-	checked_at            TIMESTAMPTZ NULL
+	checked_at            TIMESTAMPTZ NULL,
+	app_store_transaction TEXT NOT NULL DEFAULT ''
 );
+CREATE UNIQUE INDEX IF NOT EXISTS invoices_stripe ON invoices (stripe_invoice) WHERE stripe_invoice <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS invoices_app_store ON invoices (app_store_transaction) WHERE app_store_transaction <> '';
 CREATE INDEX IF NOT EXISTS invoices_subscription ON invoices (subscription_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS invoices_open ON invoices (COALESCE(checked_at, created_at)) WHERE status = 'open';
 
--- Stripe's webhook events, and the notifications of Alipay and WeChat Pay
--- under their provider's prefix, so that one delivered twice is handled
+-- Stripe's webhook events, and the notifications of Alipay, WeChat Pay and the
+-- App Store under their provider's prefix, so that one delivered twice is handled
 -- once.
 CREATE TABLE IF NOT EXISTS provider_events (
 	id          TEXT PRIMARY KEY,

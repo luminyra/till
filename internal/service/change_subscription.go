@@ -34,10 +34,15 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	if err != nil {
 		return sub, err
 	}
+	if err := s.manages(sub, "change its plan"); err != nil {
+		return sub, err
+	}
 	plan, ok := s.plan(c.App, planID)
 	switch {
 	case !ok:
 		return sub, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", planID, c.App)
+	case plan.StripePrice == "":
+		return sub, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
 	case !c.Backend && !plan.UserSelectable:
 		return sub, domain.Fail(domain.ErrForbidden, "Users may not subscribe themselves to this plan.", "user plan %s", plan.ID)
 	}

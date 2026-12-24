@@ -49,7 +49,7 @@ issuer = "https://auth.example.com"  # ward; leave out to serve backends only
 #   cors_origins = ["https://pay-console.example.com"]
 
 # Each provider is optional; configure one or more. A till for China may
-# leave [stripe], and the plans, out.
+# leave [stripe], and the plans with a stripe_price, out.
 [stripe]
 secret_key = "sk_test_..."
 webhook_secrets = ["whsec_..."]  # of the endpoint https://pay.example.com/stripe/webhook
@@ -86,6 +86,20 @@ api_version = "2026-11-17.clover"
 #   public_key_file = "/etc/till/wechatpay/pub_key.pem"  # or platform_cert_file
 #   notify_url = "https://pay.example.cn/wechatpay/notify"
 #   bills = { enabled = true }  # read the daily bills: fees and withdrawals; off by default
+
+# Apple's App Store: what customers buy inside the iOS and macOS apps, with an
+# In-App Purchase key of App Store Connect. The app needs its own line in
+# [[apps]], and its packs and plans the products that sell them:
+#
+#   appstore = { bundle_id = "com.example.shop", apple_id = 1234567890, subscription_group = "20990001" }
+#   appstore_products = ["points.100"]  # in a pack or a plan
+#
+#   [appstore]
+#   issuer_id = "57246542-96fe-1a63-e053-0824d011072a"
+#   key_id = "2X9R4HXF34"
+#   private_key_file = "/etc/till/appstore/AuthKey.p8"  # or TILL_APPSTORE_PRIVATE_KEY
+#   environment = "production"  # TestFlight and App Review buy in "sandbox": give them a till of their own
+#   # App Store Connect posts version 2 notifications to https://pay.example.com/appstore/notify
 
 [payments]
 currencies = ["usd", "eur"]  # add "cny" with Alipay or WeChat Pay

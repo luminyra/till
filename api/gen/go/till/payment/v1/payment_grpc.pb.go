@@ -797,8 +797,11 @@ const (
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
-// Subscriptions are Stripe's alone: a till without Stripe fails every call
-// with TILL_UNSUPPORTED.
+// A till without Stripe fails every call that needs it with
+// TILL_UNSUPPORTED. Subscriptions that customers make in Apple's App Store,
+// with AppStoreService, are listed here with the others; only the customer
+// changes, cancels and resumes them, at their manage_url, and the calls that
+// would fail with TILL_APP_STORE_MANAGED.
 type SubscriptionServiceClient interface {
 	// ListPlans lists the plans of the caller's app.
 	ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error)
@@ -924,8 +927,11 @@ func (c *subscriptionServiceClient) ListInvoices(ctx context.Context, in *ListIn
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
 // payment of purpose SUBSCRIPTION, refunded and reconciled as others are.
-// Subscriptions are Stripe's alone: a till without Stripe fails every call
-// with TILL_UNSUPPORTED.
+// A till without Stripe fails every call that needs it with
+// TILL_UNSUPPORTED. Subscriptions that customers make in Apple's App Store,
+// with AppStoreService, are listed here with the others; only the customer
+// changes, cancels and resumes them, at their manage_url, and the calls that
+// would fail with TILL_APP_STORE_MANAGED.
 type SubscriptionServiceServer interface {
 	// ListPlans lists the plans of the caller's app.
 	ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error)
@@ -1188,6 +1194,176 @@ var SubscriptionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListInvoices",
 			Handler:    _SubscriptionService_ListInvoices_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "till/payment/v1/payment.proto",
+}
+
+const (
+	AppStoreService_GetAppStoreAccount_FullMethodName        = "/till.payment.v1.AppStoreService/GetAppStoreAccount"
+	AppStoreService_SubmitAppStoreTransaction_FullMethodName = "/till.payment.v1.AppStoreService/SubmitAppStoreTransaction"
+)
+
+// AppStoreServiceClient is the client API for AppStoreService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// AppStoreService takes the purchases that customers make with StoreKit in
+// an iOS or macOS app: credit packs and subscriptions. Apple takes the money.
+// Before it buys, the app reads the customer's account token and gives it to
+// StoreKit; after, it hands the signed transaction to till, which reads it
+// from Apple, credits the pack or records the subscription, once, and then
+// finishes the transaction. An app that did not get to it is no loss: Apple
+// also notifies till. A till or an app without the App Store fails every call
+// with TILL_UNSUPPORTED.
+type AppStoreServiceClient interface {
+	// GetAppStoreAccount returns the app account token of a customer, which is
+	// theirs for good, and the products that they may buy.
+	GetAppStoreAccount(ctx context.Context, in *GetAppStoreAccountRequest, opts ...grpc.CallOption) (*AppStoreAccount, error)
+	// SubmitAppStoreTransaction hands in a transaction that StoreKit gave the
+	// app. Handing one in again, or after Apple told till of it, returns the
+	// same payment or subscription. One bought with another customer's token
+	// fails with TILL_FORBIDDEN: do not finish it, it is theirs.
+	SubmitAppStoreTransaction(ctx context.Context, in *SubmitAppStoreTransactionRequest, opts ...grpc.CallOption) (*SubmitAppStoreTransactionResponse, error)
+}
+
+type appStoreServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAppStoreServiceClient(cc grpc.ClientConnInterface) AppStoreServiceClient {
+	return &appStoreServiceClient{cc}
+}
+
+func (c *appStoreServiceClient) GetAppStoreAccount(ctx context.Context, in *GetAppStoreAccountRequest, opts ...grpc.CallOption) (*AppStoreAccount, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AppStoreAccount)
+	err := c.cc.Invoke(ctx, AppStoreService_GetAppStoreAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *appStoreServiceClient) SubmitAppStoreTransaction(ctx context.Context, in *SubmitAppStoreTransactionRequest, opts ...grpc.CallOption) (*SubmitAppStoreTransactionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubmitAppStoreTransactionResponse)
+	err := c.cc.Invoke(ctx, AppStoreService_SubmitAppStoreTransaction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AppStoreServiceServer is the server API for AppStoreService service.
+// All implementations must embed UnimplementedAppStoreServiceServer
+// for forward compatibility.
+//
+// AppStoreService takes the purchases that customers make with StoreKit in
+// an iOS or macOS app: credit packs and subscriptions. Apple takes the money.
+// Before it buys, the app reads the customer's account token and gives it to
+// StoreKit; after, it hands the signed transaction to till, which reads it
+// from Apple, credits the pack or records the subscription, once, and then
+// finishes the transaction. An app that did not get to it is no loss: Apple
+// also notifies till. A till or an app without the App Store fails every call
+// with TILL_UNSUPPORTED.
+type AppStoreServiceServer interface {
+	// GetAppStoreAccount returns the app account token of a customer, which is
+	// theirs for good, and the products that they may buy.
+	GetAppStoreAccount(context.Context, *GetAppStoreAccountRequest) (*AppStoreAccount, error)
+	// SubmitAppStoreTransaction hands in a transaction that StoreKit gave the
+	// app. Handing one in again, or after Apple told till of it, returns the
+	// same payment or subscription. One bought with another customer's token
+	// fails with TILL_FORBIDDEN: do not finish it, it is theirs.
+	SubmitAppStoreTransaction(context.Context, *SubmitAppStoreTransactionRequest) (*SubmitAppStoreTransactionResponse, error)
+	mustEmbedUnimplementedAppStoreServiceServer()
+}
+
+// UnimplementedAppStoreServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAppStoreServiceServer struct{}
+
+func (UnimplementedAppStoreServiceServer) GetAppStoreAccount(context.Context, *GetAppStoreAccountRequest) (*AppStoreAccount, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetAppStoreAccount not implemented")
+}
+func (UnimplementedAppStoreServiceServer) SubmitAppStoreTransaction(context.Context, *SubmitAppStoreTransactionRequest) (*SubmitAppStoreTransactionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SubmitAppStoreTransaction not implemented")
+}
+func (UnimplementedAppStoreServiceServer) mustEmbedUnimplementedAppStoreServiceServer() {}
+func (UnimplementedAppStoreServiceServer) testEmbeddedByValue()                         {}
+
+// UnsafeAppStoreServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AppStoreServiceServer will
+// result in compilation errors.
+type UnsafeAppStoreServiceServer interface {
+	mustEmbedUnimplementedAppStoreServiceServer()
+}
+
+func RegisterAppStoreServiceServer(s grpc.ServiceRegistrar, srv AppStoreServiceServer) {
+	// If the following call pancis, it indicates UnimplementedAppStoreServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AppStoreService_ServiceDesc, srv)
+}
+
+func _AppStoreService_GetAppStoreAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAppStoreAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AppStoreServiceServer).GetAppStoreAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AppStoreService_GetAppStoreAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AppStoreServiceServer).GetAppStoreAccount(ctx, req.(*GetAppStoreAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AppStoreService_SubmitAppStoreTransaction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubmitAppStoreTransactionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AppStoreServiceServer).SubmitAppStoreTransaction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AppStoreService_SubmitAppStoreTransaction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AppStoreServiceServer).SubmitAppStoreTransaction(ctx, req.(*SubmitAppStoreTransactionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AppStoreService_ServiceDesc is the grpc.ServiceDesc for AppStoreService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AppStoreService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "till.payment.v1.AppStoreService",
+	HandlerType: (*AppStoreServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetAppStoreAccount",
+			Handler:    _AppStoreService_GetAppStoreAccount_Handler,
+		},
+		{
+			MethodName: "SubmitAppStoreTransaction",
+			Handler:    _AppStoreService_SubmitAppStoreTransaction_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -72,3 +72,19 @@ func RegisterSubscriptionServiceTrans(gw *rest.Gateway, impl SubscriptionService
 		},
 	})
 }
+
+// RegisterAppStoreServiceTrans registers till.payment.v1.AppStoreService and its declared HTTP bindings.
+func RegisterAppStoreServiceTrans(gw *rest.Gateway, impl AppStoreServiceServer) error {
+	if impl == nil {
+		return errors.New("rest: nil implementation for till.payment.v1.AppStoreService")
+	}
+	client := NewAppStoreServiceClient(gw.Conn())
+	return gw.Register(rest.Service{
+		Name:    "till.payment.v1.AppStoreService",
+		Install: func(s grpc.ServiceRegistrar) { RegisterAppStoreServiceServer(s, impl) },
+		Bindings: []rest.Binding{
+			rest.Unary("GET /v1/app-store/account", client.GetAppStoreAccount),
+			rest.Unary("POST /v1/app-store/transactions", client.SubmitAppStoreTransaction, rest.Body("*")),
+		},
+	})
+}

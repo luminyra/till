@@ -344,7 +344,7 @@ func TestAdminConsole(t *testing.T) {
 		t.Fatalf("overview %s", o.raw)
 	}
 	accounts := get("/v1/ledger/accounts")
-	if len(accounts.list("credit")) != 1 || len(accounts.list("accounts")) != 26 {
+	if len(accounts.list("credit")) != 1 || len(accounts.list("accounts")) != 28 {
 		t.Fatalf("accounts %s", accounts.raw)
 	}
 	entries := get("/v1/ledger/entries?account=stripe:USD&page_size=2")

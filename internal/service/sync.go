@@ -98,10 +98,12 @@ func (s *Service) postPayment(ctx context.Context, p domain.Payment) error {
 	switch {
 	case p.Purpose == domain.TopUp && p.Pack != "":
 		// A pack is a sale, and credits the pack's credit from packs, in
-		// its own currency.
+		// its own currency. An offer of the App Store may give one free.
 		t.Credit, t.Code = domain.Account("sales", p.Currency), domain.CodeSale
-		if _, err := s.ledger.Post(ctx, t); err != nil {
-			return err
+		if p.Amount > 0 {
+			if _, err := s.ledger.Post(ctx, t); err != nil {
+				return err
+			}
 		}
 		return s.creditPayment(ctx, p, "pack:"+p.ID(), domain.Account("packs", p.CreditCurrency), p.Credit, p.CreditCurrency)
 	case p.Purpose == domain.TopUp:
@@ -268,6 +270,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 
 // Check asks the providers about the payments, refunds, subscriptions and
 // invoices that no webhook or notification has settled within PollAfter,
+// reads the notifications that the App Store could not deliver,
 // and once a day about the disputes still open; it submits those the providers never got, and cancels payments and
 // subscriptions that were not paid within AbandonAfter. limit bounds each kind; it returns how many it
 // looked at.
@@ -312,13 +315,17 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 			errs = append(errs, err)
 		}
 	}
-	if s.stripe == nil {
-		return n, errors.Join(errs...)
+	if s.stripe != nil {
+		d, err := s.checkDisputes(ctx, now, limit)
+		n, errs = n+d, append(errs, err)
 	}
-	d, err := s.checkDisputes(ctx, now, limit)
+	missed, err := s.checkAppStore(ctx, now)
 	errs = append(errs, err)
+	if s.stripe == nil && s.appstore == nil {
+		return n + missed, errors.Join(errs...)
+	}
 	m, err := s.checkSubscriptions(ctx, now, limit)
-	return n + d + m, errors.Join(append(errs, err)...)
+	return n + missed + m, errors.Join(append(errs, err)...)
 }
 
 // PruneEvents forgets the IDs of the providers' events received before

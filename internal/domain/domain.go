@@ -1,7 +1,7 @@
 // Package domain holds till's records and their rules: payments, refunds,
 // spends of prepaid credit, plans, subscriptions and their invoices, the errors till reports, and the accounts
 // of the ledger that they post to. It knows nothing of Stripe, Alipay,
-// WeChat Pay, SQL or gRPC.
+// WeChat Pay, the App Store, SQL or gRPC.
 package domain
 
 import (
@@ -45,6 +45,13 @@ var (
 	// ErrUnsupported is a request for a provider, flow or feature that this
 	// till is not configured with, such as subscriptions without Stripe.
 	ErrUnsupported = sentinel("TILL_UNSUPPORTED", "This till is not configured for the request.")
+	// ErrAppStoreManaged is a request for something that only Apple does, at
+	// its customer's wish: refunding a purchase made in the App Store, or
+	// canceling, resuming or changing a subscription that it bills.
+	ErrAppStoreManaged = sentinel("TILL_APP_STORE_MANAGED", "Apple manages this purchase: the customer does it at "+AppStoreManageURL+".")
+	// ErrSubscriptionExists is a second subscription of a customer who may
+	// have one.
+	ErrSubscriptionExists = sentinel("TILL_SUBSCRIPTION_EXISTS", "The customer has a subscription already.")
 )
 
 func sentinel(code, public string) error {
@@ -77,10 +84,13 @@ const (
 	Stripe    Provider = "stripe"
 	Alipay    Provider = "alipay"
 	WeChatPay Provider = "wechatpay"
+	// AppStore is Apple's App Store, whose In-App Purchases customers make
+	// in the app.
+	AppStore Provider = "appstore"
 )
 
 // Providers are the providers till knows.
-var Providers = []Provider{Stripe, Alipay, WeChatPay}
+var Providers = []Provider{Stripe, Alipay, WeChatPay, AppStore}
 
 // Flow says how a customer pays, and so with which provider.
 type Flow string
@@ -109,9 +119,12 @@ const (
 	WeChatMiniProgram Flow = "wechat_mini_program"
 	// WeChatApp is WeChat Pay in a mobile app, through WeChat's OpenSDK.
 	WeChatApp Flow = "wechat_app"
+	// AppStoreFlow is a purchase made in the app with StoreKit, which till
+	// learns of afterwards. No payment or subscription is started with it.
+	AppStoreFlow Flow = "app_store"
 )
 
-// Flows are the flows till knows.
+// Flows are the flows that payments are started with.
 var Flows = []Flow{IntentFlow, CheckoutFlow, AlipayPage, AlipayWap, AlipayApp, WeChatNative, WeChatH5, WeChatJSAPI,
 	WeChatMiniProgram, WeChatApp}
 
@@ -124,6 +137,8 @@ func (f Flow) Provider() Provider {
 		return Alipay
 	case WeChatNative, WeChatH5, WeChatJSAPI, WeChatMiniProgram, WeChatApp:
 		return WeChatPay
+	case AppStoreFlow:
+		return AppStore
 	}
 	return ""
 }
@@ -202,7 +217,8 @@ type Payment struct {
 	Provider Provider
 	// ProviderTrade is the trade of Alipay, trade_no, or WeChat Pay,
 	// transaction_id, once it has one. Their trades are asked for by
-	// till's payment ID, out_trade_no.
+	// till's payment ID, out_trade_no. For the App Store it is the
+	// transaction's ID.
 	ProviderTrade string
 	// RedirectURL is the page the customer opens: Alipay's cashier or
 	// WeChat Pay's H5 page.
@@ -238,6 +254,9 @@ type Payment struct {
 	CreatedAt, UpdatedAt, SucceededAt time.Time
 	// CheckedAt is when till last read the payment from Stripe.
 	CheckedAt time.Time
+	// AppStoreSignedAt is when the App Store signed the state of the
+	// transaction that the payment has: an older one changes nothing.
+	AppStoreSignedAt time.Time
 }
 
 // PaymentRequest is what an app asks to be paid.
@@ -295,6 +314,8 @@ func (r PaymentRequest) Validate() error {
 		return invalid("customer_id must be 1 to 128 letters, digits and ._:@/+=-")
 	case r.Purpose != Order && r.Purpose != TopUp:
 		return invalid("purpose must be order or top_up")
+	case r.Flow == AppStoreFlow:
+		return invalid("flow app_store is of purchases made in the app: hand in their transaction with SubmitAppStoreTransaction")
 	case r.Flow.Provider() == "":
 		return invalid("flow must be payment_intent, checkout, alipay_page, alipay_wap, alipay_app, wechat_native, wechat_h5, wechat_jsapi, wechat_mini_program or wechat_app")
 	case r.Amount <= 0 || r.Amount > 99_999_999:

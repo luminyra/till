@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/luminyra/writ"
@@ -64,12 +65,16 @@ type subscriptionRow struct {
 	UpdatedAt             time.Time                    `db:"updated_at"`
 	CheckedAt             *time.Time                   `db:"checked_at"`
 	Version               int64                        `db:"version"`
+	Provider              string                       `db:"provider"`
+	AppStoreOriginal      string                       `db:"app_store_original"`
+	AppStoreSignedAt      *time.Time                   `db:"app_store_signed_at"`
 }
 
 const subscriptionColumns = `id, app, customer, plan, flow, status, reference, metadata, idempotency_key, request_hash,
 	success_url, cancel_url, trial_days, stripe_customer, stripe_subscription, stripe_item, stripe_price,
 	stripe_checkout_session, checkout_url, client_secret, latest_invoice, current_period_start, current_period_end,
-	trial_end, cancel_at_period_end, canceled_at, created_at, updated_at, checked_at, version`
+	trial_end, cancel_at_period_end, canceled_at, created_at, updated_at, checked_at, version, provider,
+	app_store_original, app_store_signed_at`
 
 func (r subscriptionRow) subscription() domain.Subscription {
 	return domain.Subscription{
@@ -82,6 +87,7 @@ func (r subscriptionRow) subscription() domain.Subscription {
 		CurrentPeriodStart: deref(r.CurrentPeriodStart), CurrentPeriodEnd: deref(r.CurrentPeriodEnd),
 		TrialEnd: deref(r.TrialEnd), CancelAtPeriodEnd: r.CancelAtPeriodEnd, CanceledAt: deref(r.CanceledAt),
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(), CheckedAt: deref(r.CheckedAt),
+		Provider: domain.Provider(r.Provider), AppStoreOriginal: r.AppStoreOriginal, AppStoreSignedAt: deref(r.AppStoreSignedAt),
 	}
 }
 
@@ -97,7 +103,8 @@ func subscriptionArgs(s domain.Subscription) cask.Args {
 		"current_period_start": ptr(s.CurrentPeriodStart), "current_period_end": ptr(s.CurrentPeriodEnd),
 		"trial_end": ptr(s.TrialEnd), "cancel_at_period_end": s.CancelAtPeriodEnd, "canceled_at": ptr(s.CanceledAt),
 		"created_at": s.CreatedAt, "updated_at": s.UpdatedAt, "checked_at": ptr(s.CheckedAt),
-		"version": s.Version(), "next": s.Next(),
+		"version": s.Version(), "next": s.Next(), "provider": string(cmp.Or(s.Provider, domain.Stripe)),
+		"app_store_original": s.AppStoreOriginal, "app_store_signed_at": ptr(s.AppStoreSignedAt),
 	}
 }
 
@@ -114,7 +121,8 @@ func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) 
 			@flow, @status, @reference, @metadata, @idempotency_key, @request_hash, @success_url, @cancel_url, @trial_days,
 			@stripe_customer, @stripe_subscription, @stripe_item, @stripe_price, @stripe_checkout_session, @checkout_url,
 			@client_secret, @latest_invoice, @current_period_start, @current_period_end, @trial_end, @cancel_at_period_end,
-			@canceled_at, @created_at, @updated_at, @checked_at, @next)`, subscriptionArgs(*sub)); err != nil {
+			@canceled_at, @created_at, @updated_at, @checked_at, @next, @provider, @app_store_original,
+			@app_store_signed_at)`, subscriptionArgs(*sub)); err != nil {
 			return err
 		}
 		writ.Track(ctx, sub)
@@ -125,7 +133,8 @@ func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) 
 		stripe_checkout_session = @stripe_checkout_session, checkout_url = @checkout_url, client_secret = @client_secret,
 		latest_invoice = @latest_invoice, current_period_start = @current_period_start,
 		current_period_end = @current_period_end, trial_end = @trial_end, cancel_at_period_end = @cancel_at_period_end,
-		canceled_at = @canceled_at, updated_at = @updated_at, checked_at = @checked_at, version = @next
+		canceled_at = @canceled_at, updated_at = @updated_at, checked_at = @checked_at,
+		app_store_original = @app_store_original, app_store_signed_at = @app_store_signed_at, version = @next
 		WHERE id = @id AND version = @version`, subscriptionArgs(*sub))
 	if err != nil {
 		return errs.Wrap(err, "till: write subscription")
@@ -219,15 +228,23 @@ func (s *Store) subscriptions(ctx context.Context, query string, args cask.Args)
 }
 
 // SubscriptionsToCheck returns subscriptions that have not ended, whose
-// last look at Stripe is older than checkedBefore, and that wait for
+// last look at their provider is older than checkedBefore, and that wait for
 // something: to reach Stripe, a first payment, a retried one, or the end
-// of their period at now. Oldest look first.
+// of their period at now. Those of the App Store, where the customer changes
+// them without till, are looked at once a day besides. Oldest look first.
 func (s *Store) SubscriptionsToCheck(ctx context.Context, checkedBefore, now time.Time, limit int) ([]domain.Subscription, error) {
 	return s.subscriptions(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions
 		WHERE status NOT IN ('canceled', 'incomplete_expired') AND COALESCE(checked_at, created_at) < @checked
-		AND (status IN ('pending', 'incomplete', 'past_due') OR current_period_end <= @now)
+		AND (status IN ('pending', 'incomplete', 'past_due') OR current_period_end <= @now
+			OR provider = 'appstore' AND COALESCE(checked_at, created_at) < @yesterday)
 		ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
-		cask.Args{"checked": checkedBefore, "now": now, "limit": limit})
+		cask.Args{"checked": checkedBefore, "now": now, "yesterday": now.Add(-24 * time.Hour), "limit": limit})
+}
+
+// SubscriptionLooked notes that a subscription was looked at to no avail.
+func (s *Store) SubscriptionLooked(ctx context.Context, id string, now time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE subscriptions SET checked_at = @now WHERE id = @id`, cask.Args{"id": id, "now": now})
+	return errs.Wrap(err, "till: write subscription")
 }
 
 // SubscriptionsAbandoned returns subscriptions that never reached Stripe
@@ -278,11 +295,12 @@ type invoiceRow struct {
 	UpdatedAt           time.Time  `db:"updated_at"`
 	PaidAt              *time.Time `db:"paid_at"`
 	CheckedAt           *time.Time `db:"checked_at"`
+	AppStoreTransaction string     `db:"app_store_transaction"`
 }
 
 const invoiceColumns = `id, app, subscription_id, payment_id, stripe_invoice, stripe_payment_intent, amount_due,
 	amount_paid, currency, status, period_start, period_end, hosted_url, attempt_count, failed_attempts,
-	next_attempt_at, created_at, updated_at, paid_at, checked_at`
+	next_attempt_at, created_at, updated_at, paid_at, checked_at, app_store_transaction`
 
 func (r invoiceRow) invoice() domain.Invoice {
 	return domain.Invoice{
@@ -292,6 +310,7 @@ func (r invoiceRow) invoice() domain.Invoice {
 		PeriodEnd: deref(r.PeriodEnd), HostedURL: r.HostedURL, AttemptCount: r.AttemptCount,
 		FailedAttempts: r.FailedAttempts, NextAttemptAt: deref(r.NextAttemptAt), CreatedAt: r.CreatedAt.UTC(),
 		UpdatedAt: r.UpdatedAt.UTC(), PaidAt: deref(r.PaidAt), CheckedAt: deref(r.CheckedAt),
+		AppStoreTransaction: r.AppStoreTransaction,
 	}
 }
 
@@ -303,6 +322,7 @@ func invoiceArgs(i domain.Invoice) cask.Args {
 		"period_start": ptr(i.PeriodStart), "period_end": ptr(i.PeriodEnd), "hosted_url": i.HostedURL,
 		"attempt_count": i.AttemptCount, "failed_attempts": i.FailedAttempts, "next_attempt_at": ptr(i.NextAttemptAt),
 		"created_at": i.CreatedAt, "updated_at": i.UpdatedAt, "paid_at": ptr(i.PaidAt), "checked_at": ptr(i.CheckedAt),
+		"app_store_transaction": i.AppStoreTransaction,
 	}
 }
 
@@ -311,7 +331,7 @@ func (s *Store) InsertInvoice(ctx context.Context, i domain.Invoice) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO invoices (`+invoiceColumns+`) VALUES (@id, @app, @subscription_id, @payment_id,
 		@stripe_invoice, @stripe_payment_intent, @amount_due, @amount_paid, @currency, @status, @period_start,
 		@period_end, @hosted_url, @attempt_count, @failed_attempts, @next_attempt_at, @created_at, @updated_at,
-		@paid_at, @checked_at)`, invoiceArgs(i))
+		@paid_at, @checked_at, @app_store_transaction)`, invoiceArgs(i))
 	return err
 }
 
