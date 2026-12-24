@@ -132,7 +132,19 @@ service CreditService {
     option (trans.v1.access) = {};
   }
 
-  // CaptureSpend takes all or part of a held spend and returns the rest.
+  // SettleSpend ends a held spend by what was used: it takes the amount and
+  // returns the rest, and for an amount of 0 returns it all.
+  rpc SettleSpend(SettleSpendRequest) returns (Spend) {
+    option (google.api.http) = {
+      post: "/v1/spends/{id}:settle"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // CaptureSpend takes all or part of a held spend and returns the rest. An
+  // amount of 0 takes it all: where the amount may turn out to be 0, call
+  // SettleSpend instead.
   rpc CaptureSpend(CaptureSpendRequest) returns (Spend) {
     option (google.api.http) = {
       post: "/v1/spends/{id}:capture"
@@ -698,9 +710,17 @@ message GetSpendRequest {
   string id = 1;
 }
 
+message SettleSpendRequest {
+  string id = 1;
+  // amount is what to take, at most what was held. It is required, and 0
+  // means 0.
+  optional int64 amount = 2;
+}
+
 message CaptureSpendRequest {
   string id = 1;
-  // amount is what to take, at most what was held; zero takes it all.
+  // amount is what to take, at most what was held; zero takes it all, which
+  // SettleSpend does not do.
   int64 amount = 2;
 }
 
