@@ -2,9 +2,17 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+Released as `sdk/v0.8.0`.
+
 ### Added
 
-- `Client.AppStore`, for a backend that stands between its iOS or macOS app and till: customers' account tokens, and the transactions of what they bought in the App Store. Requires the next till/api and till/event.
+- `Client.AppStore`, for a backend that stands between its iOS or macOS app and till: customers' account tokens, and the transactions of what they bought in the App Store.
+
+### Changed
+
+- Requires till/api v0.6.0, till/event v0.2.0 and trans/rpc v0.8.1.
 
 ## [0.7.0] - 2026-12-23
 
