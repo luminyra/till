@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the tests, integration tests included, against a disposable
 # PostgreSQL server; or against TILL_TEST_DATABASE_URL when it is set.
-# Arguments after the Go command go to go test.
+# Arguments after the Go command go to go test, which runs in DIR, the
+# repository by default.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -30,4 +31,5 @@ if [ -z "${TILL_TEST_DATABASE_URL:-}" ]; then
     export TILL_TEST_DATABASE_URL
 fi
 
+cd "${DIR:-.}"
 "$go_bin" test -race -count=1 -tags=integration "$@" ./...

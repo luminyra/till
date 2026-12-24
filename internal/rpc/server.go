@@ -255,6 +255,21 @@ func (s *Credits) GetSpend(ctx context.Context, r *paymentv1.GetSpendRequest) (*
 	return spendProto(sp), nil
 }
 
+func (s *Credits) SettleSpend(ctx context.Context, r *paymentv1.SettleSpendRequest) (*paymentv1.Spend, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if r.Amount == nil {
+		return nil, ErrorDomain.Error(trans.InvalidArgument, "TILL_INVALID_ARGUMENT", "amount is required; 0 returns the whole hold.")
+	}
+	sp, err := s.Service.SettleSpend(ctx, c, r.GetId(), r.GetAmount())
+	if err != nil {
+		return nil, err
+	}
+	return spendProto(sp), nil
+}
+
 func (s *Credits) CaptureSpend(ctx context.Context, r *paymentv1.CaptureSpendRequest) (*paymentv1.Spend, error) {
 	c, err := s.Auth.Caller(ctx)
 	if err != nil {

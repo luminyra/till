@@ -47,6 +47,56 @@ got, err := client.AppStore.SubmitAppStoreTransaction(ctx, &paymentv1.SubmitAppS
 
 `AsUser(ctx, token)` calls as a user with ward's access token instead of the app's key.
 
+A capture with `Amount` 0 takes the whole hold. Where the amount may be 0, call `SettleSpend` (a till of this version or later), `ReleaseSpend`, or use `usage`:
+
+## Charging for usage
+
+The package [`usage`](usage) charges for what is priced only once it was used, such as a call to a model. It holds the most a call may cost, asks a meter what it did cost, and takes that much:
+
+```go
+charges, err := usage.New(client.Credits, meter, usage.NewPostgres(db), usage.Config{
+	Settled: func(ctx context.Context, c usage.Charge) error { return notify(ctx, c) }, // optional
+})
+go charges.Run(ctx) // settles, also what an earlier process left
+
+c, err := charges.Hold(ctx, usage.Request{ID: "user-42:req-7", Customer: "user-42", Currency: "USD", Max: 50, Ref: traceID})
+if err != nil {
+	return err // usage.ErrNoCredit, usage.ErrExists for a request made before, usage.ErrInvalid, or till is away
+}
+defer charges.Done(ctx, c)
+// Make the call, over by c.EndsAt.
+```
+
+**The meter** is yours: a function from a charge to a `Reading`. The package knows no gateway, and the cost is in the charge's currency, so rounding is up to you.
+
+| Reading | Meaning | What happens |
+| --- | --- | --- |
+| `Final` | The cost will not change | It is taken, and the rest of the hold returned; 0 returns it all |
+| `Pending` | The cost is still to come | Asked again, for `GiveUp` (24 hours); then `Unpriced` |
+| `Absent` | The meter knows of no usage | Asked again, for `Grace` (2 minutes); then `Unmetered` |
+| `Unknown` | The cost will never be known | `Unpriced` at once |
+| an error | The meter could not be asked | Asked again until it answers |
+| a negative cost | A mistake of the meter's | Asked again, for `GiveUp`; then `Unpriced` |
+
+**The `Ref`** is what the meter finds the usage by, and every charge needs one of its own: two with the same would both be charged for all of its usage. `Postgres` refuses the second with `ErrExists`.
+
+**A charge ends** in one of these states, and `Settled` hears of it, more than once if the app stops in between:
+
+| State | What was taken |
+| --- | --- |
+| `Charged` | The cost. What it is over the hold, or all of it when the hold ran out, is a second spend, `<id>:rest`, or `<SHA-256 of id>:rest` if that ID is taken |
+| `Free` | Nothing: the cost is 0, or the hold failed and there was no call |
+| `Short` | `Paid`, less than `Cost`: the customer had too little left for the rest. The rest is taken whole or not at all, so what they had left stays theirs, and it is not tried again |
+| `Unmetered`, `Unpriced` | Nothing, and the hold is returned. Look at `Unpriced` charges: something was used. To charge for it after all, `SpendCredit` under an ID of your own |
+
+- **Once, and always.** The charge is stored before till hears of it, the cost before it is taken, and every call to till repeats under the same ID. So whatever stops at whatever moment, the next `Run`, of this process or another that shares the store, goes on from there.
+- **A killed app** leaves its charge open until `CallTimeout` (10 minutes) after the hold: only then is the call surely over. Set it to just over your longest call.
+- **The store** is a table in your database. `usage.Schema` creates `till_charges` for PostgreSQL; put it in a migration. `NewPostgres` takes a `*sql.DB` of any driver; with pgx, `stdlib.OpenDBFromPool(pool)`. For another database, implement the four methods of `Store`. Rows whose `due_at` is null are done with.
+- **An ID** is good for one charge, up to 123 letters, digits and `._:@/+=-` that do not end in `:rest`, except that a refused hold may be tried again under its ID. It is the ID of a spend in till too, so give the spends you make yourself, and those of another app or store with the same till app, other IDs. A hold under an ID that till has for another spend fails with `ErrExists` and leaves that spend alone.
+- **Clocks.** The times are by the clocks of your machines. Keep them in step, as NTP does: one that is ahead by more than `Grace` may give a hold back before the meter has its record, and that call is not charged. Seconds do no harm.
+
+[quay's chain example](https://github.com/luminyra/quay/tree/main/examples/chain) uses it with weir as the meter.
+
 ## Hearing from till
 
 `Events` has a function per kind of event. Serve it as a webhook, verified with the app's webhook secrets:

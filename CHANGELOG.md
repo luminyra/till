@@ -7,6 +7,14 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
+
+### Fixed
+
+- Capturing a negative amount says that the amount must not be negative, not that it is more than was held.
+
 ## [0.13.0] - 2026-12-24
 
 Released as `v0.13.0`.

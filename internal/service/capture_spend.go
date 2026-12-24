@@ -19,6 +19,9 @@ type captureSpend struct{ s *Service }
 
 func (h captureSpend) Handle(ctx context.Context, in CaptureSpend) (domain.Spend, error) {
 	s, c, id := h.s, in.Caller, in.Spend
+	if in.Amount < 0 {
+		return domain.Spend{}, domain.Fail(domain.ErrInvalid, "amount must not be negative.", "amount %d", in.Amount)
+	}
 	sp, err := s.GetSpend(ctx, c, id)
 	if err != nil {
 		return domain.Spend{}, err

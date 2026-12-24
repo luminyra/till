@@ -173,7 +173,16 @@ func (s *Service) GetSpend(ctx context.Context, c Caller, id string) (domain.Spe
 	return domain.SpendOf(c.App, id, t), nil
 }
 
-// CaptureSpend takes all or part of a held spend.
+// SettleSpend takes amount of a held spend, or releases it when that is 0.
+func (s *Service) SettleSpend(ctx context.Context, c Caller, id string, amount int64) (domain.Spend, error) {
+	if amount == 0 {
+		return s.ReleaseSpend(ctx, c, id)
+	}
+	return s.CaptureSpend(ctx, c, id, amount)
+}
+
+// CaptureSpend takes all or part of a held spend, all of it when amount
+// is 0.
 func (s *Service) CaptureSpend(ctx context.Context, c Caller, id string, amount int64) (domain.Spend, error) {
 	return s.cmd.captureSpend.Handle(ctx, CaptureSpend{Caller: c, Spend: id, Amount: amount})
 }

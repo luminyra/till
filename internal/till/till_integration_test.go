@@ -517,6 +517,44 @@ func TestUsersAndCredit(t *testing.T) {
 	if sp, err = a.credits.ReleaseSpend(ctx, &paymentv1.ReleaseSpendRequest{Id: "job-2"}); err != nil || sp.Status != paymentv1.SpendStatus_SPEND_STATUS_RELEASED {
 		t.Fatalf("release %v, %v", sp, err)
 	}
+	// CaptureSpend with 0 takes the whole hold, as it always did; with 0,
+	// SettleSpend takes nothing, and it does not guess a missing amount.
+	for _, test := range []struct {
+		id       string
+		settle   bool
+		amount   *int64
+		status   paymentv1.SpendStatus
+		captured int64
+	}{
+		{"all", false, nil, paymentv1.SpendStatus_SPEND_STATUS_CAPTURED, 100},
+		{"part", true, new(int64(30)), paymentv1.SpendStatus_SPEND_STATUS_CAPTURED, 30},
+		{"none", true, new(int64(0)), paymentv1.SpendStatus_SPEND_STATUS_RELEASED, 0},
+	} {
+		if _, err := a.credits.SpendCredit(ctx, &paymentv1.SpendCreditRequest{Id: test.id, CustomerId: "alice", Currency: "USD", Amount: 100, Hold: true}); err != nil {
+			t.Fatal(err)
+		}
+		if test.settle {
+			_, err := a.credits.SettleSpend(ctx, &paymentv1.SettleSpendRequest{Id: test.id})
+			wantCode(t, err, codes.InvalidArgument, "TILL_INVALID_ARGUMENT")
+			_, err = a.credits.SettleSpend(ctx, &paymentv1.SettleSpendRequest{Id: test.id, Amount: new(int64(101))})
+			wantCode(t, err, codes.InvalidArgument, "TILL_INVALID_ARGUMENT")
+			_, err = a.credits.SettleSpend(ctx, &paymentv1.SettleSpendRequest{Id: test.id, Amount: new(int64(-1))})
+			wantCode(t, err, codes.InvalidArgument, "amount must not be negative")
+		}
+		for range 2 { // a retry changes nothing
+			if test.settle {
+				sp, err = a.credits.SettleSpend(ctx, &paymentv1.SettleSpendRequest{Id: test.id, Amount: test.amount})
+			} else {
+				sp, err = a.credits.CaptureSpend(ctx, &paymentv1.CaptureSpendRequest{Id: test.id})
+			}
+			if err != nil || sp.Status != test.status || sp.CapturedAmount != test.captured {
+				t.Fatalf("%s: %v, %v", test.id, sp, err)
+			}
+		}
+	}
+	if b, err := a.credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{CustomerId: "alice", Currency: "USD", Amount: 130, IdempotencyKey: "back"}); err != nil || b.Balance != 3500 || b.Held != 0 {
+		t.Fatalf("after the holds %v, %v", b, err)
+	}
 	_, err = a.credits.SpendCredit(ctx, &paymentv1.SpendCreditRequest{Id: "big", CustomerId: "alice", Currency: "USD", Amount: 1_000_000})
 	wantCode(t, err, codes.FailedPrecondition, "TILL_INSUFFICIENT_CREDIT")
 	if b, err := a.credits.GrantCredit(ctx, &paymentv1.GrantCreditRequest{CustomerId: "alice", Currency: "USD", Amount: 300, IdempotencyKey: "gift"}); err != nil || b.Balance != 3800 {
