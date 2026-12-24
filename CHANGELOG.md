@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-24
+
+Released as `v0.13.0`.
+
 ### Upgrading an existing database
 
 `0001_init.sql` changes in place. From 0.12.0, stop till, back up the database, and run this SQL before the new version starts, with or without the App Store. Without its last statement, the new checksum, till refuses to start.
