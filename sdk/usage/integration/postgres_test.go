@@ -47,7 +47,7 @@ func open(t *testing.T) *sql.DB {
 func sameCharge(t *testing.T, got, want usage.Charge) {
 	t.Helper()
 	for _, c := range []*usage.Charge{&got, &want} {
-		for _, at := range []*time.Time{&c.CreatedAt, &c.EndsAt, &c.AbsentAt, &c.DueAt} {
+		for _, at := range []*time.Time{&c.CreatedAt, &c.EndsAt, &c.AbsentAt, &c.UnknownAt, &c.DueAt} {
 			if !at.IsZero() {
 				*at = at.UTC().Round(time.Microsecond)
 			}
@@ -113,7 +113,7 @@ func TestPostgres(t *testing.T) {
 	}
 
 	// Every field that changes, and an end.
-	c.State, c.Cost, c.Paid, c.AbsentAt, c.Attempts, c.Error = usage.Short, 130, 100, now, 3, "it's down"
+	c.State, c.Cost, c.Paid, c.AbsentAt, c.UnknownAt, c.Attempts, c.Error = usage.Short, 130, 100, now, now.Add(time.Second), 3, "it's down"
 	c.DueAt = time.Time{}
 	if err := s.Save(ctx, c); err != nil {
 		t.Fatal(err)

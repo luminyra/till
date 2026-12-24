@@ -92,8 +92,9 @@ type Charge struct {
 	CreatedAt       time.Time
 	// EndsAt is when the call is over: at the latest, until Done.
 	EndsAt time.Time
-	// AbsentAt is when the meter first knew no usage.
-	AbsentAt time.Time
+	// AbsentAt is when the meter first knew no usage, and UnknownAt when it
+	// first could not tell the cost. A reading of another kind clears them.
+	AbsentAt, UnknownAt time.Time
 	// DueAt is when to go on with the charge. It is zero once nothing is
 	// left to do.
 	DueAt time.Time
@@ -134,7 +135,8 @@ const (
 	Final
 	// Absent is no usage that the meter knows of.
 	Absent
-	// Unknown is usage whose cost will never be known.
+	// Unknown is usage whose cost the meter does not know, and most likely
+	// never will: ask again for a while.
 	Unknown
 )
 
@@ -180,6 +182,10 @@ type Config struct {
 	// before the hold is given back: longer than it takes the meter to
 	// write its records. The default is 2 minutes.
 	Grace time.Duration
+	// UnknownGrace is how long the meter may not know the cost before the
+	// charge ends Unpriced: longer than a meter that was cut off from its
+	// database takes to catch up. The default is 5 minutes.
+	UnknownGrace time.Duration
 	// GiveUp is how long after the call its cost may be pending before the
 	// charge ends Unpriced. The default is 24 hours; CallTimeout and GiveUp
 	// are at most 30 days together, the longest hold in till.
@@ -235,10 +241,11 @@ func New(credits Credits, meter Meter, store Store, cfg Config) (*Charges, error
 	}
 	cfg.CallTimeout = cmp.Or(cfg.CallTimeout, 10*time.Minute)
 	cfg.Grace = cmp.Or(cfg.Grace, 2*time.Minute)
+	cfg.UnknownGrace = cmp.Or(cfg.UnknownGrace, 5*time.Minute)
 	cfg.GiveUp = cmp.Or(cfg.GiveUp, 24*time.Hour)
 	cfg.Interval = cmp.Or(cfg.Interval, 500*time.Millisecond)
 	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
-	if min(cfg.CallTimeout, cfg.Grace, cfg.GiveUp, cfg.Interval) < 0 || cfg.CallTimeout > maxHold || cfg.GiveUp > maxHold-cfg.CallTimeout {
+	if min(cfg.CallTimeout, cfg.Grace, cfg.UnknownGrace, cfg.GiveUp, cfg.Interval) < 0 || cfg.CallTimeout > maxHold || cfg.GiveUp > maxHold-cfg.CallTimeout {
 		return nil, errors.New("usage: a negative time, or CallTimeout and GiveUp over 30 days")
 	}
 	return &Charges{credits: credits, meter: meter, store: store, cfg: cfg, wake: make(chan struct{}, 1)}, nil
@@ -331,7 +338,8 @@ func (cs *Charges) add(ctx context.Context, c *Charge) error {
 }
 
 // Done says that the call of a charge is over, whatever came of it, also
-// when it was never made. The charge is settled from then on, by Run.
+// when it was never made. The charge is settled from then on, by Run. If the
+// meter turns out to know the call by another Ref, set that in c first.
 func (cs *Charges) Done(ctx context.Context, c Charge) {
 	c.EndsAt = time.Now()
 	c.DueAt = c.EndsAt
@@ -448,6 +456,9 @@ func (cs *Charges) price(ctx context.Context, c *Charge) error {
 	if r.Status != Absent {
 		c.AbsentAt = time.Time{}
 	}
+	if r.Status != Unknown {
+		c.UnknownAt = time.Time{}
+	}
 	if r.Status < Pending || r.Status > Unknown || r.Cost < 0 {
 		// The meter may be put right, so it is asked for as long as if the
 		// cost were pending.
@@ -471,6 +482,12 @@ func (cs *Charges) price(ctx context.Context, c *Charge) error {
 		}
 		return cs.release(ctx, c, Unmetered)
 	case Unknown:
+		if c.UnknownAt.IsZero() {
+			c.UnknownAt = now
+		}
+		if now.Sub(c.UnknownAt) < cs.cfg.UnknownGrace {
+			return nil
+		}
 		return cs.release(ctx, c, Unpriced)
 	}
 	return nil

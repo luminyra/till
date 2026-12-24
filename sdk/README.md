@@ -74,11 +74,11 @@ defer charges.Done(ctx, c)
 | `Final` | The cost will not change | It is taken, and the rest of the hold returned; 0 returns it all |
 | `Pending` | The cost is still to come | Asked again, for `GiveUp` (24 hours); then `Unpriced` |
 | `Absent` | The meter knows of no usage | Asked again, for `Grace` (2 minutes); then `Unmetered` |
-| `Unknown` | The cost will never be known | `Unpriced` at once |
+| `Unknown` | The meter does not know the cost, and most likely never will | Asked again, for `UnknownGrace` (5 minutes); then `Unpriced` |
 | an error | The meter could not be asked | Asked again until it answers |
 | a negative cost | A mistake of the meter's | Asked again, for `GiveUp`; then `Unpriced` |
 
-**The `Ref`** is what the meter finds the usage by, and every charge needs one of its own: two with the same would both be charged for all of its usage. `Postgres` refuses the second with `ErrExists`.
+**The `Ref`** is what the meter finds the usage by, and every charge needs one of its own: two with the same would both be charged for all of its usage. `Postgres` refuses the second with `ErrExists`. Make it up yourself rather than take one from a request. Should the call turn out to be known by another, set `c.Ref` to that before `Done`.
 
 **A charge ends** in one of these states, and `Settled` hears of it, more than once if the app stops in between:
 
