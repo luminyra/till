@@ -23,6 +23,7 @@ const Schema = `CREATE TABLE IF NOT EXISTS till_charges (
 	created_at TIMESTAMPTZ NOT NULL,
 	ends_at    TIMESTAMPTZ NOT NULL,
 	absent_at  TIMESTAMPTZ,
+	unknown_at TIMESTAMPTZ,
 	due_at     TIMESTAMPTZ,
 	attempts   INTEGER NOT NULL,
 	error      TEXT NOT NULL,
@@ -32,7 +33,7 @@ CREATE INDEX IF NOT EXISTS till_charges_due ON till_charges (due_at) WHERE due_a
 CREATE UNIQUE INDEX IF NOT EXISTS till_charges_ref ON till_charges (ref) WHERE ref <> '' AND state <> 'refused';
 `
 
-const columns = "id, customer, currency, ref, note, state, max, cost, paid, created_at, ends_at, absent_at, due_at, attempts, error, version"
+const columns = "id, customer, currency, ref, note, state, max, cost, paid, created_at, ends_at, absent_at, unknown_at, due_at, attempts, error, version"
 
 // Postgres is a [Store] in a PostgreSQL table, till_charges of the search
 // path, as [Schema] creates it. It works through any driver, such as pgx's
@@ -45,7 +46,7 @@ func NewPostgres(db *sql.DB) *Postgres { return &Postgres{db} }
 // Add implements [Store].
 func (p *Postgres) Add(ctx context.Context, c Charge) error {
 	return p.exec(ctx, ErrExists, "INSERT INTO till_charges ("+columns+`)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT DO NOTHING`, c.fields()...)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING`, c.fields()...)
 }
 
 // Get implements [Store].
@@ -60,7 +61,7 @@ func (p *Postgres) Get(ctx context.Context, id string) (Charge, error) {
 // Save implements [Store].
 func (p *Postgres) Save(ctx context.Context, c Charge) error {
 	return p.exec(ctx, ErrStale, "UPDATE till_charges SET ("+columns+`) =
-($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::bigint + 1) WHERE id = $1 AND version = $16`, c.fields()...)
+($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::bigint + 1) WHERE id = $1 AND version = $17`, c.fields()...)
 }
 
 // Claim implements [Store].
@@ -105,16 +106,16 @@ func (p *Postgres) exec(ctx context.Context, none error, query string, args ...a
 // fields are the values of columns.
 func (c Charge) fields() []any {
 	return []any{c.ID, c.Customer, c.Currency, c.Ref, c.Note, string(c.State), c.Max, c.Cost, c.Paid, c.CreatedAt, c.EndsAt,
-		null(c.AbsentAt), null(c.DueAt), c.Attempts, c.Error, c.Version}
+		null(c.AbsentAt), null(c.UnknownAt), null(c.DueAt), c.Attempts, c.Error, c.Version}
 }
 
 func null(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }
 
 func scan(row interface{ Scan(...any) error }) (Charge, error) {
 	var c Charge
-	var absent, due sql.NullTime
+	var absent, unknown, due sql.NullTime
 	err := row.Scan(&c.ID, &c.Customer, &c.Currency, &c.Ref, &c.Note, &c.State, &c.Max, &c.Cost, &c.Paid, &c.CreatedAt, &c.EndsAt,
-		&absent, &due, &c.Attempts, &c.Error, &c.Version)
-	c.AbsentAt, c.DueAt = absent.Time, due.Time
+		&absent, &unknown, &due, &c.Attempts, &c.Error, &c.Version)
+	c.AbsentAt, c.UnknownAt, c.DueAt = absent.Time, unknown.Time, due.Time
 	return c, err
 }

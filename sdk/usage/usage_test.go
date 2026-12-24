@@ -375,7 +375,8 @@ func TestSettling(t *testing.T) {
 		"a record that comes later": {later(usage.Absent, 3, usage.Reading{Status: usage.Final, Cost: 30}), 100, time.Minute, usage.Charged, 30},
 		"no record":                 {says(usage.Absent), 100, 4 * time.Minute, usage.Unmetered, 0},
 		"a cost that never comes":   {says(usage.Pending), 100, 25 * time.Hour, usage.Unpriced, 0},
-		"a cost nobody knows":       {says(usage.Unknown), 100, time.Second, usage.Unpriced, 0},
+		"a cost nobody knows":       {says(usage.Unknown), 100, 6 * time.Minute, usage.Unpriced, 0},
+		"a cost found after all":    {later(usage.Unknown, 9, usage.Reading{Status: usage.Final, Cost: 30}), 100, 4 * time.Minute, usage.Charged, 30},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -511,6 +512,7 @@ func TestOutages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			synctest.Wait() // for a claim under way, which would still work
 			p.mu.Lock()
 			out = true
 			p.mu.Unlock()
@@ -534,6 +536,59 @@ func TestOutages(t *testing.T) {
 			l.left(t, 870)
 		})
 	}
+}
+
+// A cost is given up on only once it was unknown for UnknownGrace on end.
+func TestUnknownForAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, m, start := newLedger(100), newMemory(), time.Now()
+		cs := process{nil, l, m, usage.MeterFunc(func(context.Context, usage.Charge) (usage.Reading, error) {
+			if at := time.Since(start); at > 4*time.Minute && at < 5*time.Minute {
+				return usage.Reading{Status: usage.Pending}, nil
+			}
+			return usage.Reading{Status: usage.Unknown}, nil
+		})}.charges(t, usage.Config{})
+		defer run(cs)()
+		c, err := cs.Hold(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs.Done(t.Context(), c)
+		time.Sleep(9*time.Minute + 30*time.Second)
+		if c, err := m.Get(t.Context(), c.ID); err != nil || c.State != usage.Open || c.UnknownAt.IsZero() {
+			t.Errorf("%+v, %v", c, err)
+		}
+		if sp, err := l.GetSpend(t.Context(), &paymentv1.GetSpendRequest{Id: c.ID}); err != nil || sp.Status != paymentv1.SpendStatus_SPEND_STATUS_HELD {
+			t.Errorf("the hold: %v, %v", sp, err)
+		}
+		time.Sleep(2 * time.Minute)
+		ended(t, m, c.ID, usage.Unpriced, 0)
+		l.left(t, 100)
+	})
+}
+
+// A call that the meter knows by another Ref than was asked for is charged
+// by that.
+func TestRefOfTheMeter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, m := newLedger(100), newMemory()
+		cs := process{nil, l, m, usage.MeterFunc(func(_ context.Context, c usage.Charge) (usage.Reading, error) {
+			if c.Ref != "the meter's" {
+				return usage.Reading{Status: usage.Absent}, nil
+			}
+			return usage.Reading{Status: usage.Final, Cost: 30}, nil
+		})}.charges(t, usage.Config{})
+		defer run(cs)()
+		c, err := cs.Hold(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Ref = "the meter's"
+		cs.Done(t.Context(), c)
+		time.Sleep(time.Second)
+		ended(t, m, c.ID, usage.Charged, 30)
+		l.left(t, 70)
+	})
 }
 
 // An answer that makes no sense is asked for again, since the meter may be
@@ -951,7 +1006,7 @@ func TestNew(t *testing.T) {
 	if _, err := usage.New(nil, p, p, usage.Config{}); err == nil {
 		t.Error("no credits")
 	}
-	for _, bad := range []usage.Config{{Grace: -1}, {CallTimeout: 40 * 24 * time.Hour}, {GiveUp: 30 * 24 * time.Hour}} {
+	for _, bad := range []usage.Config{{Grace: -1}, {UnknownGrace: -1}, {CallTimeout: 40 * 24 * time.Hour}, {GiveUp: 30 * 24 * time.Hour}} {
 		if _, err := usage.New(p, p, p, bad); err == nil {
 			t.Errorf("%+v was taken", bad)
 		}
