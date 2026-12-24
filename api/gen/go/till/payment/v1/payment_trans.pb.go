@@ -45,6 +45,7 @@ func RegisterCreditServiceTrans(gw *rest.Gateway, impl CreditServiceServer) erro
 			rest.Unary("POST /v1/customers/{customer_id}/balances/{currency}:grant", client.GrantCredit, rest.Body("*")),
 			rest.Unary("POST /v1/customers/{customer_id}/balances/{currency}:spend", client.SpendCredit, rest.Body("*")),
 			rest.Unary("GET /v1/spends/{id}", client.GetSpend),
+			rest.Unary("POST /v1/spends/{id}:settle", client.SettleSpend, rest.Body("*")),
 			rest.Unary("POST /v1/spends/{id}:capture", client.CaptureSpend, rest.Body("*")),
 			rest.Unary("POST /v1/spends/{id}:release", client.ReleaseSpend, rest.Body("*")),
 		},

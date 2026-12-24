@@ -412,6 +412,7 @@ const (
 	CreditService_GrantCredit_FullMethodName  = "/till.payment.v1.CreditService/GrantCredit"
 	CreditService_SpendCredit_FullMethodName  = "/till.payment.v1.CreditService/SpendCredit"
 	CreditService_GetSpend_FullMethodName     = "/till.payment.v1.CreditService/GetSpend"
+	CreditService_SettleSpend_FullMethodName  = "/till.payment.v1.CreditService/SettleSpend"
 	CreditService_CaptureSpend_FullMethodName = "/till.payment.v1.CreditService/CaptureSpend"
 	CreditService_ReleaseSpend_FullMethodName = "/till.payment.v1.CreditService/ReleaseSpend"
 )
@@ -443,7 +444,12 @@ type CreditServiceClient interface {
 	SpendCredit(ctx context.Context, in *SpendCreditRequest, opts ...grpc.CallOption) (*Spend, error)
 	// GetSpend returns a spend.
 	GetSpend(ctx context.Context, in *GetSpendRequest, opts ...grpc.CallOption) (*Spend, error)
-	// CaptureSpend takes all or part of a held spend and returns the rest.
+	// SettleSpend ends a held spend by what was used: it takes the amount and
+	// returns the rest, and for an amount of 0 returns it all.
+	SettleSpend(ctx context.Context, in *SettleSpendRequest, opts ...grpc.CallOption) (*Spend, error)
+	// CaptureSpend takes all or part of a held spend and returns the rest. An
+	// amount of 0 takes it all: where the amount may turn out to be 0, call
+	// SettleSpend instead.
 	CaptureSpend(ctx context.Context, in *CaptureSpendRequest, opts ...grpc.CallOption) (*Spend, error)
 	// ReleaseSpend returns a held spend.
 	ReleaseSpend(ctx context.Context, in *ReleaseSpendRequest, opts ...grpc.CallOption) (*Spend, error)
@@ -507,6 +513,16 @@ func (c *creditServiceClient) GetSpend(ctx context.Context, in *GetSpendRequest,
 	return out, nil
 }
 
+func (c *creditServiceClient) SettleSpend(ctx context.Context, in *SettleSpendRequest, opts ...grpc.CallOption) (*Spend, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Spend)
+	err := c.cc.Invoke(ctx, CreditService_SettleSpend_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *creditServiceClient) CaptureSpend(ctx context.Context, in *CaptureSpendRequest, opts ...grpc.CallOption) (*Spend, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Spend)
@@ -554,7 +570,12 @@ type CreditServiceServer interface {
 	SpendCredit(context.Context, *SpendCreditRequest) (*Spend, error)
 	// GetSpend returns a spend.
 	GetSpend(context.Context, *GetSpendRequest) (*Spend, error)
-	// CaptureSpend takes all or part of a held spend and returns the rest.
+	// SettleSpend ends a held spend by what was used: it takes the amount and
+	// returns the rest, and for an amount of 0 returns it all.
+	SettleSpend(context.Context, *SettleSpendRequest) (*Spend, error)
+	// CaptureSpend takes all or part of a held spend and returns the rest. An
+	// amount of 0 takes it all: where the amount may turn out to be 0, call
+	// SettleSpend instead.
 	CaptureSpend(context.Context, *CaptureSpendRequest) (*Spend, error)
 	// ReleaseSpend returns a held spend.
 	ReleaseSpend(context.Context, *ReleaseSpendRequest) (*Spend, error)
@@ -582,6 +603,9 @@ func (UnimplementedCreditServiceServer) SpendCredit(context.Context, *SpendCredi
 }
 func (UnimplementedCreditServiceServer) GetSpend(context.Context, *GetSpendRequest) (*Spend, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetSpend not implemented")
+}
+func (UnimplementedCreditServiceServer) SettleSpend(context.Context, *SettleSpendRequest) (*Spend, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SettleSpend not implemented")
 }
 func (UnimplementedCreditServiceServer) CaptureSpend(context.Context, *CaptureSpendRequest) (*Spend, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CaptureSpend not implemented")
@@ -700,6 +724,24 @@ func _CreditService_GetSpend_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CreditService_SettleSpend_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SettleSpendRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CreditServiceServer).SettleSpend(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CreditService_SettleSpend_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CreditServiceServer).SettleSpend(ctx, req.(*SettleSpendRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _CreditService_CaptureSpend_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CaptureSpendRequest)
 	if err := dec(in); err != nil {
@@ -762,6 +804,10 @@ var CreditService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetSpend",
 			Handler:    _CreditService_GetSpend_Handler,
+		},
+		{
+			MethodName: "SettleSpend",
+			Handler:    _CreditService_SettleSpend_Handler,
 		},
 		{
 			MethodName: "CaptureSpend",
