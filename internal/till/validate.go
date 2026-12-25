@@ -20,8 +20,12 @@ import (
 
 var (
 	appPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	hookPath   = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
 	atPattern  = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
 )
+
+// internalPaths are what the internal listener serves of its own.
+var internalPaths = []string{"/metrics", "/livez", "/readyz", "/reconciliations", "/closures"}
 
 // MinKeySize is the least length of a till key: the prefix and the 26
 // characters of crypto/rand.Text, 128 bits, which till key prints.
@@ -53,6 +57,15 @@ func (c *Config) Validate() error {
 	var p veto.Collector
 	c.validateApps(&p)
 	p.Check("auth", c.Auth.validate())
+	p.Check("ward", c.Ward.validate())
+	for app := range c.Ward.Webhook.AppSecrets {
+		if !slices.Contains(c.AppIDs(), app) {
+			p.Addf("ward.webhook.app_secrets."+app, "names no app in apps")
+		}
+	}
+	if c.Ward.Webhook.Configured() && c.Internal.Disabled {
+		p.Addf("ward.webhook", "is served on the internal listener, which is disabled")
+	}
 	p.Check("stripe", c.Stripe.validate())
 	p.Check("alipay", c.Alipay.validate())
 	p.Check("wechatpay", c.WeChatPay.validate())
@@ -280,6 +293,46 @@ func (a Auth) validate() error {
 		if b, err := box.DecodeBase64(s); err != nil || len(b) < pass.MinSecretSize {
 			p.Addf(at("gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
 		}
+	}
+	return p.Err()
+}
+
+func (w Ward) validate() error {
+	var p veto.Collector
+	if e := w.Events; e.Enabled {
+		if e.NATS.URL == "" {
+			p.Addf("events.nats.url", "is required with ward.events on")
+		}
+		if e.SubjectPrefix == "" || strings.ContainsAny(e.SubjectPrefix, " *>") {
+			p.Addf("events.subject_prefix", "must be a NATS subject without wildcards")
+		}
+		if e.Stream == "" {
+			p.Addf("events.stream", "is required with ward.events on")
+		}
+		if e.Group == "" || strings.ContainsAny(e.Group, " .*>") {
+			p.Addf("events.group", "must be a name without spaces, dots and wildcards")
+		}
+	}
+	h := w.Webhook
+	if !h.Configured() {
+		return p.Err()
+	}
+	if !hookPath.MatchString(h.Path) || slices.Contains(internalPaths, h.Path) {
+		p.Addf("webhook.path", "must be a path of its own on the internal listener, such as /hooks/ward")
+	}
+	secrets := func(field string, list []string) {
+		for i, s := range list {
+			if _, err := hail.ParseSecret(s); err != nil {
+				p.Addf(at(field, i), "must be a webhook secret, whsec_ and base64 of at least 16 bytes")
+			}
+		}
+	}
+	secrets("webhook.secrets", h.Secrets)
+	for app, list := range h.AppSecrets {
+		if len(list) == 0 {
+			p.Addf("webhook.app_secrets."+app, "must list at least one secret")
+		}
+		secrets("webhook.app_secrets."+app, list)
 	}
 	return p.Err()
 }

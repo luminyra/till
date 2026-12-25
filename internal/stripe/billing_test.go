@@ -2,6 +2,9 @@ package stripe_test
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/luminyra/till/internal/stripe"
@@ -54,5 +57,43 @@ func TestInvoicePayments(t *testing.T) {
 	var open stripe.Invoice
 	if err := json.Unmarshal([]byte(`{"id":"in_2","payments":{"data":[{"status":"open","payment":{"type":"payment_intent","payment_intent":"pi_3"}}]}}`), &open); err != nil || open.PaymentIntent != "pi_3" {
 		t.Fatalf("open invoice %+v, %v", open, err)
+	}
+}
+
+// TestCustomerPages reads what a customer has at Stripe over several pages.
+func TestCustomerPages(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		asked = append(asked, r.URL.Path+" "+q.Get("starting_after"))
+		if q.Get("customer") != "cus_1" || q.Get("limit") != "100" {
+			t.Errorf("query %v", q)
+		}
+		if q.Get("starting_after") == "" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"x_1"},{"id":"x_2"}],"has_more":true}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"x_3"}],"has_more":false}`))
+	}))
+	defer srv.Close()
+	c, err := stripe.New(stripe.Config{SecretKey: "sk_test_x", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := c.PendingInvoiceItems(t.Context(), "cus_1")
+	if err != nil || !slices.Equal(items, []string{"x_1", "x_2", "x_3"}) {
+		t.Fatalf("items %v, %v", items, err)
+	}
+	if subs, err := c.LiveSubscriptions(t.Context(), "cus_1"); err != nil || len(subs) != 3 || subs[2].ID != "x_3" {
+		t.Fatalf("subscriptions %v, %v", subs, err)
+	}
+	if sessions, err := c.OpenCheckoutSessions(t.Context(), "cus_1"); err != nil || len(sessions) != 3 {
+		t.Fatalf("sessions %v, %v", sessions, err)
+	}
+	if invoices, err := c.OpenInvoices(t.Context(), "cus_1"); err != nil || len(invoices) != 3 {
+		t.Fatalf("invoices %v, %v", invoices, err)
+	}
+	if want := "/v1/invoiceitems x_2"; len(asked) != 8 || asked[1] != want {
+		t.Fatalf("asked %q; want %s second", asked, want)
 	}
 }

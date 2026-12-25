@@ -33,6 +33,9 @@ import (
 var (
 	// ErrNoCredit is a hold that the customer has too little credit for.
 	ErrNoCredit = errors.New("usage: not enough credit")
+	// ErrCustomerDeleted is a hold for a customer whose account was deleted,
+	// of whom till takes nothing any more.
+	ErrCustomerDeleted = errors.New("usage: the customer was deleted")
 	// ErrExists is a hold under the ID of another charge or spend, or with
 	// the Ref of another charge.
 	ErrExists = errors.New("usage: the charge exists")
@@ -272,7 +275,8 @@ type Request struct {
 // Hold sets aside the most a call may cost. Make the call only when it
 // returns nil, have it over by the charge's EndsAt, and then call Done.
 //
-// It fails with ErrNoCredit when the customer has too little, with ErrExists
+// It fails with ErrNoCredit when the customer has too little, with
+// ErrCustomerDeleted when their account was deleted, with ErrExists
 // when the ID or the Ref was used before, and with ErrInvalid when no hold
 // can be like r. After any other error, what till may have held is given
 // back.
@@ -302,6 +306,9 @@ func (cs *Charges) Hold(ctx context.Context, r Request) (Charge, error) {
 		c.State, c.DueAt = Refused, time.Time{}
 	case reason(err) == "TILL_INSUFFICIENT_CREDIT":
 		err = ErrNoCredit
+		c.State, c.DueAt = Refused, time.Time{}
+	case reason(err) == customerDeleted:
+		err = fmt.Errorf("%w: %w", ErrCustomerDeleted, err)
 		c.State, c.DueAt = Refused, time.Time{}
 	default:
 		// till may have the hold, or get it yet. There will be no call, so
@@ -545,7 +552,7 @@ func (cs *Charges) take(ctx context.Context, c *Charge) error {
 		switch err := cs.takeRest(ctx, c, more); {
 		case err == nil:
 			paid = c.Cost
-		case reason(err) == "TILL_INSUFFICIENT_CREDIT":
+		case reason(err) == "TILL_INSUFFICIENT_CREDIT", reason(err) == customerDeleted:
 			state = Short
 		default:
 			return fmt.Errorf("spend the rest: %w", err)
@@ -611,6 +618,9 @@ func clean(s string) string {
 
 // conflict is till's reason to refuse an ID that something else has.
 const conflict = "TILL_IDEMPOTENCY_CONFLICT"
+
+// customerDeleted is the reason of a spend of a deleted customer.
+const customerDeleted = "TILL_CUSTOMER_DELETED"
 
 // reason is that of till's error, such as TILL_SPEND_CLOSED.
 func reason(err error) string {

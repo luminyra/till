@@ -12,7 +12,7 @@ import (
 // reconciliations.
 type metrics struct {
 	created, succeeded, refunded, events, reconciled metric.Int64Counter
-	paid, returned, notifications                    metric.Int64Counter
+	paid, returned, notifications, closures          metric.Int64Counter
 }
 
 func newMetrics(p metric.MeterProvider) (*metrics, error) {
@@ -34,6 +34,7 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 		{&out.events, "till.stripe.events", "{event}", "Stripe events received, by type and outcome."},
 		{&out.notifications, "till.provider.notifications", "{notification}", "Notifications of Alipay, WeChat Pay and the App Store received, by provider and outcome."},
 		{&out.reconciled, "till.reconciliations", "{day}", "Days reconciled, by status."},
+		{&out.closures, "till.closures", "{pass}", "Passes over what could still charge deleted customers, by outcome: settled, waiting or failed."},
 	}
 	for _, c := range counters {
 		if *c.dst, err = m.Int64Counter(c.name, metric.WithUnit(c.unit), metric.WithDescription(c.description)); err != nil {
@@ -65,6 +66,10 @@ func (m *metrics) StripeEvent(ctx context.Context, eventType, outcome string) {
 
 func (m *metrics) Reconciled(ctx context.Context, status string, problems int) {
 	m.reconciled.Add(ctx, 1, metric.WithAttributes(attribute.String("status", status), attribute.Bool("problems", problems > 0)))
+}
+
+func (m *metrics) Closure(ctx context.Context, outcome string) {
+	m.closures.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 func (m *metrics) Notification(ctx context.Context, provider, outcome string) {

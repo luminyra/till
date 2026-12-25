@@ -7,8 +7,36 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Upgrading an existing database
+
+`0001_init.sql` changes in place. From 0.13.0, stop till, back up the database, and run this SQL before the new version starts. Without its last statement, the new checksum, till refuses to start.
+
+```sql
+BEGIN;
+
+CREATE TABLE customer_closures (
+  app             TEXT NOT NULL,
+  customer        TEXT NOT NULL,
+  deleted_at      TIMESTAMPTZ NOT NULL,
+  closed_at       TIMESTAMPTZ NOT NULL,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL,
+  last_error      TEXT NOT NULL DEFAULT '',
+  settled_at      TIMESTAMPTZ NULL,
+  PRIMARY KEY (app, customer)
+);
+CREATE INDEX customer_closures_due ON customer_closures (next_attempt_at) WHERE settled_at IS NULL;
+
+UPDATE cask_migrations SET checksum = '9a8c9fbed71f08c5ec9f1b6daca88acedbdc7af8545f6826b914d8df62e72d25' WHERE version = 1;
+
+COMMIT;
+```
+
 ### Added
 
+- till stops charging the users and machines that ward deletes: see [Deleted customers](README.md#deleted-customers). Subscriptions at Stripe end with the period that was paid, without a refund, unpaid ones at once; payments that are not paid are canceled, also at Alipay and WeChat Pay; held credit is released; the ledger and the payments stay. A provider that is away is asked again until it answers. Nothing new is sold to them: requests fail with `TILL_CUSTOMER_DELETED`. Turn on `ward.events`, over NATS, or `ward.webhook`, on the internal listener; it needs a ward whose events are on their app's subject. Users deleted before, whose events ward's stream no longer has, are not caught up with: cancel their subscriptions by hand.
+- The event `subscription.cancellation_needed` tells of a deleted customer's subscription in the App Store, which only they can cancel.
+- `GET /closures` on the internal listener and the metric `till.closures` show what is still to be ended.
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
 
 ### Changed
@@ -20,6 +48,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Fixed
 
+- Canceling a payment or a checkout is sent to Stripe without an idempotency key. With one, a cancellation that Stripe once refused, or failed, was answered with that for a day.
 - Capturing a negative amount says that the amount must not be negative, not that it is more than was held.
 
 ## [0.13.0] - 2026-12-24
