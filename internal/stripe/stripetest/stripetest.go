@@ -46,6 +46,9 @@ const (
 // SecretKey is the key the fake takes.
 const SecretKey = "sk_test_fake"
 
+// AccountID is the account the fake is.
+const AccountID = "acct_fake"
+
 // fastRetry retries quickly, for tests.
 var fastRetry = resil.Retry{Attempts: 3, Delay: time.Millisecond, MaxDelay: 5 * time.Millisecond}
 
@@ -65,6 +68,10 @@ type Server struct {
 	Unsettled bool
 	// Key is the secret key the fake takes; New sets SecretKey.
 	Key string
+	// Account is the ID of the account that the fake is, and Live whether it
+	// says to be of live mode; New sets AccountID and test mode.
+	Account string
+	Live    bool
 	// CheckoutURL starts the URL of each Checkout Session, which ends with
 	// the session's ID; New sets Stripe's.
 	CheckoutURL string
@@ -225,7 +232,7 @@ func New() *Server {
 // Client.
 func Unstarted() *Server {
 	return &Server{
-		Now: time.Now, FeePercent: 29, FeeFixed: 30, Key: SecretKey, CheckoutURL: "https://checkout.stripe.com/c/pay/",
+		Now: time.Now, FeePercent: 29, FeeFixed: 30, Key: SecretKey, Account: AccountID, CheckoutURL: "https://checkout.stripe.com/c/pay/",
 		intents: map[string]*intent{}, sessions: map[string]*session{}, refunds: map[string]*refund{},
 		charges: map[string]*charge{}, disputes: map[string]*dispute{}, idempotent: map[string]stored{},
 		prices: map[string]*price{}, customers: map[string]*customer{}, subs: map[string]*subscription{},
@@ -316,6 +323,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 func (s *Server) route(w http.ResponseWriter, method, path string, form url.Values) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case method == http.MethodGet && path == "/v1/account":
+		writeJSON(w, http.StatusOK, map[string]any{"id": s.Account, "object": "account", "business_profile": map[string]any{"name": "Fake shop"}})
+	case method == http.MethodGet && path == "/v1/balance":
+		writeJSON(w, http.StatusOK, map[string]any{"object": "balance", "livemode": s.Live, "available": []any{}, "pending": []any{}})
 	case method == http.MethodPost && path == "/v1/payment_intents":
 		s.createIntent(w, form)
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "payment_intents":
