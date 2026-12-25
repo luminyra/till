@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/postgres"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
@@ -27,7 +28,7 @@ func openService(cfg Config) (*service.Service, *store.Store, func(), error) {
 	if err != nil {
 		return nil, nil, nil, srv.UsageError(err)
 	}
-	db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres})
+	db, err := cask.Open(postgres.Driver, cfg.Database, cask.Config{Dialect: cask.Postgres})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("database: %w", err)
 	}
