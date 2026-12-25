@@ -8,6 +8,7 @@ import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { AppFilter } from "@/components/app-filter";
 import { AppName } from "@/components/app-name";
 import { Id, TitleCell } from "@/components/cells";
 import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
@@ -81,7 +82,7 @@ export function Payments() {
         >
           <PickFilter label={t("common.status")} value={search.status} items={options.words("payments.statuses", paymentStatuses)} onChange={set("status")} />
           <PickFilter label={t("payments.provider")} value={search.provider} items={options.words("providers", providers)} onChange={set("provider")} />
-          <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
+          <AppFilter value={search.app} onChange={set("app")} />
           <PickFilter label={t("common.currency")} value={search.currency} items={options.currencies} onChange={set("currency")} />
           <PickFilter label={t("payments.dispute")} value={search.disputed} items={[{ value: "true", label: t("payments.disputed") }]} onChange={set("disputed")} />
           <TextFilter label={t("common.customer")} value={search.customer} onChange={set("customer")} />

@@ -58,6 +58,17 @@ export const subscriptionSampleQuery = (app = "") => queryOptions({ queryKey: qk
 export const paymentsQuery = (filter: Record<string, string | undefined>) => pages<Payment>(qk.payments(filter), "/v1/payments", "payments", filter);
 export const paymentQuery = (id: string) => queryOptions({ queryKey: qk.payment(id), queryFn: () => api.get<PaymentDetail>(`/v1/payments/${enc(id)}`) });
 
+// The newest of one customer's, for a glance at them.
+const few = 5;
+export const latestPaymentsQuery = (app: string, customer: string) =>
+  queryOptions({ queryKey: qk.latestPayments(app, customer), queryFn: () => api.get<{ payments?: Payment[] }>("/v1/payments", { app, customer_id: customer, page_size: few }).then((r) => r.payments ?? []) });
+// till finds subscriptions by any of their names, the customer's among them.
+export const latestSubscriptionsQuery = (app: string, customer: string) =>
+  queryOptions({
+    queryKey: qk.latestSubscriptions(app, customer),
+    queryFn: () => api.get<{ subscriptions?: Subscription[] }>("/v1/subscriptions", { app, q: customer, page_size: few }).then((r) => (r.subscriptions ?? []).filter((s) => s.customer_id === customer)),
+  });
+
 export const creditQuery = (filter: Record<string, string | undefined>) => pages<CreditAccount>(qk.credit(filter), "/v1/credit", "accounts", filter);
 export const creditCustomerQuery = (app: string, customer: string) => queryOptions({ queryKey: qk.creditCustomer(app, customer), queryFn: () => api.get<CreditCustomer>("/v1/credit/customer", { app, customer_id: customer }) });
 export const creditEntriesQuery = (app: string, customer: string, currency: string) => pages<CreditEntry>(qk.creditEntries(app, customer, currency), "/v1/credit/entries", "entries", { app, customer_id: customer, currency });

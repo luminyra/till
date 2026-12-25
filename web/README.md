@@ -27,6 +27,10 @@ The console has the [console look](https://github.com/luminyra/theme#console-loo
 - **Amounts** are whole numbers in the currency's smallest unit, as till and Stripe have them, and are written and read without floating point (`src/lib/money.ts`). The decimals of a currency are [Stripe's](https://docs.stripe.com/currencies); an app's own credit, such as points, has none.
 - **A change is made once.** What a refund or a grant is about to do is shown before it is sent. Its idempotency key stays the same until till has answered (`src/lib/idempotency.ts`), so a form sent again after the network failed repeats the first attempt instead of making another. The key is kept by the open page: after a reload, look at the payment or the statement first.
 
+## In bridge
+
+[bridge](https://github.com/luminyra/bridge), the console of all services, shows these pages too. It installs this directory from git as `till-console` and imports `till-console/embed` (`src/embed.tsx`): the whole console without its frame, a card for its first page, and what till knows of one customer (`src/features/embed`). bridge signs the operator in and picks the app. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
+
 ## Configure
 
 `config.json`, beside `index.html`, names ward, the console's app there and till's admin API:

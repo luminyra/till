@@ -1,0 +1,3 @@
+/* What a page that embeds this console adds to its own stylesheet, after
+   @luminyra/console's: where Tailwind finds the classes used here. */
+@source "./";

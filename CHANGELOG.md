@@ -45,6 +45,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Added
 
+- The console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages, a card for bridge's first page, and what till knows of one customer. By itself it works as before.
 - The console says on every page which providers take no real money: those with a test key, a sandbox or a fake. `GET /v1/me` of the admin API lists them as `test_providers`, and till warns of them when it starts.
 - `examples/checkout`, a shop to try paying in from a browser, in front of the fakes, for people who have the operators' role in ward.
 - The fakes of Stripe, of Alipay and WeChat Pay, and of the App Store keep what they know in the file of `-state`, so that a payment can still be refunded after a restart. Without it, they forget as before.
@@ -67,6 +68,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Fixed
 
+- The console counts the days until a dispute is due the same way over the list as in it, and shows subscriptions on trial in the same color in both places.
 - A request that is sent again with its idempotency key returns what it made, also when the plan, the pack or the flow is no longer offered. A subscription that Stripe did not answer for is asked for again with the price and the trial that it was first asked for with.
 - A payment, refund or subscription is no longer given up when Stripe, WeChat Pay or the App Store does not take the key, as after it was rolled: it waits, and goes through with the next key.
 - Canceling a payment or a checkout is sent to Stripe without an idempotency key. With one, a cancellation that Stripe once refused, or failed, was answered with that for a day.

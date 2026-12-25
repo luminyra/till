@@ -197,9 +197,6 @@ importers:
       '@hookform/resolvers':
         specifier: 7.0.18
         version: 7.0.18(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
-      '@luminyra/console':
-        specifier: github:luminyra/theme#11cd90ac4cdc4d62a9ec91778dc655e7a88d2566&path:/console
-        version: https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566#path:/console(ad93993090c87415ddd8f4cc77735078)
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -258,9 +255,12 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@luminyra/console':
+        specifier: github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573&path:/console
+        version: https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573#path:/console(ad93993090c87415ddd8f4cc77735078)
       '@luminyra/theme':
-        specifier: github:luminyra/theme#11cd90ac4cdc4d62a9ec91778dc655e7a88d2566
-        version: https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566(tailwindcss@4.3.5)
+        specifier: github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573
+        version: https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573(tailwindcss@4.3.5)
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0))
@@ -585,8 +585,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566#path:/console':
-    resolution: {gitHosted: true, integrity: sha512-CiLddvwowH49d1OMxheFQm0LGv6ELrfAynbDGqwB4uN1oaGBs1MhgNlOgrg85zXPKsW9/MFdtLlPDC+1mlAcVQ==, path: /console, tarball: https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566}
+  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573#path:/console':
+    resolution: {gitHosted: true, integrity: sha512-SB4iMPoGVg6KuvjjjgUc9QRF9jwONvxqE1hgn2KL4GfHZsDAvHVpyHY2ajpzxaFiziX9eyOsSGfDEwyKou5TzQ==, path: /console, tarball: https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573}
     version: 0.1.0
     peerDependencies:
       '@base-ui/react': ^1.9.0
@@ -617,8 +617,8 @@ packages:
       tailwindcss:
         optional: true
 
-  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566':
-    resolution: {gitHosted: true, integrity: sha512-CiLddvwowH49d1OMxheFQm0LGv6ELrfAynbDGqwB4uN1oaGBs1MhgNlOgrg85zXPKsW9/MFdtLlPDC+1mlAcVQ==, tarball: https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566}
+  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573':
+    resolution: {gitHosted: true, integrity: sha512-SB4iMPoGVg6KuvjjjgUc9QRF9jwONvxqE1hgn2KL4GfHZsDAvHVpyHY2ajpzxaFiziX9eyOsSGfDEwyKou5TzQ==, tarball: https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573}
     version: 0.1.0
     peerDependencies:
       tailwindcss: '>=4.3.0'
@@ -2934,7 +2934,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566#path:/console(ad93993090c87415ddd8f4cc77735078)':
+  '@luminyra/console@https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573#path:/console(ad93993090c87415ddd8f4cc77735078)':
     dependencies:
       '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query': 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -2958,7 +2958,7 @@ snapshots:
       recharts: 3.11.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)
       tailwindcss: 4.3.5
 
-  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/11cd90ac4cdc4d62a9ec91778dc655e7a88d2566(tailwindcss@4.3.5)':
+  '@luminyra/theme@https://codeload.github.com/luminyra/theme/tar.gz/3e0337090dac687138a16d43ae92ed7d7734f573(tailwindcss@4.3.5)':
     optionalDependencies:
       tailwindcss: 4.3.5
 

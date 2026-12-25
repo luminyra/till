@@ -1,11 +1,12 @@
 import { BarList } from "@luminyra/console/charts/bar-list";
 import { Metric } from "@luminyra/console/charts/metric";
 import { DataTable } from "@luminyra/console/data-table/data-table";
+import { useHost } from "@luminyra/console/embed";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { Facts } from "@luminyra/console/facts";
 import { FlowEmpty } from "@luminyra/console/flow-empty";
 import { columns } from "@luminyra/console/lib/table";
-import { moreLink, overviewColumns, Picture, Todo, Todos } from "@luminyra/console/overview";
+import { moreLink, overviewColumns, Picture, Todos } from "@luminyra/console/overview";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Figures, Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
@@ -15,7 +16,7 @@ import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRight, Banknote, CalendarCheck, CircleCheckBig, Repeat, Scale, Undo2 } from "lucide-react";
+import { ArrowRight, Banknote, CircleCheckBig, Scale, Undo2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -35,6 +36,7 @@ import { before, currenciesOf, daily, sum } from "@/lib/series";
 
 import { FlowView } from "./flow-view";
 import { PaymentsDialog, type Shown } from "./payments-dialog";
+import { Waiting, waiting } from "./waiting";
 
 const Daily = lazy(() => import("./daily").then((m) => ({ default: m.Daily })));
 
@@ -48,6 +50,7 @@ const everyApp = "every";
 export function OverviewPage() {
   const { t } = useTranslation();
   const { me } = useSession();
+  const hosted = !!useHost();
   const search = route.useSearch();
   const { days = 30, app } = search;
   const navigate = useNavigate();
@@ -66,7 +69,7 @@ export function OverviewPage() {
         description={o ? t("overview.span", { from: dayName(o.from), to: dayName(o.to) }) : t("overview.description")}
         actions={
           <>
-            {me.apps.length > 1 && <SelectDropdown aria-label={t("common.app")} className="w-36" value={app ?? everyApp} items={[{ value: everyApp, label: t("overview.everyApp") }, ...options.apps]} onChange={(v) => go({ app: v === everyApp ? undefined : v })} />}
+            {me.apps.length > 1 && !hosted && <SelectDropdown aria-label={t("common.app")} className="w-36" value={app ?? everyApp} items={[{ value: everyApp, label: t("overview.everyApp") }, ...options.apps]} onChange={(v) => go({ app: v === everyApp ? undefined : v })} />}
             {currencies.length > 1 && <SelectDropdown aria-label={t("overview.currency")} className="w-28" value={currency} items={currencies.map((c) => ({ value: c, label: c }))} onChange={(currency) => go({ currency })} />}
             <Segmented label={t("overview.range")} value={String(days)} onChange={(v) => go({ days: v === "7" ? 7 : v === "90" ? 90 : undefined })} items={["7", "30", "90"].map((n) => ({ value: n, label: t("overview.days", { count: Number(n) }) }))} />
           </>
@@ -78,7 +81,9 @@ export function OverviewPage() {
           <Headline overview={o} days={days} app={app} currency={currency} payments={recent.data?.payments} />
           <div className={overviewColumns}>
             <div>
-              <Waiting overview={o} app={app} />
+              <Todos title={t("overview.todo")} count={waiting(o)} done={t("overview.todoNone")} loading={!o}>
+                <Waiting overview={o} app={app} />
+              </Todos>
               <Flow overview={o} recent={recent} onSee={(title, payments) => setShown({ title, payments })} />
               <Volume overview={o} currency={currency} />
               <Section flush title={t("overview.totals")} description={t("overview.totalsHint")}>
@@ -206,40 +211,6 @@ function Makeup({ totals }: { totals?: Total[] }) {
         </>
       )}
     </Section>
-  );
-}
-
-// Waiting is what is behind those figures and where each is dealt with. till
-// has no list of pending refunds, so theirs leads nowhere.
-function Waiting({ overview: o, app }: { overview?: Overview; app?: string }) {
-  const { t } = useTranslation();
-  const { open_disputes: disputes = 0, past_due: pastDue = 0, pending_refunds: refunds = 0 } = o?.attention ?? {};
-  const r = o?.reconciliation;
-  const problems = r?.problems ?? 0;
-  const count = [disputes, pastDue, refunds, problems].filter((n) => n > 0).length;
-  return (
-    <Todos title={t("overview.todo")} count={count} done={t("overview.todoNone")} loading={!o}>
-      {disputes > 0 && (
-        <Todo icon={<Scale />} tone="bad" title={t("overview.disputesTodo", { count: disputes })} action={<Link to="/disputes" search={{ state: "open", app }} className={moreLink}>{t("overview.fix.disputes")}</Link>}>
-          {t("overview.disputesWait")}
-        </Todo>
-      )}
-      {r && problems > 0 && (
-        <Todo icon={<CalendarCheck />} tone="bad" title={t("overview.problemsTodo", { count: problems })} action={<Link to="/reconciliation/$day" params={{ day: r.day }} className={moreLink}>{t("overview.fix.problems")}</Link>}>
-          {t("overview.reconciled", { day: dayName(r.day) })}
-        </Todo>
-      )}
-      {pastDue > 0 && (
-        <Todo icon={<Repeat />} title={t("overview.pastDueTodo", { count: pastDue })} action={<Link to="/subscriptions" search={{ status: "past_due", app }} className={moreLink}>{t("overview.fix.pastDue")}</Link>}>
-          {t("overview.pastDueNote")}
-        </Todo>
-      )}
-      {refunds > 0 && (
-        <Todo icon={<Undo2 />} title={t("overview.refundsTodo", { count: refunds })}>
-          {t("overview.refundsNote")}
-        </Todo>
-      )}
-    </Todos>
   );
 }
 

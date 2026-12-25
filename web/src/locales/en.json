@@ -129,7 +129,7 @@
     "totalsHint": "Each currency apart; days are in UTC."
   },
   "payments": {
-    "description": "Every payment of every app, newest first.",
+    "description": "Payments of customers, newest first.",
     "payment": "Payment",
     "empty": "No payments yet.",
     "searchHint": "Payment, refund, reference or provider ID",
@@ -676,5 +676,10 @@
       "why": "Another reason",
       "fix": "The exact message says more."
     }
+  },
+  "embedded": {
+    "allPayments": "All payments",
+    "noPayments": "This customer has not paid yet.",
+    "noSubscriptions": "This customer has no subscription."
   }
 }

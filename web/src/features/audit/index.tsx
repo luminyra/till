@@ -9,6 +9,7 @@ import { CalendarCheck, CalendarX2, Gift, History, type LucideIcon, Repeat, Undo
 import { useTranslation } from "react-i18next";
 
 import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
+import { AppFilter } from "@/components/app-filter";
 import { State } from "@/components/state";
 import { useFilters } from "@luminyra/console/lib/use-filters";
 import { Raw } from "@/components/raw";
@@ -83,7 +84,7 @@ export function Audit() {
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("audit.action")} value={search.action} items={actions.map((a) => ({ value: a, label: label("audit.actions", a.replace(".", "_")) }))} onChange={set("action")} />
           <PickFilter label={t("audit.outcome")} value={search.outcome} items={options.words("audit.outcomes", outcomes)} onChange={set("outcome")} />
-          <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
+          <AppFilter value={search.app} onChange={set("app")} />
           <TextFilter label={t("audit.operatorId")} value={search.operator} onChange={set("operator")} />
           <TextFilter label={t("audit.resource")} value={search.resource} onChange={set("resource")} />
           <RangeFilter label={t("filters.dates")} from={search.from} to={search.to} onChange={(from, to) => put({ from, to })} />
