@@ -4,7 +4,8 @@
 // moves money: do not point a production till at it. A till trusts it only
 // when it is given the fake's own root certificate.
 //
-// It keeps purchases in memory and forgets them when it stops. It serves:
+// It keeps purchases in memory, and in the file of -state when it is given
+// one; without it, it forgets them when it stops. It serves:
 //
 //   - the App Store Server API under /inApps, as till calls it: transactions,
 //     subscription statuses, transaction history and notification history;
@@ -102,6 +103,7 @@ func (p products) Set(s string) error {
 // config is the command line.
 type config struct {
 	addr, publicURL, keysDir, notifyURL string
+	stateFile                           string
 	notifyDelay                         time.Duration
 	products                            products
 }
@@ -123,6 +125,7 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 	fs.StringVar(&cfg.addr, "addr", env("ADDR", ":12113"), "listen address")
 	fs.StringVar(&cfg.publicURL, "public-url", env("PUBLIC_URL", "http://127.0.0.1:12113"), "the fake's URL as till reaches it")
 	fs.StringVar(&cfg.keysDir, "keys-dir", env("KEYS_DIR", "appstore-fake"), "where the fake keeps its keys and writes till.toml; made on the first start")
+	fs.StringVar(&cfg.stateFile, "state", env("STATE", ""), "a file where the fake keeps its state, so that it knows its purchases after a restart; empty keeps them in memory")
 	fs.StringVar(&cfg.notifyURL, "notify-url", env("NOTIFY_URL", ""), "till's notify_path, such as http://127.0.0.1:8080/appstore/notify; empty posts nothing, and till finds the notifications in the history")
 	delay, err := time.ParseDuration(env("NOTIFY_DELAY", "500ms"))
 	if err != nil {
@@ -247,8 +250,8 @@ root_cert_file = %q
 const warning = `
   ***********************************************************************
   *  appstore-fake is NOT Apple's App Store. It is a fake for           *
-  *  development and test platforms. Nobody pays it, it keeps purchases *
-  *  in memory, and must never stand in for Apple in production.        *
+  *  development and test platforms. Nobody pays it, and it must never  *
+  *  stand in for Apple in production.                                  *
   ***********************************************************************
 `
 
@@ -272,7 +275,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 	if err != nil {
 		return err
 	}
-	f := newFake(cfg, appstoretest.Unstarted(root, key, cfg.publicURL), logger)
+	f, err := newFake(cfg, appstoretest.Unstarted(root, key, cfg.publicURL), logger)
+	if err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
 	srv := &http.Server{Handler: f.handler(), ReadHeaderTimeout: 10 * time.Second}
 	done := make(chan struct{})
 	go func() {

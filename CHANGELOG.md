@@ -45,6 +45,10 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Added
 
+- The console says on every page which providers take no real money: those with a test key, a sandbox or a fake. `GET /v1/me` of the admin API lists them as `test_providers`, and till warns of them when it starts.
+- `examples/checkout`, a shop to try paying in from a browser, in front of the fakes, for people who have the operators' role in ward.
+- The fakes of Stripe, of Alipay and WeChat Pay, and of the App Store keep what they know in the file of `-state`, so that a payment can still be refunded after a restart. Without it, they forget as before.
+- `cmd/stripe-fake` simulates disputes and payouts, by its control API.
 - `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - till stops charging the users and machines that ward deletes: see [Deleted customers](README.md#deleted-customers). Subscriptions at Stripe end with the period that was paid, without a refund, unpaid ones at once; payments that are not paid are canceled, also at Alipay and WeChat Pay; held credit is released; the ledger and the payments stay. A provider that is away is asked again until it answers. Nothing new is sold to them: requests fail with `TILL_CUSTOMER_DELETED`. Turn on `ward.events`, over NATS, or `ward.webhook`, on the internal listener; it needs a ward whose events are on their app's subject. No credit is granted to them either, also not from the console. A subscription whose period is paid keeps it, also when another invoice of the period is open.
 - The event `subscription.cancellation_needed` tells of a deleted customer's subscription in the App Store, which only they can cancel.

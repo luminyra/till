@@ -449,6 +449,7 @@ The admin API that the console calls is JSON over HTTP on `admin.addr`, apart fr
 - **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
 - **Audited.** A refund and a grant need a reason, and canceling and resuming may have one. Every change is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
 - **Reasons.** The reason of a grant is also the note of its ledger entry, which the customer's app may show in `ListEntries`.
+- **Simulated payments.** While a provider takes no real money, the console says so on every page and names it, and till logs a warning when it starts: a Stripe test key, the sandbox of Alipay or the App Store, or an address that is not the provider's own, such as a [fake](#a-shop-to-try-paying-in). `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart.
 - **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
 
 See [web/README.md](web/README.md) for the app in ward, building and deploying.
@@ -593,7 +594,7 @@ The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Strip
 
 ### A fake Alipay and WeChat Pay for development and tests
 
-`cmd/china-fake` serves the Alipay and WeChat Pay fakes over HTTP, so that a development or test platform takes CNY payments without a merchant account. **It is not Alipay or WeChat Pay and never for production:** it moves no money and keeps trades in memory.
+`cmd/china-fake` serves the Alipay and WeChat Pay fakes over HTTP, so that a development or test platform takes CNY payments without a merchant account. **It is not Alipay or WeChat Pay and never for production:** it moves no money. It keeps trades in memory, and in the file of `-state`, given one, so that it still knows them, and till can refund them, after a restart.
 
 ```sh
 go run ./cmd/china-fake -addr :12112 -public-url http://127.0.0.1:12112 \
@@ -638,11 +639,11 @@ A product is `id=price:CUR`, the price in thousandths as Apple has it, and for a
 | `POST /fake/subscriptions/<original>/renew`, `/grace`, `/fail`, `/expire`, `/cancel`, `/resume`, `/upgrade` with `product` | What befalls a subscription. |
 | `GET /fake/transactions` | Every transaction. |
 
-Each change posts its signed notification to `-notify-url` half a second later, again for about a minute while till does not take it, and leaves it to the notification history after. Purchases are kept in memory, the keys in `-keys-dir`.
+Each change posts its signed notification to `-notify-url` half a second later, again for about a minute while till does not take it, and leaves it to the notification history after. Purchases are kept in memory, and in the file of `-state` when it is given one; the keys in `-keys-dir`.
 
 ### A fake Stripe for local platforms
 
-`cmd/stripe-fake` serves that fake over HTTP, so that till runs on one machine without a Stripe account, as in [quay's local platform](https://github.com/luminyra/quay/tree/main/examples/platform). **It is not Stripe and never for production:** it moves no money, keeps everything in memory, takes only made-up `sk_test_` keys (`sk_test_fake` by default) and refuses live ones.
+`cmd/stripe-fake` serves that fake over HTTP, so that till runs on one machine without a Stripe account, as in [quay's local platform](https://github.com/luminyra/quay/tree/main/examples/platform). **It is not Stripe and never for production:** it moves no money, takes only made-up `sk_test_` keys (`sk_test_fake` by default) and refuses live ones. It keeps everything in memory, and in the file of `-state`, given one, so that it still knows its payments after a restart.
 
 ```sh
 go run ./cmd/stripe-fake -addr :12111 -public-url http://127.0.0.1:12111 \
@@ -663,8 +664,27 @@ Each flag may come from a `STRIPE_FAKE_` variable instead (`STRIPE_FAKE_PRICES` 
 | `POST /fake/checkout/sessions/<id>/complete`, `/expire` | Completes a session with a test method, or expires it. |
 | `POST /fake/subscriptions/<id>/trial_will_end` | Posts `customer.subscription.trial_will_end` for a subscription in its trial, as Stripe does three days before it ends. |
 | `POST /fake/subscriptions/<id>/renew` | Starts the next period: bills it and charges the card that paid, or `payment_method`; ends a subscription canceled at the period's end. |
+| `POST /fake/payment_intents/<id>/dispute` | Has the customer's bank dispute a paid intent, as fraudulent. |
+| `POST /fake/payment_intents/<id>/dispute/close` with `status=won` or `lost` | Has the bank decide the dispute. |
+| `POST /fake/payouts` with `amount` and `currency` | Pays some of the balance out, which till posts when it reconciles the day. |
 
-Whenever its state changes, through these or through till's own calls (cancellations, Checkout expiry, refunds, subscriptions created, changed or canceled), it posts the events Stripe would to `-webhook-url`, signed with `-webhook-secret`, half a second later, retrying for about a minute: `payment_intent.*`, `checkout.session.*`, `refund.created` and `charge.refunded`, `invoice.*` and `customer.subscription.*`. Disputes, payouts and refunds that settle later are not simulated; till's poller covers anything a lost event missed.
+Whenever its state changes, through these or through till's own calls (cancellations, Checkout expiry, refunds, subscriptions created, changed or canceled), it posts the events Stripe would to `-webhook-url`, signed with `-webhook-secret`, half a second later, retrying for about a minute: `payment_intent.*`, `checkout.session.*`, `refund.created` and `charge.refunded`, `charge.dispute.*`, `invoice.*` and `customer.subscription.*`. Refunds that settle later are not simulated; till's poller covers anything a lost event missed.
+
+### A shop to try paying in
+
+`examples/checkout` is a small shop in front of the fakes, for someone with a browser and no terminal: choose an order, credit, a pack or a plan and a way to pay, then pay, be declined, be asked for 3-D Secure or cancel at the simulated cashier, have a card payment disputed, and go on to the console to refund it. It is also a short example of an app's backend that calls till over gRPC. **It is no part of till and never for production.**
+
+```sh
+DEMO_TILL_KEY=till_sk_... go run ./examples/checkout -addr 127.0.0.1:8094 \
+  -url https://pay-console.example.com/demo -console https://pay-console.example.com \
+  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console \
+  -stripe http://127.0.0.1:12111 -china http://127.0.0.1:12112 -appstore http://127.0.0.1:12113
+```
+
+- **Who may open it.** People who sign in at ward to the app `-client-id` and have `-role` in it, `till.admin` by default. The app may be the console's: add `<url>/callback` to its redirect URIs. The access token stays in a cookie that no script reads, and is checked at every request; without the role nothing opens, the cashiers neither.
+- **The fakes stay private.** The shop passes on the pages that a customer's browser opens, `/pay` and `/checkout` of stripe-fake and the cashiers of china-fake, and nothing else: not the providers' APIs, nor `/fake/`. Give it their addresses as their `-public-url` has them. It opens no cashier but theirs.
+- **The key** is one of an app of its own in till, such as `demo`, so that what was tried stands apart. The customer is whoever signed in.
+- Alipay and WeChat Pay know no failed payment: a customer who does not pay leaves the trade open until it is canceled or lapses.
 
 ## License
 

@@ -112,6 +112,8 @@ export interface Me {
   role: Role;
   apps: string[];
   currencies: string[];
+  // The providers that take no real money: sandboxes and fakes.
+  test_providers: string[];
 }
 
 export interface Overview {

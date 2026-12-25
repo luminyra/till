@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/luminyra/till/internal/alipay/alipaytest"
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 )
 
@@ -35,6 +36,7 @@ type fake struct {
 	cfg     config
 	alipay  *alipaytest.Server
 	wechat  *wechatpaytest.Server
+	state   *fakestate.File
 	log     *slog.Logger
 	notices chan notice
 	client  *http.Client
@@ -45,7 +47,7 @@ type fake struct {
 // feeRate is what the fakes keep of a payment in their bills, 0.60%.
 const feeRate = 60
 
-func newFake(cfg config, logger *slog.Logger) *fake {
+func newFake(cfg config, logger *slog.Logger) (*fake, error) {
 	base := strings.TrimSuffix(cfg.publicURL, "/")
 	wx := wechatpaytest.Unstarted()
 	wx.H5URL = base + "/wechatpay/h5/"
@@ -53,9 +55,13 @@ func newFake(cfg config, logger *slog.Logger) *fake {
 	ali := alipaytest.Unstarted()
 	ali.DownloadBase, wx.DownloadBase = base, base
 	ali.FeeRate, wx.FeeRate = feeRate, feeRate
-	return &fake{cfg: cfg, alipay: ali, wechat: wx, log: logger, notices: make(chan notice, 1024),
+	state, err := fakestate.Open(cfg.stateFile, map[string]fakestate.Keeper{"alipay": ali, "wechatpay": wx})
+	if err != nil {
+		return nil, err
+	}
+	return &fake{cfg: cfg, alipay: ali, wechat: wx, state: state, log: logger, notices: make(chan notice, 1024),
 		client:  &http.Client{Timeout: 15 * time.Second},
-		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}
+		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}, nil
 }
 
 func (f *fake) handler() http.Handler {
@@ -73,7 +79,7 @@ func (f *fake) handler() http.Handler {
 	mux.HandleFunc("POST /fake/wechatpay/orders/{no}/pay", f.controlWeChatPay)
 	mux.HandleFunc("POST /fake/alipay/trades/{no}/refund", f.controlAlipayRefund)
 	mux.HandleFunc("POST /fake/wechatpay/orders/{no}/refund", f.controlWeChatRefund)
-	return mux
+	return f.state.Handler(mux, func(err error) { f.log.Error("state not written", slog.Any("error", err)) })
 }
 
 // gateway serves Alipay's gateway: to till, the signed methods it posts;
