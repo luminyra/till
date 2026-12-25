@@ -53,10 +53,7 @@ func TestChinaOnly(t *testing.T) {
 		return file
 	}
 	merchantKey := write("apiclient_key.pem", wechatpaytest.MerchantKeyPEM())
-	file := write("till.toml", fmt.Sprintf(`apps = [{ id = "shop", keys = [%q], top_up = { currencies = ["cny"], min = 100, max = 100000 } }]
-
-[payments]
-currencies = ["cny"]
+	old := fmt.Sprintf(`apps = [{ id = "shop", keys = [%q], top_up = { currencies = ["cny"], min = 100, max = 100000 } }]
 
 [alipay]
 app_id = %q
@@ -84,20 +81,20 @@ flows = ["wechat_native", "wechat_h5", "wechat_mini_program", "wechat_app"]
 bills = { enabled = true }
 `, tillKey, alipaytest.AppID, alipaytest.SellerID, alipaytest.AlipayPublicKeyPEM(), ali.Gateway(),
 		wechatpaytest.MerchantID, wechatpaytest.AppID, wechatpaytest.JSAPIAppID, wechatpaytest.MiniProgramAppID, wechatpaytest.MobileAppID, wechatpaytest.MerchantSerial, merchantKey,
-		wechatpaytest.PublicKeyID, wechatpaytest.PublicKeyPEM(), wx.URL))
+		wechatpaytest.PublicKeyID, wechatpaytest.PublicKeyPEM(), wx.URL)
 	env := map[string]string{
-		"TILL_ALIPAY_PRIVATE_KEY":    alipaytest.AppPrivateKeyPEM(),
-		"TILL_WECHATPAY_APIV3_KEY":   wechatpaytest.APIv3Key,
-		"TILL_DATABASE_URL":          casktest.URL(t, "TILL_TEST_DATABASE_URL"),
-		"TILL_HTTP_ADDR":             "127.0.0.1:0",
-		"TILL_GRPC_ADDR":             "127.0.0.1:0",
-		"TILL_INTERNAL_ADDR":         "127.0.0.1:0",
-		"TILL_LIFECYCLE_DRAIN_DELAY": "0s",
+		"TILL_SECRETS_KEY":             masterKey,
+		"TILL_CHANNELS_ALLOW_NETWORKS": "127.0.0.0/8",
+		"TILL_HTTP_PUBLIC_URL":         "https://till.example.cn",
+		"TILL_ALIPAY_PRIVATE_KEY":      alipaytest.AppPrivateKeyPEM(),
+		"TILL_WECHATPAY_APIV3_KEY":     wechatpaytest.APIv3Key,
+		"TILL_DATABASE_URL":            casktest.URL(t, "TILL_TEST_DATABASE_URL"),
+		"TILL_HTTP_ADDR":               "127.0.0.1:0",
+		"TILL_GRPC_ADDR":               "127.0.0.1:0",
+		"TILL_INTERNAL_ADDR":           "127.0.0.1:0",
+		"TILL_LIFECYCLE_DRAIN_DELAY":   "0s",
 	}
-	cfg, err := till.Load([]string{"-config", file}, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := imported(t, old, `payments = { currencies = ["cny"] }`, env, now)
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan map[string]net.Addr, 1)
 	done := make(chan error, 1)

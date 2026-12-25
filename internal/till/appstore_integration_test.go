@@ -34,27 +34,18 @@ func TestAppStoreOnly(t *testing.T) {
 	tokens := must(seal.NewSigner(seal.SignerConfig{Issuer: issuer, Keys: ring, Type: "at+jwt"}))
 	jwks := httptest.NewServer(ring.Handler(time.Minute))
 	t.Cleanup(jwks.Close)
-	doc := strings.Replace(appStoreDoc(t, s), "postgres://till@localhost/till", casktest.URL(t, "TILL_TEST_DATABASE_URL"), 1) + `
+	cfg := imported(t, appStoreDoc(t, s), `
 [auth]
-issuer = "` + issuer + `"
-jwks_url = "` + jwks.URL + `"
-[http]
-addr = "127.0.0.1:0"
-[grpc]
-addr = "127.0.0.1:0"
-[internal]
-addr = "127.0.0.1:0"
-[lifecycle]
-drain_delay = "0s"
+issuer = "`+issuer+`"
+jwks_url = "`+jwks.URL+`"
 [payments]
 poll_interval = "87600h"
 [reconciliation]
 disabled = true
-`
-	cfg, err := loadDoc(t, doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+`, map[string]string{
+		"TILL_SECRETS_KEY": masterKey, "TILL_CHANNELS_ALLOW_NETWORKS": "127.0.0.0/8", "TILL_DATABASE_URL": casktest.URL(t, "TILL_TEST_DATABASE_URL"),
+		"TILL_HTTP_ADDR": "127.0.0.1:0", "TILL_GRPC_ADDR": "127.0.0.1:0", "TILL_INTERNAL_ADDR": "127.0.0.1:0", "TILL_LIFECYCLE_DRAIN_DELAY": "0s",
+	}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	started, done := make(chan map[string]net.Addr, 1), make(chan error, 1)
 	go func() {

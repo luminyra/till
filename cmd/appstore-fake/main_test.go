@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,7 +20,9 @@ import (
 
 	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/appstore/appstoretest"
+	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/till"
 )
 
@@ -130,13 +134,22 @@ database = { url = "postgres://till@localhost/till" }
 	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := till.Load([]string{"-config", file}, func(string) (string, bool) { return "", false }, io.Discard)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, doc)
+	in, _, err := till.ReadOld(file, func(string) (string, bool) { return "", false }, providers.CallbackPath)
+	if err != nil || len(in.Channels) != 1 {
+		t.Fatalf("%+v, %v\n%s", in, err, doc)
 	}
-	var out bytes.Buffer
-	if err := till.CheckAppStore(t.Context(), cfg, &out); err != nil || !strings.Contains(out.String(), "App Store ok: 1 apps in sandbox") {
-		t.Fatalf("check: %q, %v", out.String(), err)
+	known, err := providers.New(providers.Options{Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := maps.Clone(in.Channels[0].Plain)
+	maps.Copy(values, in.Channels[0].Secrets)
+	opened, err := known.Open(domain.AppStore, values, []appstore.App{{BundleID: in.Apps[0].BundleID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := opened.Verify(t.Context()); err != nil || a.Live || !a.Simulated {
+		t.Fatalf("account %+v, %v", a, err)
 	}
 
 	client := func() *appstore.Client {

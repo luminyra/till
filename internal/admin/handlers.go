@@ -19,7 +19,7 @@ const (
 	maxPageSize     = 200
 )
 
-var errPageToken = failure{http.StatusBadRequest, "TILL_INVALID_PAGE_TOKEN", "page_token is not one that till gave."}
+var errPageToken = failure{http.StatusBadRequest, "TILL_INVALID_PAGE_TOKEN", "page_token is not one that till gave.", ""}
 
 // query reads the parameters of a request, and keeps the first error.
 type query struct {

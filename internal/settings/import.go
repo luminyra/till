@@ -36,7 +36,8 @@ var ErrImported = errors.New("the database has providers or apps already; an imp
 
 // Import stores all of in at once, once every provider takes its settings, and
 // returns the accounts that they are of. Without write it stores nothing. The
-// signing secrets of the past are taken for another week.
+// signing secrets of the past are taken for another week. ward is not asked: till
+// served the apps before.
 func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool) (map[domain.Provider]providers.Account, error) {
 	accounts := map[domain.Provider]providers.Account{}
 	err := s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
@@ -48,7 +49,7 @@ func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool
 		then := func(f func(context.Context) error) { steps = append(steps, f) }
 		// The apps come first: Apple checks its key together with one.
 		for _, x := range in.Apps {
-			a, err := s.newApp(ctx, all, x.ID)
+			a, err := s.newApp(all, x.ID)
 			if err != nil {
 				return nil, fmt.Errorf("app %s: %w", x.ID, err)
 			}

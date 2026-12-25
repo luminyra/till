@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/luminyra/seal/pass"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/trans"
 	ward "github.com/luminyra/ward/sdk"
 	"google.golang.org/grpc/metadata"
@@ -18,8 +21,18 @@ import (
 
 const key = KeyPrefix + "0123456789abcdefghijklmnopqrstuv"
 
+// served are apps by the digests of their keys.
+type served map[string]string
+
+func (s served) Key(digest string) (string, bool) { app, ok := s[digest]; return app, ok }
+func (s served) IDs() []string                    { return slices.Compact(slices.Sorted(maps.Values(s))) }
+
+func users(apps Apps, v *ward.Verifier) *Users {
+	return &Users{Apps: apps, New: func([]string) (*ward.Verifier, error) { return v, nil }}
+}
+
 func TestAuthenticate(t *testing.T) {
-	a := Auth{Keys: map[string][][32]byte{"shop": {HashKey("till_sk_old"), HashKey(key)}}, Apps: []string{"shop"}}
+	a := Auth{Apps: served{settings.Digest("till_sk_old"): "shop", settings.Digest(key): "shop"}}
 	ctx, err := a.Authenticate(t.Context(), "Bearer "+key)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +55,7 @@ func TestAuthenticate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Verifier = v
+	a.Users = users(a.Apps, v)
 	if _, err := a.Authenticate(t.Context(), "Bearer eyJ.token"); err == nil {
 		t.Fatal("bad token: want an error")
 	}
@@ -52,6 +65,59 @@ func TestAuthenticate(t *testing.T) {
 	}
 	if len(Middleware(a, nil)) != 3 {
 		t.Fatal("middleware")
+	}
+}
+
+// Apps come and go while till serves: a new one's users are let in, and those of
+// one that is gone are not, though they come with a good signature.
+func TestAppsChange(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	apps, made := served{}, 0
+	u := &Users{Apps: apps, New: func(ids []string) (*ward.Verifier, error) {
+		made++
+		return ward.NewVerifier(ward.VerifierConfig{Issuer: "https://ward.test", Apps: ids, JWKSURL: "http://127.0.0.1:1/jwks",
+			GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}})
+	}}
+	a := Auth{Apps: apps, Users: u}
+	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(app string) error {
+		c := pass.MapCarrier{}
+		if err := signer.Write(c, pass.Identity{Subject: "alice", App: app, AuthMethod: "jwt"}); err != nil {
+			t.Fatal(err)
+		}
+		md := metadata.MD{}
+		for k, v := range c {
+			md.Set(k, v)
+		}
+		ctx, err := a.Authenticate(metadata.NewIncomingContext(t.Context(), md), "")
+		if err == nil {
+			_, err = a.Caller(ctx)
+		}
+		return err
+	}
+	if err := call("shop"); !errors.Is(err, errNoApp) {
+		t.Fatalf("before there is an app: %v", err)
+	}
+	apps["1"] = "shop"
+	if err := call("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("mall"); err == nil {
+		t.Fatal("a user of an app that till does not serve")
+	}
+	apps["2"] = "mall"
+	if err := errors.Join(call("shop"), call("mall")); err != nil {
+		t.Fatal(err)
+	}
+	delete(apps, "1")
+	if err := call("shop"); !errors.Is(err, errNoApp) {
+		t.Fatalf("a user of an app that is gone: %v", err)
+	}
+	if made != 2 {
+		t.Fatalf("made %d verifiers", made)
 	}
 }
 
@@ -112,7 +178,8 @@ func TestGatewayClientIP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := Auth{Keys: map[string][][32]byte{"shop": {HashKey(key)}}, Apps: []string{"shop"}, Verifier: v}
+	apps := served{settings.Digest(key): "shop"}
+	a := Auth{Apps: apps, Users: users(apps, v)}
 	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
 	if err != nil {
 		t.Fatal(err)

@@ -1,11 +1,14 @@
 package till
 
 import (
+	"cmp"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -15,6 +18,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
@@ -22,27 +26,22 @@ import (
 
 // Config is till's configuration, read from a TOML file and TILL_
 // variables.
+//
+// The payment providers, the apps, and the plans and packs they sell are in the
+// database, where operators change them in the console.
 type Config struct {
-	// Apps are the apps whose backends and users till serves.
-	Apps []App `toml:"apps"`
+	// Secrets are the keys that seal the secrets of the providers and the apps
+	// in the database. till keygen makes one.
+	Secrets safe.Config `toml:"secrets" env:"SECRETS"`
+	// Channels is what holds for the providers, whose settings are in the
+	// database.
+	Channels Channels `toml:"channels" env:"CHANNELS"`
 	// Auth checks the access tokens of the apps' users. Without an issuer,
 	// only backends, with their till keys, may call.
 	Auth Auth `toml:"auth" env:"AUTH"`
 	// Ward says how till hears of the users and machines that ward deletes,
 	// whom it stops charging.
 	Ward Ward `toml:"ward" env:"WARD"`
-	// Stripe is the one Stripe account that takes the payments of the
-	// flows payment_intent and checkout, and bills the subscriptions. It
-	// may be left out when another provider is configured.
-	Stripe Stripe `toml:"stripe" env:"STRIPE"`
-	// Alipay takes the payments of the flows alipay_page, alipay_wap and
-	// alipay_app.
-	Alipay Alipay `toml:"alipay" env:"ALIPAY"`
-	// WeChatPay takes the payments of the flows wechat_native, wechat_h5,
-	// wechat_jsapi, wechat_mini_program and wechat_app.
-	WeChatPay WeChatPay `toml:"wechatpay" env:"WECHATPAY"`
-	// AppStore reads what customers buy in apps from Apple's App Store.
-	AppStore AppStore `toml:"appstore" env:"APPSTORE"`
 	// Payments tunes the payments and the polling for what webhooks missed.
 	Payments Payments `toml:"payments" env:"PAYMENTS"`
 	// Reconciliation matches each day's balance transactions.
@@ -76,92 +75,6 @@ type Config struct {
 	Identity workload.Config `toml:"identity" env:"IDENTITY"`
 }
 
-// App is an app that till takes payments for.
-type App struct {
-	// ID is the app's ID, as ward knows it: the audience of its users'
-	// access tokens.
-	ID string `toml:"id"`
-	// Keys are the app's till keys, which its backend calls with, each
-	// starting with till_sk_. Several allow rotation; till key makes one.
-	Keys []string `toml:"keys" secret:"true"`
-	// Webhook, when enabled, receives the app's events.
-	Webhook AppWebhook `toml:"webhook"`
-	// TopUp says what the app's users may top up themselves.
-	TopUp TopUp `toml:"top_up"`
-	// Plans are the plans the app's customers subscribe to.
-	Plans []Plan `toml:"plans"`
-	// Packs are the credit packs the app sells.
-	Packs []Pack `toml:"packs"`
-	// AppStore is the app in the App Store, where its packs and plans with
-	// appstore_products are sold.
-	AppStore AppInStore `toml:"appstore"`
-}
-
-// Pack is a fixed amount of credit the app sells for a fixed price, bought
-// with a top-up of any flow.
-type Pack struct {
-	// ID is the app's name for it, 1 to 64 letters, digits and ._-.
-	ID   string `toml:"id"`
-	Name string `toml:"name"`
-	// Amount is the price, in Currency's smallest unit.
-	Amount   int64  `toml:"amount"`
-	Currency string `toml:"currency"`
-	// Credit is what the pack credits, in CreditCurrency: Currency by
-	// default, or a currency of the app's own, three letters, such as PTS.
-	Credit         int64  `toml:"credit"`
-	CreditCurrency string `toml:"credit_currency"`
-	// UserSelectable lets users buy it themselves, but in the App Store,
-	// where its products are for sale to anyone.
-	UserSelectable bool `toml:"user_selectable"`
-	// AppStoreProducts are the consumables of App Store Connect that sell
-	// it, at Apple's price instead of Amount.
-	AppStoreProducts []string `toml:"appstore_products"`
-}
-
-// Plan is a plan an app offers. Its amount, currency and interval are its
-// Stripe price's, which till reads at start and every hour. One without a
-// Stripe price is sold in the App Store alone.
-type Plan struct {
-	// ID is the app's name for it, 1 to 64 letters, digits and ._-.
-	ID   string `toml:"id"`
-	Name string `toml:"name"`
-	// StripePrice is a recurring Stripe Price, price_.
-	StripePrice string `toml:"stripe_price"`
-	// TrialDays is the free trial of a new subscription, up to 730.
-	TrialDays int `toml:"trial_days"`
-	// UserSelectable lets users subscribe themselves to it.
-	UserSelectable bool `toml:"user_selectable"`
-	// AppStoreProducts are the auto-renewable subscriptions of App Store
-	// Connect that sell it, in the app's subscription group.
-	AppStoreProducts []string `toml:"appstore_products"`
-}
-
-// AppWebhook is where an app's events are posted, signed as Standard
-// Webhooks are.
-type AppWebhook struct {
-	// Enabled turns the webhook on. Off, nothing is sent to it and its
-	// other fields are not checked, so a half-filled one never blocks start.
-	Enabled bool   `toml:"enabled"`
-	URL     string `toml:"url"`
-	// Secrets sign the requests, whsec_ and base64 of at least 16 bytes;
-	// the first signs, all are sent while a secret rotates.
-	Secrets []string `toml:"secrets" secret:"true"`
-	// Types, when not empty, are the event types sent: exact, or a prefix
-	// ending in *, such as payment.*.
-	Types []string `toml:"types"`
-}
-
-// TopUp limits the top-ups that users start themselves. Backends may top
-// up any amount.
-type TopUp struct {
-	// Currencies users may top up in; empty lets users start none.
-	Currencies []string `toml:"currencies"`
-	// Min and Max bound the amount, in the currency's smallest unit; zero
-	// sets no bound.
-	Min int64 `toml:"min"`
-	Max int64 `toml:"max"`
-}
-
 // Auth checks users' access tokens, as ward's VerifierConfig does.
 type Auth struct {
 	Issuer         string          `toml:"issuer" env:"ISSUER"`
@@ -178,12 +91,9 @@ type Ward struct {
 	Events WardEvents `toml:"events" env:"EVENTS"`
 	// Webhook receives ward's webhooks on the internal listener.
 	Webhook WardWebhook `toml:"webhook" env:"WEBHOOK"`
-	// Origin is ward's HTTP address, such as inside the cluster, where
-	// "till customer close" asks who was deleted. Empty means auth.issuer.
+	// Origin is ward's HTTP address, such as inside the cluster, where till asks
+	// what its apps are and who was deleted. Empty means auth.issuer.
 	Origin string `toml:"origin" env:"ORIGIN"`
-	// SecretKeys are the apps' sk_ secret keys at ward, by app ID, which it
-	// asks with. The till that serves does not use them.
-	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
 }
 
 // WardEvents reads user.deleted and machine.deleted from ward's stream.
@@ -215,27 +125,38 @@ type WardWebhook struct {
 // Configured reports whether there is a secret.
 func (w WardWebhook) Configured() bool { return len(w.Secrets)+len(w.AppSecrets) > 0 }
 
-// Stripe is the Stripe account.
-type Stripe struct {
-	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
-	// restricted key, rk_.
-	SecretKey string `toml:"secret_key" env:"SECRET_KEY" secret:"true"`
-	// WebhookSecrets are the signing secrets of the webhook endpoint,
-	// whsec_; list both while one is rolled.
-	WebhookSecrets []string `toml:"webhook_secrets" env:"WEBHOOK_SECRETS" secret:"true"`
-	// WebhookPath is where Stripe posts events, on the HTTP listener.
-	WebhookPath string `toml:"webhook_path" env:"WEBHOOK_PATH" default:"/stripe/webhook"`
-	// WebhookTolerance bounds the age of a signature.
-	WebhookTolerance time.Duration `toml:"webhook_tolerance" env:"WEBHOOK_TOLERANCE" default:"5m"`
-	// BaseURL is Stripe's API, changed only for tests.
-	BaseURL string `toml:"base_url" env:"BASE_URL" default:"https://api.stripe.com"`
-	// APIVersion pins Stripe-Version; empty uses the account's.
-	APIVersion string        `toml:"api_version" env:"API_VERSION"`
-	Timeout    time.Duration `toml:"timeout" env:"TIMEOUT" default:"30s"`
+// Channels is what holds for all payment providers.
+type Channels struct {
+	// AllowNetworks are the internal networks that the providers and the apps'
+	// webhooks may be reached in, such as that of the fakes. till refuses every
+	// other address that is not public, since they are entered in the console:
+	// who may do that could otherwise have till call what only till can reach.
+	AllowNetworks []netip.Prefix `toml:"allow_networks" env:"ALLOW_NETWORKS"`
 }
 
-// Enabled reports whether a Stripe account is configured.
-func (s Stripe) Enabled() bool { return s.SecretKey != "" || len(s.WebhookSecrets) > 0 }
+// Scheme starts what till seals in its database.
+const Scheme = "tenc1"
+
+// keyring returns the keys that seal the secrets in the database.
+func (c *Config) keyring() (*safe.Keyring, error) {
+	ring, err := c.Secrets.Keyring()
+	if err != nil {
+		return nil, fmt.Errorf("secrets.%w", err)
+	}
+	return ring.WithScheme(Scheme), nil
+}
+
+// ward returns where ward is asked, empty without it.
+func (c *Config) ward() string { return cmp.Or(c.Ward.Origin, c.Auth.Issuer) }
+
+// currencies returns those of payments in upper case.
+func (c *Config) currencies() []string {
+	out := make([]string, len(c.Payments.Currencies))
+	for i, x := range c.Payments.Currencies {
+		out[i] = strings.ToUpper(x)
+	}
+	return out
+}
 
 // Payments tunes payments.
 type Payments struct {
@@ -288,9 +209,6 @@ type Webhooks struct {
 	Timeout  time.Duration `toml:"timeout" env:"TIMEOUT" default:"15s"`
 	// Lifetime is how long an event is retried before it is dropped.
 	Lifetime time.Duration `toml:"lifetime" env:"LIFETIME" default:"72h"`
-	// AllowPrivateNetworks lets webhooks reach private, loopback and
-	// link-local addresses, which are refused otherwise.
-	AllowPrivateNetworks bool `toml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
 }
 
 // Push sends Push frames to customers' connected devices through pier,
@@ -314,6 +232,10 @@ type Push struct {
 }
 
 type HTTP struct {
+	// PublicURL is till's https address on the internet, which the providers
+	// post their notifications to, such as https://pay.example.com. Alipay and
+	// WeChat Pay cannot be set up without it.
+	PublicURL      string         `toml:"public_url" env:"PUBLIC_URL"`
 	Addr           string         `toml:"addr" env:"ADDR" default:":8080"`
 	TrustedProxies []netip.Prefix `toml:"trusted_proxies" env:"TRUSTED_PROXIES"`
 }
@@ -325,13 +247,15 @@ type GRPC struct {
 // Admin is the API of the web console, on a listener of its own.
 type Admin struct {
 	// ConsoleApp is the ward app that operators sign in to the console
-	// with, not one of Apps; empty turns the API off.
+	// with, not one that till serves; empty turns the API off.
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
-	// AdminRoles are the roles in that app that may change things, and
-	// ViewerRoles those that may only read.
-	AdminRoles  []string `toml:"admin_roles" env:"ADMIN_ROLES" default:"till.admin"`
-	ViewerRoles []string `toml:"viewer_roles" env:"VIEWER_ROLES" default:"till.viewer"`
-	Addr        string   `toml:"addr" env:"ADDR" default:":8081"`
+	// AdminRoles are the roles in that app that may refund, grant credit and
+	// cancel, and SettingsRoles those that may change the providers, the apps
+	// and what they sell. Neither includes the other. ViewerRoles may only read.
+	AdminRoles    []string `toml:"admin_roles" env:"ADMIN_ROLES" default:"till.admin"`
+	SettingsRoles []string `toml:"settings_roles" env:"SETTINGS_ROLES" default:"till.settings"`
+	ViewerRoles   []string `toml:"viewer_roles" env:"VIEWER_ROLES" default:"till.viewer"`
+	Addr          string   `toml:"addr" env:"ADDR" default:":8081"`
 	// CORSOrigins are the origins the console is served from, such as
 	// https://pay-console.example.com.
 	CORSOrigins []string `toml:"cors_origins" env:"CORS_ORIGINS"`
@@ -362,13 +286,4 @@ func Load(args []string, lookup func(string) (string, bool), out io.Writer) (Con
 		return cfg, srv.UsageError(err)
 	}
 	return cfg, err
-}
-
-// AppIDs returns the IDs of the apps.
-func (c *Config) AppIDs() []string {
-	ids := make([]string, len(c.Apps))
-	for i, a := range c.Apps {
-		ids[i] = a.ID
-	}
-	return ids
 }

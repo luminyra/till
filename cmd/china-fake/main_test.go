@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/luminyra/till/internal/alipay/alipaytest"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/till"
 	"github.com/luminyra/till/internal/wechatpay"
 	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
@@ -444,13 +446,25 @@ payments = { currencies = ["cny"] }
 	if err := os.WriteFile(file, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := till.Load([]string{"-config", file}, func(string) (string, bool) { return "", false }, io.Discard)
+	in, _, err := till.ReadOld(file, func(string) (string, bool) { return "", false }, providers.CallbackPath)
+	if err != nil || len(in.Channels) != 2 {
+		t.Fatalf("%+v, %v", in, err)
+	}
+	known, err := providers.New(providers.Options{PublicURL: "https://till.localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Alipay.Enabled() || !cfg.WeChatPay.Enabled() || cfg.WeChatPay.BaseURL != "http://127.0.0.1:12112" ||
-		!cfg.Alipay.Bills.Enabled || !cfg.WeChatPay.Bills.Enabled || len(cfg.Alipay.Flows) != 3 || cfg.WeChatPay.MiniProgramAppID != wechatpaytest.MiniProgramAppID || cfg.WeChatPay.MobileAppID != wechatpaytest.MobileAppID {
-		t.Fatalf("config: %+v", cfg)
+	for _, c := range in.Channels {
+		values := maps.Clone(c.Plain)
+		maps.Copy(values, c.Secrets)
+		opened, err := known.Open(c.Provider, values, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Provider, err)
+		}
+		if !opened.Bills || !strings.HasPrefix(values["gateway"]+values["base_url"], "http://127.0.0.1:12112") ||
+			!opened.Channel.Supports(domain.AlipayApp) && !opened.Channel.Supports(domain.WeChatMiniProgram) {
+			t.Fatalf("%s: %+v", c.Provider, c.Plain)
+		}
 	}
 	// Another set of keys is refused in the same process.
 	other := filepath.Join(t.TempDir(), "other")

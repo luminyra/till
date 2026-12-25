@@ -20,7 +20,9 @@ import (
 	"github.com/luminyra/errs"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/live"
 	"github.com/luminyra/till/internal/service"
+	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/wake"
 	ward "github.com/luminyra/ward/sdk"
 )
@@ -30,18 +32,21 @@ type Config struct {
 	// AdminRoles are the roles, in the console's ward app, that may change
 	// things, and ViewerRoles those that may only read.
 	AdminRoles, ViewerRoles []string
+	// SettingsRoles are those that may change the providers, the apps and what
+	// they sell.
+	SettingsRoles []string
 	// CORSOrigins are the origins the console is served from.
 	CORSOrigins []string
-	// Apps are the apps till serves, and Currencies the currencies its
-	// configuration names, for the console to offer.
-	Apps, Currencies []string
-	// TestProviders are the providers that take no real money.
-	TestProviders []domain.Provider
+	// Currencies are those that payments may be made in; empty is any.
+	Currencies []string
 }
 
 // Server serves the API.
 type Server struct {
 	Config
+	// Live are the settings in use, and Settings changes them.
+	Live     *live.Settings
+	Settings *settings.Service
 	// Service does what operators ask for.
 	Service *service.Service
 	// Verifier checks the access tokens of the console's ward app.
@@ -49,16 +54,21 @@ type Server struct {
 	Logger   *slog.Logger
 }
 
-// maxBody bounds the body of a request.
-const maxBody = 64 << 10
+// maxBody bounds the body of a request, and maxSetUpBody that of one that
+// changes the settings, which may hold keys and certificates.
+const (
+	maxBody      = 64 << 10
+	maxSetUpBody = 128 << 10
+)
 
 // errors of the API itself, beside the service's.
 var (
-	errUnauthenticated = failure{http.StatusUnauthorized, "TILL_UNAUTHENTICATED", "Sign in: send an access token of the console's ward app."}
-	errNoRole          = failure{http.StatusForbidden, "TILL_ROLE_REQUIRED", "Your account has no role in this console."}
-	errReadOnly        = failure{http.StatusForbidden, "TILL_ADMIN_REQUIRED", "Your role may only read."}
-	errKeys            = failure{http.StatusServiceUnavailable, "TILL_AUTH_UNAVAILABLE", "ward's keys cannot be read. Try again."}
-	errInternal        = failure{http.StatusInternalServerError, "TILL_INTERNAL", "Something went wrong."}
+	errUnauthenticated = failure{http.StatusUnauthorized, "TILL_UNAUTHENTICATED", "Sign in: send an access token of the console's ward app.", ""}
+	errNoRole          = failure{http.StatusForbidden, "TILL_ROLE_REQUIRED", "Your account has no role in this console.", ""}
+	errReadOnly        = failure{http.StatusForbidden, "TILL_ADMIN_REQUIRED", "Your role may only read.", ""}
+	errNotSettings     = failure{http.StatusForbidden, "TILL_SETTINGS_ROLE_REQUIRED", "Your role may not change the settings.", ""}
+	errKeys            = failure{http.StatusServiceUnavailable, "TILL_AUTH_UNAVAILABLE", "ward's keys cannot be read. Try again.", ""}
+	errInternal        = failure{http.StatusInternalServerError, "TILL_INTERNAL", "Something went wrong.", ""}
 )
 
 // failure is the body of an error: a code to act on and a message in
@@ -67,12 +77,14 @@ type failure struct {
 	status  int
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Field names the setting at fault, for one that is not valid.
+	Field string `json:"field,omitempty"`
 }
 
 func (f failure) Error() string { return f.Code + ": " + f.Message }
 
 func invalid(message string) error {
-	return failure{http.StatusBadRequest, "TILL_INVALID_ARGUMENT", message}
+	return failure{http.StatusBadRequest, "TILL_INVALID_ARGUMENT", message, ""}
 }
 
 // statuses are the HTTP statuses of the service's codes.
@@ -92,21 +104,39 @@ var statuses = map[string]int{
 	"TILL_SUBSCRIPTION_EXISTS":  http.StatusUnprocessableEntity,
 	"TILL_STRIPE_UNAVAILABLE":   http.StatusServiceUnavailable,
 	"TILL_PROVIDER_UNAVAILABLE": http.StatusServiceUnavailable,
+	"TILL_WARD_UNAVAILABLE":     http.StatusServiceUnavailable,
+	"TILL_SETTINGS_CHANGED":     http.StatusConflict,
+	"TILL_ACCOUNT_IN_USE":       http.StatusConflict,
+	"TILL_MIXED_MODES":          http.StatusConflict,
+	"TILL_IN_USE":               http.StatusConflict,
 }
 
 // caller is the operator of a request.
 type caller struct {
 	service.Operator
-	admin bool
+	admin    bool
+	settings bool
 }
+
+// right is what a request takes, besides a role in the console.
+type right int
+
+const (
+	toRead right = iota
+	// toOperate is to refund, grant credit and cancel.
+	toOperate
+	// toSetUp is to change the providers, the apps and what they sell.
+	toSetUp
+)
 
 type handler func(r *http.Request, c caller) (any, error)
 
 // Handler returns the API.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	read := func(pattern string, h handler) { mux.Handle(pattern, s.serve(false, h)) }
-	change := func(pattern string, h handler) { mux.Handle(pattern, s.serve(true, h)) }
+	read := func(pattern string, h handler) { mux.Handle(pattern, s.serve(toRead, h)) }
+	change := func(pattern string, h handler) { mux.Handle(pattern, s.serve(toOperate, h)) }
+	setUp := func(pattern string, h handler) { mux.Handle(pattern, s.serve(toSetUp, h)) }
 	read("GET /v1/me", s.me)
 	read("GET /v1/overview", s.overview)
 	read("GET /v1/payments", s.payments)
@@ -127,8 +157,28 @@ func (s *Server) Handler() http.Handler {
 	read("GET /v1/ledger/accounts", s.ledgerAccounts)
 	read("GET /v1/ledger/entries", s.ledgerEntries)
 	read("GET /v1/audit", s.auditLog)
-	mux.Handle("/", s.serve(false, func(*http.Request, caller) (any, error) {
-		return nil, failure{http.StatusNotFound, "TILL_NOT_FOUND", "No such endpoint."}
+	read("GET /v1/providers", s.providers)
+	setUp("PUT /v1/providers/{provider}", s.saveProvider)
+	setUp("DELETE /v1/providers/{provider}", s.deleteProvider)
+	setUp("POST /v1/providers/{provider}/switch", s.switchProvider)
+	read("GET /v1/providers/{provider}/versions", s.providerVersions)
+	setUp("POST /v1/providers/{provider}/versions/{version}/restore", s.rollbackProvider)
+	read("GET /v1/apps", s.apps)
+	setUp("POST /v1/apps", s.createApp)
+	read("GET /v1/apps/{app}", s.app)
+	setUp("PUT /v1/apps/{app}", s.saveApp)
+	setUp("DELETE /v1/apps/{app}", s.deleteApp)
+	setUp("PUT /v1/apps/{app}/ward-key", s.setWardKey)
+	setUp("POST /v1/apps/{app}/webhook-secret", s.rotateWebhookSecret)
+	setUp("POST /v1/apps/{app}/keys", s.createKey)
+	setUp("DELETE /v1/apps/{app}/keys/{key}", s.revokeKey)
+	setUp("PUT /v1/apps/{app}/plans/{id}", s.savePlan)
+	setUp("DELETE /v1/apps/{app}/plans/{id}", s.deletePlan)
+	setUp("PUT /v1/apps/{app}/packs/{id}", s.savePack)
+	setUp("DELETE /v1/apps/{app}/packs/{id}", s.deletePack)
+	read("GET /v1/apps/{app}/prices", s.checkPrices)
+	mux.Handle("/", s.serve(toRead, func(*http.Request, caller) (any, error) {
+		return nil, failure{http.StatusNotFound, "TILL_NOT_FOUND", "No such endpoint.", ""}
 	}))
 	return s.cors(mux)
 }
@@ -146,7 +196,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 			if allowed {
-				h.Set("Access-Control-Allow-Methods", "GET, POST")
+				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
 				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 				h.Set("Access-Control-Max-Age", "600")
 			}
@@ -157,16 +207,19 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// serve checks the caller, runs h and writes its answer. change says that h
-// needs a role that may change things.
-func (s *Server) serve(change bool, h handler) http.Handler {
+// serve checks the caller, who needs the right to what h does, runs h and
+// writes its answer.
+func (s *Server) serve(to right, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := domain.NewID("req")
 		w.Header().Set("X-Request-Id", id)
 		c, err := s.authenticate(r)
-		if err == nil && change && !c.admin {
+		if err == nil && (to == toOperate && !c.admin || to == toSetUp && !c.settings) {
 			s.Logger.WarnContext(r.Context(), "operator without the role refused", slog.String("operator", c.ID), slog.String("path", r.URL.Path))
 			err = errReadOnly
+			if to == toSetUp {
+				err = errNotSettings
+			}
 		}
 		if err != nil {
 			s.fail(w, r, id, err)
@@ -179,7 +232,11 @@ func (s *Server) serve(change bool, h handler) http.Handler {
 			s.fail(w, r, id, invalid("The URL holds what is not text."))
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		limit := int64(maxBody)
+		if to == toSetUp {
+			limit = maxSetUpBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		out, err := h(r, c)
 		if err != nil {
 			s.fail(w, r, id, err)
@@ -233,14 +290,14 @@ func (s *Server) authenticate(r *http.Request) (caller, error) {
 	case id.IsMachine():
 		return caller{}, errNoRole
 	}
-	c := caller{ID: id.UserID, Name: id.UserID, admin: id.HasRole(s.AdminRoles...)}
+	c := caller{ID: id.UserID, Name: id.UserID, admin: id.HasRole(s.AdminRoles...), settings: id.HasRole(s.SettingsRoles...)}
 	for _, name := range []string{id.Username, id.Email} {
 		if name != "" {
 			c.Name = name
 			break
 		}
 	}
-	if !c.admin && !id.HasRole(s.ViewerRoles...) {
+	if !c.admin && !c.settings && !id.HasRole(s.ViewerRoles...) {
 		return caller{}, errNoRole
 	}
 	return c, nil
@@ -252,7 +309,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, id string, err err
 		code, _ := errs.Code.Outer(err)
 		if status, ok := statuses[code]; ok {
 			message, _ := errs.Public.Outer(err)
-			f = failure{status, code, message}
+			field, _ := domain.Field.Outer(err)
+			f = failure{status, code, message, field}
 		} else if r.Context().Err() != nil {
 			return
 		} else {
@@ -282,7 +340,7 @@ func decode(r *http.Request, v any) error {
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return failure{http.StatusRequestEntityTooLarge, "TILL_INVALID_ARGUMENT", "The request is too large."}
+			return failure{http.StatusRequestEntityTooLarge, "TILL_INVALID_ARGUMENT", "The request is too large.", ""}
 		}
 		return invalid("The body is not the JSON object this request takes.")
 	}
@@ -297,8 +355,15 @@ func (s *Server) me(_ *http.Request, c caller) (any, error) {
 	if c.admin {
 		role = "admin"
 	}
-	return map[string]any{"id": c.ID, "name": c.Name, "role": role, "apps": s.Apps, "currencies": s.Currencies,
-		"test_providers": append([]domain.Provider{}, s.TestProviders...)}, nil
+	return map[string]any{"id": c.ID, "name": c.Name, "role": role, "settings": c.settings, "apps": orEmpty(s.Live.Known()), "currencies": orEmpty(s.currencies()),
+		"test_providers": s.Live.Test()}, nil
+}
+
+// currencies are those that the configuration and the apps name.
+func (s *Server) currencies() []string {
+	all := append(slices.Clone(s.Currencies), s.Live.Currencies()...)
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // detached keeps a change going when its caller hangs up: a provider that

@@ -2,8 +2,9 @@ package main
 
 import (
 	"bytes"
-	"strings"
 	"testing"
+
+	"github.com/luminyra/seal/safe"
 )
 
 func TestCommands(t *testing.T) {
@@ -12,11 +13,14 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("version: %q, %v", out.String(), err)
 	}
 	out.Reset()
-	if err := run(t.Context(), []string{"key"}, &out, nil); err != nil || !strings.HasPrefix(out.String(), "till_sk_") || len(strings.TrimSpace(out.String())) != 34 {
-		t.Fatalf("key: %q, %v", out.String(), err)
+	if err := run(t.Context(), []string{"keygen"}, &out, nil); err != nil {
+		t.Fatalf("keygen: %q, %v", out.String(), err)
+	}
+	if _, err := safe.ParseKey(out.String()); err != nil {
+		t.Fatalf("keygen: %q, %v", out.String(), err)
 	}
 	lookup := func(string) (string, bool) { return "", false }
-	for _, args := range [][]string{{"customer"}, {"customer", "close", "shop"}, {"customer", "open", "shop", "u"}, {"customer", "close", "shop", "u"}, {"customer", "close", "shop", "-config", "x"}} {
+	for _, args := range [][]string{{"import"}, {"import", "none.toml"}, {"test-data"}, {"test-data", "delete"}, {"customer"}, {"customer", "close", "shop"}, {"customer", "open", "shop", "u"}, {"customer", "close", "shop", "u"}, {"customer", "close", "shop", "-config", "x"}} {
 		if err := run(t.Context(), args, &out, lookup); err == nil {
 			t.Fatalf("%q: want an error", args)
 		}

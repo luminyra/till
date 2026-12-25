@@ -43,15 +43,24 @@ func Digest(key string) string {
 // CreateApp adds an app of ward to those that till serves.
 func (s *Service) CreateApp(ctx context.Context, op Operator, id string) error {
 	return s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
-		a, err := s.newApp(ctx, all, id)
+		a, err := s.newApp(all, id)
 		if err != nil {
 			return nil, err
+		}
+		if s.Ward != nil {
+			has, err := s.Ward.HasApp(ctx, id)
+			if err != nil {
+				return nil, domain.Fail(domain.ErrWardUnavailable, "", "app %s: %v", id, err)
+			}
+			if !has {
+				return nil, domain.InvalidField("app_id", "ward has no app with this ID.")
+			}
 		}
 		return func(ctx context.Context) error { return s.addApp(ctx, op, a) }, nil
 	})
 }
 
-func (s *Service) newApp(ctx context.Context, all Everything, id string) (App, error) {
+func (s *Service) newApp(all Everything, id string) (App, error) {
 	switch {
 	case !appID.MatchString(id):
 		return App{}, domain.InvalidField("app_id", "Give the app's ID at ward: up to 64 letters, digits, dots, hyphens and underscores.")
@@ -60,15 +69,6 @@ func (s *Service) newApp(ctx context.Context, all Everything, id string) (App, e
 	}
 	if _, err := all.App(id); err == nil {
 		return App{}, domain.InvalidField("app_id", "till serves this app already.")
-	}
-	if s.Ward != nil {
-		has, err := s.Ward.HasApp(ctx, id)
-		if err != nil {
-			return App{}, domain.Fail(domain.ErrWardUnavailable, "", "app %s: %v", id, err)
-		}
-		if !has {
-			return App{}, domain.InvalidField("app_id", "ward has no app with this ID.")
-		}
 	}
 	now := s.now()
 	return App{ID: id, Enabled: true, Revision: 1, CreateTime: now, UpdateTime: now}, nil
