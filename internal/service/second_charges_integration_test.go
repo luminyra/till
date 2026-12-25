@@ -3,6 +3,7 @@
 package service_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -146,4 +147,48 @@ func TestSecondChargeIsNotForAppsToSay(t *testing.T) {
 	wantErr(t, "a payment", err, domain.ErrInvalid)
 	_, err = o.svc.CreateSubscription(o.ctx, backend, domain.SubscriptionRequest{Customer: "alice", Plan: "pro", IdempotencyKey: "s", Metadata: mark})
 	wantErr(t, "a subscription", err, domain.ErrInvalid)
+}
+
+// What waits to be refunded is found by its index alone, also among many payments:
+// the metric asks for it all the time.
+func TestSecondChargesByTheirIndex(t *testing.T) {
+	o := newOperated(t)
+	p := o.charged()
+	if _, err := o.db.Exec(o.ctx, `INSERT INTO payments (id, app, customer, purpose, flow, amount, currency, status, idempotency_key, request_hash, metadata, created_at, updated_at, succeeded_at)
+		SELECT 'pay_' || i, 'shop', 'c' || i, 'subscription', 'payment_intent', 1500, 'USD', 'succeeded', 'k' || i, 'h', '{"seats": "3"}', now(), now(), now()
+		FROM generate_series(1, 20000) AS i`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.db.Exec(o.ctx, `ANALYZE payments`); err != nil {
+		t.Fatal(err)
+	}
+	for name, ask := range map[string]func(ctx context.Context) error{
+		"the count": func(ctx context.Context) error { _, err := o.store.Attention(ctx, "", o.clock.Now()); return err },
+		"the list": func(ctx context.Context) error {
+			list, err := o.store.SecondCharges(ctx, "", 5)
+			if err == nil && (len(list) != 1 || list[0].Payment != p.ID()) {
+				t.Errorf("due %+v", list)
+			}
+			return err
+		},
+	} {
+		// What a transaction read of the table row by row, as PostgreSQL counts it.
+		if err := o.db.Tx(o.ctx, func(ctx context.Context) error {
+			read := func() (n int64, err error) {
+				return o.db.Get[int64](ctx, `SELECT COALESCE(pg_stat_get_xact_numscans('payments'::regclass), 0)`)
+			}
+			before, err := read()
+			if err != nil {
+				return err
+			}
+			if err := ask(ctx); err != nil {
+				return err
+			}
+			after, err := read()
+			want(t, name+" reads the whole table", after-before, 0)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
