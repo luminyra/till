@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/luminyra/dove"
+	"github.com/luminyra/dove/envelope"
 	"github.com/luminyra/till/event"
 )
 
@@ -12,6 +13,10 @@ import (
 // drops its events. Deliveries come at least once: drop an event whose ID
 // was handled. Return an error to have the event delivered again.
 type Events struct {
+	// AppID is the app that the receiver serves. An event of any other fails
+	// with event.ErrMalformed, so that it is logged and dropped. Empty takes
+	// the events of every app.
+	AppID string
 	// PaymentSucceeded is told of a payment that was paid: ship the order,
 	// or show the credit.
 	PaymentSucceeded func(ctx context.Context, m event.Message[event.PaymentData]) error
@@ -49,9 +54,21 @@ type Events struct {
 // Handle handles the body of an event whose delivery ID is id. Events of
 // types it does not know are dropped. A body that is not an event fails with
 // an error matching event.ErrMalformed.
+//
+// An event without data.appId, such as one of a till up to v0.13.0 with its
+// other body, fails with an error that does not match it, so that it is not
+// acknowledged: it would come without its customer and plan.
 func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 	t, err := event.TypeOf(body)
 	if err != nil {
+		return fmt.Errorf("till: %w", err)
+	}
+	if head, err := envelope.HeadOf(body); err != nil {
+		return fmt.Errorf("till: %w", err)
+	} else if head.AppID == "" {
+		return fmt.Errorf("till: %s names no app in data.appId, as with a till up to v0.13.0, whose events this SDK does not read", t)
+	}
+	if err := envelope.ForApp(body, e.AppID); err != nil {
 		return fmt.Errorf("till: %w", err)
 	}
 	switch t {

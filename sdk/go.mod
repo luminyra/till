@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/dove v0.6.0
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
@@ -19,7 +20,6 @@ require (
 	github.com/luminyra/codec v0.5.1 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.5.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/rx v0.3.1 // indirect
