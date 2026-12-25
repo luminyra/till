@@ -60,6 +60,27 @@ func TestInvoicePayments(t *testing.T) {
 	}
 }
 
+// An invoice says whether it is for a period, or for a change within it.
+func TestInvoiceBills(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want bool
+	}{
+		"the period":                      {`{"lines":{"data":[{"period":{"start":100,"end":200}}]}}`, true},
+		"after what a change added":       {`{"lines":{"data":[{"period":{"start":50,"end":100},"parent":{"subscription_item_details":{"proration":true}}},{"period":{"start":100,"end":200}}]}}`, true},
+		"a change at the period's start":  {`{"billing_reason":"subscription_update","created":100,"lines":{"data":[{"period":{"start":100,"end":200},"parent":{"subscription_item_details":{"proration":true}}}]}}`, false},
+		"the same in the older shape":     {`{"lines":{"data":[{"period":{"start":100,"end":200},"proration":true}]}}`, false},
+		"the period before":               {`{"billing_reason":"subscription_cycle","created":10,"lines":{"data":[{"period":{"start":10,"end":100}}]}}`, false},
+		"a renewal whose line is further": {`{"billing_reason":"subscription_cycle","created":101,"lines":{"data":[{"period":{"start":50,"end":100},"proration":true}]}}`, true},
+		"by hand":                         {`{"billing_reason":"manual","created":150,"lines":{"data":[]}}`, false},
+	} {
+		var inv stripe.Invoice
+		if err := json.Unmarshal([]byte(c.doc), &inv); err != nil || inv.Bills(100, 200) != c.want {
+			t.Errorf("%s: %v, %v", name, inv.Bills(100, 200), err)
+		}
+	}
+}
+
 // TestCustomerPages reads what a customer has at Stripe over several pages.
 func TestCustomerPages(t *testing.T) {
 	var asked []string

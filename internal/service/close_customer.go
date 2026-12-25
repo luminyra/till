@@ -22,18 +22,19 @@ type CloseCustomer struct {
 
 type closeCustomer struct{ s *Service }
 
-func (h closeCustomer) Handle(ctx context.Context, in CloseCustomer) (struct{}, error) {
+// Handle reports whether the customer was not closed before.
+func (h closeCustomer) Handle(ctx context.Context, in CloseCustomer) (bool, error) {
 	s, now := h.s, h.s.now()
 	if err := s.store.LockSubscriber(ctx, in.App, in.Customer); err != nil {
-		return struct{}{}, err
+		return false, err
 	}
 	news, err := s.store.CloseCustomer(ctx, in.App, in.Customer, in.DeletedAt, now)
 	if err != nil || !news {
-		return struct{}{}, err
+		return false, err
 	}
 	open, err := s.store.OpenSubscriptions(ctx, in.App, in.Customer)
 	if err != nil {
-		return struct{}{}, err
+		return false, err
 	}
 	for _, o := range open {
 		if o.Provider != domain.AppStore {
@@ -41,18 +42,18 @@ func (h closeCustomer) Handle(ctx context.Context, in CloseCustomer) (struct{}, 
 		}
 		sub, err := s.store.Subscription(ctx, o.ID(), true)
 		if err != nil {
-			return struct{}{}, err
+			return false, err
 		}
 		if !renews(sub) {
 			continue
 		}
 		sub.Tell(event.SubscriptionCancellationNeeded, now)
 		if err := s.store.SaveSubscription(ctx, &sub); err != nil {
-			return struct{}{}, err
+			return false, err
 		}
 	}
 	s.db.AfterCommit(ctx, func(context.Context) { s.wakeClosures() })
-	return struct{}{}, nil
+	return true, nil
 }
 
 // renews reports whether a subscription is charged again when its period
@@ -66,8 +67,22 @@ func (s *Service) CustomerDeleted(ctx context.Context, app, customer string, at 
 	if _, ok := s.cfg.Apps[app]; !ok || !domain.ValidKey(customer) {
 		return nil
 	}
-	_, err := s.cmd.closeCustomer.Handle(ctx, CloseCustomer{App: app, Customer: customer, DeletedAt: at})
+	_, err := s.CloseCustomer(ctx, app, customer, at)
 	return err
+}
+
+// CloseCustomer does what CustomerDeleted does, for an operator who found
+// that till never heard of a deletion, and reports whether that was news. It
+// fails for an app that till does not serve and an ID that no customer can
+// have. Nothing opens a closed customer again.
+func (s *Service) CloseCustomer(ctx context.Context, app, customer string, at time.Time) (bool, error) {
+	if _, ok := s.cfg.Apps[app]; !ok {
+		return false, domain.Fail(domain.ErrInvalid, "app must be one that till serves.", "close customer in app %q", app)
+	}
+	if !domain.ValidKey(customer) {
+		return false, domain.Fail(domain.ErrInvalid, "customer must be the ID of a user or machine.", "close customer %q", customer)
+	}
+	return s.cmd.closeCustomer.Handle(ctx, CloseCustomer{App: app, Customer: customer, DeletedAt: at})
 }
 
 // notClosed fails for a customer whom ward deleted. In a transaction that

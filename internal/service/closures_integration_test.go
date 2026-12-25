@@ -176,6 +176,14 @@ func TestDeletedCustomerIsSoldNothing(t *testing.T) {
 			_, err := e.svc.Spend(e.ctx, backend, service.SpendRequest{Customer: "alice", Currency: "PTS", ID: "new2", Amount: 1, Hold: true})
 			return err
 		},
+		"grant": func() error {
+			_, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "PTS", Amount: 1, Key: "g9"})
+			return err
+		},
+		"an operator grants": func() error {
+			_, err := e.svc.GrantCredit(e.ctx, service.Operator{ID: "op"}, service.OperatorGrant{App: "shop", Customer: "alice", Currency: "PTS", Amount: 1, Reason: "sorry", Key: "0123456789abcdef"})
+			return err
+		},
 	} {
 		wantErr(t, name, call(), domain.ErrCustomerDeleted)
 	}
@@ -185,6 +193,9 @@ func TestDeletedCustomerIsSoldNothing(t *testing.T) {
 	want(t, "canceled", e.payment(before.ID()).Status, domain.Canceled)
 	if _, err := e.svc.Spend(e.ctx, backend, service.SpendRequest{Customer: "alice", Currency: "PTS", ID: "done", Amount: 10}); err != nil {
 		t.Fatalf("a spend repeated: %v", err)
+	}
+	if _, err := e.svc.Grant(e.ctx, backend, service.GrantRequest{Customer: "alice", Currency: "PTS", Amount: 100, Key: "g1"}); err != nil {
+		t.Fatalf("a grant repeated: %v", err)
 	}
 	// Money can still go back.
 	inv := e.invoices(sub.ID())[0]
@@ -542,6 +553,130 @@ func TestDeletedWithUnknownSubscription(t *testing.T) {
 	e.settles()
 	_, ends := e.fake.SubscriptionStatus(ss.ID)
 	want(t, "ends", ends, true)
+}
+
+// TestDeletedPaidPeriodWithOpenInvoice has an invoice made within a period
+// that is paid, as in Stripe's dashboard, stay unpaid: it is voided, and the
+// period runs to its end all the same.
+func TestDeletedPaidPeriodWithOpenInvoice(t *testing.T) {
+	for _, renewed := range []bool{false, true} {
+		e := newEnv(t)
+		sub := e.active("s1", "pro")
+		if renewed {
+			e.clock.Set(sub.CurrentPeriodEnd)
+			e.deliver("invoice.paid", e.fake.Renew(sub.StripeSubscription, ""))
+		}
+		e.clock.Add(24 * time.Hour)
+		extra := e.fake.InvoiceNow(sub.StripeSubscription, 700, stripetest.CardDeclined)
+		status, _ := e.stripeStatus(sub)
+		want(t, "before", status, stripe.SubPastDue)
+		e.deleted("shop", "alice")
+		e.settles()
+		want(t, "the extra invoice", e.fake.InvoiceStatus(extra), stripe.InvoiceVoid)
+		status, ends := e.stripeStatus(sub)
+		want(t, "keeps the period", status == stripe.SubActive && ends, true)
+	}
+
+	// One that is paid does not pay for a period that is not.
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	e.clock.Set(sub.CurrentPeriodEnd)
+	e.fake.Renew(sub.StripeSubscription, stripetest.CardDeclined)
+	e.clock.Add(time.Hour)
+	e.fake.InvoiceNow(sub.StripeSubscription, 700, stripetest.CardVisa)
+	e.deleted("shop", "alice")
+	e.settles()
+	status, _ := e.stripeStatus(sub)
+	want(t, "the period was not paid", status, stripe.SubCanceled)
+}
+
+// TestDeletedCustomerUnknownToStripe has till's Stripe account be another one
+// than the customer was made in.
+func TestDeletedCustomerUnknownToStripe(t *testing.T) {
+	e := newEnv(t)
+	e.active("s1", "pro")
+	order := e.order(backend, "o1", 1000)
+	e.fake.ForgetCustomers()
+	e.deleted("shop", "alice")
+	e.settles()
+	want(t, "the rest is done", e.payment(order.ID()).Status, domain.Canceled)
+}
+
+// TestClosureErrorText has Stripe answer with more text than is kept, cut
+// within a character.
+func TestClosureErrorText(t *testing.T) {
+	for pad := range 3 {
+		e := newEnv(t)
+		e.active("s1", "pro")
+		e.deleted("shop", "alice")
+		e.fake.Fail("/v1/", http.StatusInternalServerError, "api_error", "", strings.Repeat("x", pad)+"\x00"+strings.Repeat("支付渠道暂时不可用", 300), 10_000)
+		want(t, "passes", e.pass(), 1)
+		e.waitsFor("支付渠道")
+		e.fake.Recover()
+		e.clock.Add(16 * time.Minute)
+		e.settles()
+	}
+}
+
+// TestClosuresGoOnAfterOneThatCannotBeWritten has the database refuse the
+// outcome of the first of two.
+func TestClosuresGoOnAfterOneThatCannotBeWritten(t *testing.T) {
+	e := newEnv(t)
+	e.deleted("mall", "alice")
+	e.clock.Add(time.Second)
+	e.deleted("shop", "alice")
+	exec := func(query string) {
+		t.Helper()
+		if _, err := e.db.Pool().ExecContext(e.ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`ALTER TABLE customer_closures ADD CONSTRAINT refuses CHECK (app <> 'mall' OR last_error <> '' OR attempts = 0 OR next_attempt_at <> closed_at + interval '10 minutes')`)
+	n, err := e.svc.SettleClosures(e.ctx)
+	if n != 2 || err == nil || !strings.Contains(err.Error(), "alice of mall") {
+		t.Fatalf("%d passes, %v", n, err)
+	}
+	exec(`ALTER TABLE customer_closures DROP CONSTRAINT refuses`)
+	want(t, "not due before its lease ran out", e.pass(), 0)
+	e.settles()
+}
+
+// TestDeletionWaitsForSubscriber has a deletion come while a subscription of
+// the customer is recorded: it comes after, and sees it.
+func TestDeletionWaitsForSubscriber(t *testing.T) {
+	e := newEnv(t)
+	done, early := make(chan error, 1), false
+	err := e.db.Tx(e.ctx, func(ctx context.Context) error {
+		if err := e.store.LockSubscriber(ctx, "shop", "alice"); err != nil {
+			return err
+		}
+		go func() { done <- e.svc.CustomerDeleted(e.ctx, "shop", "alice", e.clock.Now()) }()
+		time.Sleep(300 * time.Millisecond)
+		early = len(done) > 0
+		return nil
+	})
+	want(t, "came before the lock was given back", early, false)
+	if err := errors.Join(err, <-done); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseCustomer(t *testing.T) {
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	for _, news := range []bool{true, false} {
+		got, err := e.svc.CloseCustomer(e.ctx, "shop", "alice", e.clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, "news", got, news)
+	}
+	e.settles()
+	want(t, "ends", e.subscription(sub.ID()).CancelAtPeriodEnd, true)
+	_, err := e.svc.CloseCustomer(e.ctx, "elsewhere", "alice", e.clock.Now())
+	wantErr(t, "app", err, domain.ErrInvalid)
+	_, err = e.svc.CloseCustomer(e.ctx, "shop", "", e.clock.Now())
+	wantErr(t, "customer", err, domain.ErrInvalid)
 }
 
 func TestRunClosures(t *testing.T) {

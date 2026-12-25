@@ -282,11 +282,11 @@ The tests and [the fake](#a-fake-app-store-for-development-and-tests) follow App
 
 A customer of till is a user of the app at [ward](https://github.com/luminyra/ward), or one of its machines, under the same ID. When ward deletes them, till stops charging them. It hears of it over NATS, with `ward.events`, by webhook, with `ward.webhook`, or both; with neither it logs a warning at the start and goes on charging. ward sends an event for each app, and each app's customer is closed by itself. An event that comes twice, late, or before the customer's first request does the same.
 
-From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `ChangeSubscription`, `GetAppStoreAccount` and a new `SpendCredit` for the customer fail with `TILL_CUSTOMER_DELETED`. Reading, canceling and refunding go on, and so does a request repeated under its key. What the customer paid stays paid: nothing is refunded by itself, and the ledger, the payments and the balance are kept.
+From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `ChangeSubscription`, `GetAppStoreAccount`, a new `SpendCredit` and a new `GrantCredit`, also from the console, fail for the customer with `TILL_CUSTOMER_DELETED`. Reading, canceling and refunding go on, and so does a request repeated under its key. What the customer paid stays paid: nothing is refunded by itself, and the ledger, the payments and the balance are kept.
 
 | What the customer has | What till does |
 | --- | --- |
-| A subscription at Stripe, paid or in its trial | It ends with its period, and is not charged again. Pending invoice items, such as what a change of plan added, are deleted: Stripe would charge them at the end. |
+| A subscription at Stripe whose period is paid, or in its trial | It ends with its period, and is not charged again, also when something else that was invoiced within the period is not paid: that invoice is voided. Pending invoice items, such as what a change of plan added, are deleted: Stripe would charge them at the end. |
 | One at Stripe whose period is not paid, or not begun: `incomplete`, `past_due`, `unpaid`, a draft or open invoice | It ends at once, and the invoice is voided or held. |
 | A payment under way at a bank, of an order or an invoice | The bank decides. till waits for it, and ends the subscription with its period meanwhile. |
 | A payment or a checkout that is not paid | It is canceled, at Stripe, Alipay or WeChat Pay. One paid just before stays paid. |
@@ -295,7 +295,37 @@ From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `Chan
 
 Alipay and WeChat Pay have no subscriptions in till, only single payments, so nothing recurs there.
 
-till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list.
+till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list. A customer whom Stripe does not have, such as after a change of Stripe account, has nothing there to end: till logs a warning and goes on.
+
+**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. ward keeps no list of the deleted, so ask it about the customers till has, once after turning either on and after such an outage. Do it for each app, with a secret key of that app at ward:
+
+```sh
+ward=https://auth.example.com app=shop   # and WARD_SECRET, a secret key of the app
+known=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/users/$SOMEONE_WHO_EXISTS")
+[ "$known" = 200 ] || echo 'stop: the key or the address is wrong'
+
+psql "$TILL_DATABASE_URL" -At -v app="$app" > customers.txt <<'SQL'
+SELECT customer FROM subscriptions WHERE app = :'app'
+UNION SELECT customer FROM payments WHERE app = :'app'
+UNION SELECT customer FROM stripe_customers WHERE app = :'app'
+UNION SELECT regexp_replace(substr(id, length('credit:' || :'app') + 2), ':[A-Z]+$', '') FROM book_accounts WHERE starts_with(id, 'credit:' || :'app' || ':')
+EXCEPT SELECT customer FROM customer_closures WHERE app = :'app';
+SQL
+
+while read -r id; do
+  case $id in machine_*) kind=machines ;; *) kind=users ;; esac
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/$kind/$id")
+  case $code in 200) ;; 404) echo "$id" >> deleted.txt ;; *) echo "$id: $code, ask again" >&2 ;; esac
+done < customers.txt
+```
+
+Look through `deleted.txt`: a customer whose ID is not from ward is in it, too. Closing cannot be undone. Then close them, which does what the event would have done:
+
+```sh
+xargs sh -c 'till customer close shop "$@" -config till.toml' sh < deleted.txt
+```
+
+`POST /closures` on the internal listener does the same for one, with `{"app":"shop","customer":"…"}` and, if you know it, `deleteTime`. Both say whether that was news, and can be repeated.
 
 **The App Store.** Apple lets nobody but the customer cancel, so tell them before they delete their account:
 

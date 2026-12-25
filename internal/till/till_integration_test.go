@@ -131,6 +131,7 @@ type app struct {
 	nats     string
 	hooks    *receiver
 	db       *cask.DB
+	cfg      till.Config
 }
 
 // start runs till with a database of its own, and with the variables of more
@@ -248,7 +249,7 @@ log = { level = "debug" }
 		admin: "http://" + addrs["admin"].String(),
 		conn:  conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
 		subs:   paymentv1.NewSubscriptionServiceClient(conn),
-		tokens: tokens, keys: ring, gateway: gateway, nats: natsURL, hooks: hooks, db: db}
+		tokens: tokens, keys: ring, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg}
 }
 
 type lockedWriter struct {

@@ -73,21 +73,27 @@ func (h grant) Handle(ctx context.Context, in Grant) (Balance, error) {
 	}
 	transfer := "grant:" + c.App + ":" + r.Key
 	err = s.db.Tx(ctx, func(ctx context.Context) error {
+		if err := s.store.LockSubscriber(ctx, c.App, customer); err != nil {
+			return err
+		}
+		_, err := s.ledger.Transfer(ctx, transfer)
+		if err != nil && !errors.Is(err, book.ErrNotFound) {
+			return err
+		}
+		news := err != nil
+		if news {
+			// One made before is returned as it was.
+			if err := s.notClosed(ctx, c.App, customer); err != nil {
+				return err
+			}
+		}
 		if err := s.addLot(ctx, account.ID, transfer, kind, r.Amount, expires); err != nil {
 			return err
 		}
-		// An operator's grant made before under the key is recorded once.
-		record := in.audit != nil
-		if record {
-			_, err := s.ledger.Transfer(ctx, transfer)
-			if err != nil && !errors.Is(err, book.ErrNotFound) {
-				return err
-			}
-			record = err != nil
-		}
-		_, err := s.ledger.Post(ctx, book.Transfer{ID: transfer, Debit: domain.Account(from, currency),
+		_, err = s.ledger.Post(ctx, book.Transfer{ID: transfer, Debit: domain.Account(from, currency),
 			Credit: account.ID, Amount: r.Amount, Code: domain.CodeGrant, Metadata: meta})
-		if err != nil || !record {
+		// An operator's grant made before under the key is recorded once.
+		if err != nil || in.audit == nil || !news {
 			return err
 		}
 		return s.record(ctx, in.audit, wake.Success, nil)

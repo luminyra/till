@@ -136,25 +136,15 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return err
 	}
-	box, err := outbox.New(db.Pool(), outbox.Config{Table: eventsTable, Dialect: outbox.Postgres})
-	if err != nil {
-		return err
-	}
-	queue, err := hail.NewQueue(db.Pool(), hail.QueueConfig{Table: webhooksTable, TxOf: db.TxOf, Inject: otelhail.Inject(ins)})
-	if err != nil {
-		return err
-	}
 	endpoints, err := webhookEndpoints(cfg.Apps)
 	if err != nil {
 		return srv.UsageError(err)
 	}
-	events := service.Events{
-		Outbox: box, Publish: cfg.Events.Enabled, Prefix: cfg.Events.SubjectPrefix, Webhooks: queue,
-		HasWebhook: func(app string, t event.Type) bool {
-			ep, ok := endpoints[app]
-			return ok && ep.Accepts(string(t))
-		},
+	events, err := stagedEvents(cfg, db, endpoints, hail.QueueConfig{Inject: otelhail.Inject(ins)})
+	if err != nil {
+		return err
 	}
+	box, queue := events.Outbox, events.Webhooks
 	retries := otelresil.New(ins)
 	var client *stripe.Client
 	if cfg.Stripe.Enabled() {
@@ -232,6 +222,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 			"GET /reconciliations":  reconciliations(svc),
 			"POST /reconciliations": reconcile(svc, logger),
 			"GET /closures":         closures(svc),
+			"POST /closures":        closeCustomer(svc, now, logger),
 		}
 		if hook := cfg.Ward.Webhook; hook.Configured() {
 			h, err := ward.Webhook{Events: deletions(svc), Secrets: hook.Secrets, AppSecrets: hook.AppSecrets, Logger: logger}.Handler()
@@ -626,6 +617,27 @@ func reconcile(svc *service.Service, logger *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(rec)
 	})
+}
+
+// stagedEvents has the changes of customers stage their events in db, for the
+// relay and the dispatcher of a till that serves. queue is completed.
+func stagedEvents(cfg Config, db *cask.DB, endpoints map[string]hail.Endpoint, queue hail.QueueConfig) (service.Events, error) {
+	box, err := outbox.New(db.Pool(), outbox.Config{Table: eventsTable, Dialect: outbox.Postgres})
+	if err != nil {
+		return service.Events{}, err
+	}
+	queue.Table, queue.TxOf = webhooksTable, db.TxOf
+	hooks, err := hail.NewQueue(db.Pool(), queue)
+	if err != nil {
+		return service.Events{}, err
+	}
+	return service.Events{
+		Outbox: box, Publish: cfg.Events.Enabled, Prefix: cfg.Events.SubjectPrefix, Webhooks: hooks,
+		HasWebhook: func(app string, t event.Type) bool {
+			ep, ok := endpoints[app]
+			return ok && ep.Accepts(string(t))
+		},
+	}, nil
 }
 
 // eventRelay publishes the committed events of the outbox to NATS
