@@ -9,7 +9,7 @@ require (
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
-	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
+	github.com/luminyra/till/event v0.2.1-0.20261225134310-cfda83dbfc69
 	github.com/luminyra/trans/rpc v0.8.1
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/grpc v1.86.0

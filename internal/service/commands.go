@@ -74,6 +74,7 @@ type commands struct {
 	applyInvoice   writ.Command[ApplyInvoice, struct{}]
 	endPending     writ.Command[EndPending, domain.Subscription]
 	warnTrialEnds  writ.Command[WarnTrialEnding, struct{}]
+	closeCustomer  writ.Command[CloseCustomer, bool]
 
 	recordAppStore   writ.Command[RecordAppStorePurchase, domain.Payment]
 	applyAppStoreSub writ.Command[ApplyAppStoreSubscription, AppStoreApplied]
@@ -149,6 +150,7 @@ func (s *Service) buildCommands(d Deps) {
 		applyInvoice:   writ.NewCommand("subscriptions.ApplyInvoice", applyInvoice{s}, change()...),
 		endPending:     writ.NewCommand("subscriptions.EndPending", endPending{s}, change()...),
 		warnTrialEnds:  writ.NewCommand("subscriptions.WarnTrialEnding", warnTrialEnding{s}, change()...),
+		closeCustomer:  writ.NewCommand("customers.CloseCustomer", closeCustomer{s}, change()...),
 
 		recordAppStore:   writ.NewCommand("appstore.RecordPurchase", recordAppStorePurchase{s}, change()...),
 		applyAppStoreSub: writ.NewCommand("appstore.ApplySubscription", applyAppStoreSubscription{s}, change()...),

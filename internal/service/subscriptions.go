@@ -73,6 +73,15 @@ func (s *Service) stripeCustomer(ctx context.Context, app, customer string) (str
 // submitSubscription creates the subscription, or its Checkout Session, at
 // Stripe.
 func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscription) (domain.Subscription, error) {
+	if closed := s.notClosed(ctx, sub.App, sub.Customer); errors.Is(closed, domain.ErrCustomerDeleted) {
+		ended, err := s.endPending(ctx, sub, nil)
+		if err != nil {
+			return sub, err
+		}
+		return ended, closed
+	} else if closed != nil {
+		return sub, closed
+	}
 	plan, ok := s.plan(sub.App, sub.Plan)
 	if !ok {
 		return s.subscriptionRejected(ctx, sub, "plan_removed", "The plan is no longer offered.")

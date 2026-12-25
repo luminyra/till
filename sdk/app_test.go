@@ -15,7 +15,10 @@ import (
 // consumer gives up on another's.
 func TestEventsOfOneApp(t *testing.T) {
 	told := 0
-	e := till.Events{PaymentSucceeded: func(context.Context, event.Message[event.PaymentData]) error { told++; return nil }}
+	e := till.Events{
+		PaymentSucceeded:               func(context.Context, event.Message[event.PaymentData]) error { told++; return nil },
+		SubscriptionCancellationNeeded: func(context.Context, event.Message[event.SubscriptionData]) error { told++; return nil },
+	}
 	for _, c := range []struct {
 		app, body string
 		ok        bool
@@ -24,6 +27,9 @@ func TestEventsOfOneApp(t *testing.T) {
 		{"", `{"type":"payment.succeeded","data":{"appId":"shop"}}`, true},
 		{"blog", `{"type":"payment.succeeded","data":{"appId":"shop"}}`, false},
 		{"shop", `{"type":"payment.succeeded","data":{}}`, false},
+		{"shop", `{"type":"subscription.cancellation_needed","data":{"appId":"shop"}}`, true},
+		{"blog", `{"type":"subscription.cancellation_needed","data":{"appId":"shop"}}`, false},
+		{"shop", `{"type":"subscription.cancellation_needed","data":{}}`, false},
 	} {
 		told, e.AppID = 0, c.app
 		err := e.Handle(t.Context(), "e1", []byte(c.body))

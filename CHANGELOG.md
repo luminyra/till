@@ -7,9 +7,49 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Upgrading an existing database
+
+`0001_init.sql` changes in place. From 0.13.0, stop till, back up the database, and run this SQL before the new version starts. Without its last statement, the new checksum, till refuses to start.
+
+```sql
+BEGIN;
+
+CREATE TABLE customer_closures (
+  app             TEXT NOT NULL,
+  customer        TEXT NOT NULL,
+  deleted_at      TIMESTAMPTZ NOT NULL,
+  closed_at       TIMESTAMPTZ NOT NULL,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL,
+  last_error      TEXT NOT NULL DEFAULT '',
+  review_since    TIMESTAMPTZ NULL,
+  settled_at      TIMESTAMPTZ NULL,
+  PRIMARY KEY (app, customer)
+);
+CREATE INDEX customer_closures_due ON customer_closures (next_attempt_at) WHERE settled_at IS NULL;
+
+UPDATE cask_migrations SET checksum = 'ee825ee5b08ed8f486a49141852a5bd4b5de47ad2ca461b2918a32a88ea9ef9a' WHERE version = 1;
+
+COMMIT;
+```
+
+**Going back to 0.13.0.** It refuses to start on the upgraded database. Restore the backup, or, to keep what happened since, stop till and put the old checksum back; the new table may stay:
+
+```sql
+UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598e5abbe92835fce892272d1a' WHERE version = 1;
+```
+
+0.13.0 knows nothing of deleted customers: it sells to them again, and what `GET /closures` still listed is not ended. Subscriptions that already end with their period at Stripe do so all the same. Events go out with the old body again, so go back with their receivers. To return to this version, set its checksum again, and [catch up](README.md#deleted-customers) with the deletions since.
+
+**After the upgrade**, turn on `ward.events` or `ward.webhook`, then find those whom ward deleted before with `till customer close APP`, look through the list, and close them with `-yes`: [how](README.md#deleted-customers). It takes a secret key of the app at ward, in `ward.secret_keys`.
+
 ### Added
 
 - `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
+- till stops charging the users and machines that ward deletes: see [Deleted customers](README.md#deleted-customers). Subscriptions at Stripe end with the period that was paid, without a refund, unpaid ones at once; payments that are not paid are canceled, also at Alipay and WeChat Pay; held credit is released; the ledger and the payments stay. A provider that is away is asked again until it answers. Nothing new is sold to them: requests fail with `TILL_CUSTOMER_DELETED`. Turn on `ward.events`, over NATS, or `ward.webhook`, on the internal listener; it needs a ward whose events are on their app's subject. No credit is granted to them either, also not from the console. A subscription whose period is paid keeps it, also when another invoice of the period is open.
+- The event `subscription.cancellation_needed` tells of a deleted customer's subscription in the App Store, which only they can cancel.
+- `till customer close APP [ID...]` finds the customers whose deletion till never heard of: it asks ward, lists what each would lose, and closes them with `-yes`. `POST /closures` on the internal listener closes one.
+- `GET /closures` on the internal listener and the metric `till.closures` show what is still to be ended. One that Stripe does not have, such as with the key of another account, waits there for a person, who settles it with `till customer settle`.
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
 
 ### Changed
@@ -22,6 +62,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Fixed
 
+- Canceling a payment or a checkout is sent to Stripe without an idempotency key. With one, a cancellation that Stripe once refused, or failed, was answered with that for a day.
 - Capturing a negative amount says that the amount must not be negative, not that it is more than was held.
 
 ## [0.13.0] - 2026-12-24

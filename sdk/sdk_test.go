@@ -150,6 +150,10 @@ func (r *recorder) events() till.Events {
 			r.got = append(r.got, "trial:"+m.Data.Subscription.ID)
 			return nil
 		},
+		SubscriptionCancellationNeeded: func(_ context.Context, m event.Message[event.SubscriptionData]) error {
+			r.got = append(r.got, "ask:"+m.Data.Subscription.ID)
+			return nil
+		},
 		InvoicePaid: func(_ context.Context, m event.Message[event.InvoiceData]) error {
 			r.got = append(r.got, "paid:"+m.Data.Invoice.ID+":"+m.Data.Payment.ID)
 			return nil
@@ -195,6 +199,7 @@ func TestEvents(t *testing.T) {
 		{event.SubscriptionUpdated, event.SubscriptionData{AppID: "shop", Subscription: sub}},
 		{event.SubscriptionCanceled, event.SubscriptionData{AppID: "shop", Subscription: sub}},
 		{event.SubscriptionTrialEnding, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.SubscriptionCancellationNeeded, event.SubscriptionData{AppID: "shop", Subscription: sub}},
 		{event.InvoicePaid, event.InvoiceData{AppID: "shop", Invoice: event.Invoice{ID: "inv_1"}, Subscription: sub, Payment: &event.Payment{ID: "pay_2"}}},
 		{event.InvoicePaymentFailed, event.InvoiceData{AppID: "shop", Invoice: event.Invoice{ID: "inv_2"}, Subscription: sub}},
 	} {
@@ -202,7 +207,7 @@ func TestEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := "succeeded:d1:pay_1 failed disputed refund:re_1 created:sub_1 updated:active canceled trial:sub_1 paid:inv_1:pay_2 unpaid:sub_1"
+	want := "succeeded:d1:pay_1 failed disputed refund:re_1 created:sub_1 updated:active canceled trial:sub_1 ask:sub_1 paid:inv_1:pay_2 unpaid:sub_1"
 	if got := strings.Join(r.got, " "); got != want {
 		t.Fatalf("got %s; want %s", got, want)
 	}
