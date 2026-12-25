@@ -119,6 +119,9 @@ func (f *fakeTill) ListSubscriptions(context.Context, *paymentv1.ListSubscriptio
 }
 
 func (f *fakeTill) CreateSubscription(_ context.Context, r *paymentv1.CreateSubscriptionRequest) (*paymentv1.Subscription, error) {
+	if r.GetPlanId() == "had" {
+		return nil, status.Error(codes.FailedPrecondition, "the customer has a subscription already")
+	}
 	s := &paymentv1.Subscription{PlanId: r.GetPlanId(), Status: paymentv1.SubscriptionStatus_SUBSCRIPTION_STATUS_INCOMPLETE}
 	if r.GetPlanId() == "pro" {
 		s.CheckoutUrl = f.fakes + "/checkout/cs_2"
@@ -489,8 +492,11 @@ func TestRefusals(t *testing.T) {
 		}
 	}
 	// till's own words, as text.
-	body, _ := h.open("/buy", url.Values{"what": {"order"}, "method": {"alipay"}, "amount": {"1"}, "currency": {"USD"}}, http.StatusBadGateway)
+	body, _ := h.open("/buy", url.Values{"what": {"order"}, "method": {"alipay"}, "amount": {"1"}, "currency": {"USD"}}, http.StatusBadRequest)
 	h.contains(body, "currency: must be CNY &lt;b&gt;")
+	body, _ = h.open("/buy", url.Values{"what": {"plan:had"}, "method": {"checkout"}}, http.StatusConflict)
+	h.contains(body, "has a subscription already")
+	h.open("/payments/pay_none", nil, http.StatusNotFound)
 	h.till.down = true
 	for _, path := range []string{"/", "/back/x", "/payments/pay_1"} {
 		h.open(path, nil, http.StatusBadGateway)
