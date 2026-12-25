@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/till/internal/stripe/stripetest"
 )
@@ -26,6 +28,7 @@ type event struct {
 type fake struct {
 	cfg    config
 	stripe *stripetest.Server
+	state  *fakestate.File
 	log    *slog.Logger
 	events chan event
 	client *http.Client
@@ -33,16 +36,20 @@ type fake struct {
 	retries []time.Duration
 }
 
-func newFake(cfg config, logger *slog.Logger) *fake {
+func newFake(cfg config, logger *slog.Logger) (*fake, error) {
 	s := stripetest.Unstarted()
 	s.Key = cfg.key
 	s.CheckoutURL = strings.TrimSuffix(cfg.publicURL, "/") + "/checkout/"
+	state, err := fakestate.Open(cfg.stateFile, map[string]fakestate.Keeper{"stripe": s})
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range cfg.prices {
 		s.AddPrice(p.id, p.amount, p.currency, p.interval, p.count)
 	}
-	return &fake{cfg: cfg, stripe: s, log: logger, events: make(chan event, 1024),
+	return &fake{cfg: cfg, stripe: s, state: state, log: logger, events: make(chan event, 1024),
 		client:  &http.Client{Timeout: 15 * time.Second},
-		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}
+		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}, nil
 }
 
 func (f *fake) handler() http.Handler {
@@ -59,7 +66,10 @@ func (f *fake) handler() http.Handler {
 	mux.HandleFunc("POST /fake/checkout/sessions/{id}/expire", f.controlExpire)
 	mux.HandleFunc("POST /fake/subscriptions/{id}/renew", f.controlRenew)
 	mux.HandleFunc("POST /fake/subscriptions/{id}/trial_will_end", f.controlTrialWillEnd)
-	return mux
+	mux.HandleFunc("POST /fake/payment_intents/{id}/dispute", f.controlDispute)
+	mux.HandleFunc("POST /fake/payment_intents/{id}/dispute/close", f.controlCloseDispute)
+	mux.HandleFunc("POST /fake/payouts", f.controlPayout)
+	return f.state.Handler(mux, func(err error) { f.log.Error("state not written", slog.Any("error", err)) })
 }
 
 // emit queues events about objects, to post after cfg.webhookDelay.
@@ -405,4 +415,49 @@ func (f *fake) controlTrialWillEnd(w http.ResponseWriter, r *http.Request) {
 	}
 	f.emit(event{typ: "customer.subscription.trial_will_end", object: id})
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "object": "subscription", "status": status})
+}
+
+func disputeJSON(d stripetest.DisputeInfo) map[string]any {
+	return map[string]any{"id": d.ID, "object": "dispute", "status": d.Status, "payment_intent": d.PaymentIntent,
+		"amount": d.Amount, "currency": d.Currency}
+}
+
+// controlDispute has the customer's bank dispute a payment.
+func (f *fake) controlDispute(w http.ResponseWriter, r *http.Request) {
+	d, err := f.stripe.OpenDispute(intentID(r.PathValue("id")))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	f.emit(event{typ: "charge.dispute.created", object: d.ID})
+	writeJSON(w, http.StatusOK, disputeJSON(d))
+}
+
+// controlCloseDispute has the bank decide the dispute of a payment.
+func (f *fake) controlCloseDispute(w http.ResponseWriter, r *http.Request) {
+	status := r.FormValue("status")
+	if status != "won" && status != "lost" {
+		writeErr(w, errors.New("status must be won or lost"))
+		return
+	}
+	d, err := f.stripe.CloseDispute(intentID(r.PathValue("id")), status == "won")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	f.emit(event{typ: "charge.dispute.closed", object: d.ID})
+	writeJSON(w, http.StatusOK, disputeJSON(d))
+}
+
+// controlPayout pays some of the balance out to the bank, which till hears
+// of when it reconciles the day.
+func (f *fake) controlPayout(w http.ResponseWriter, r *http.Request) {
+	amount, err := strconv.ParseInt(r.FormValue("amount"), 10, 64)
+	currency := strings.ToLower(r.FormValue("currency"))
+	if err != nil || amount < 1 || len(currency) != 3 {
+		writeErr(w, errors.New("amount must be a positive integer of minor units, and currency an ISO 4217 code"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "payout", "amount": amount, "currency": currency,
+		"balance_transaction": f.stripe.Payout(amount, currency)})
 }

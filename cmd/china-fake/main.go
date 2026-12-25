@@ -5,7 +5,8 @@
 // Alipay or WeChat Pay and never moves money: do not point a production
 // till at it.
 //
-// It keeps trades in memory and forgets them when it stops. It serves:
+// It keeps trades in memory, and in the file of -state when it is given one;
+// without it, it forgets them when it stops. It serves:
 //
 //   - Alipay's gateway at /gateway.do: the RSA2-signed methods till calls
 //     (trade query, close, refund, refund query and daily bills), and, to a browser that
@@ -76,6 +77,7 @@ type config struct {
 	addr, publicURL, keysDir, tillURL string
 	notifyDelay                       time.Duration
 	refundStatus                      string
+	stateFile                         string
 }
 
 func parse(args []string, getenv func(string) string, out io.Writer) (config, error) {
@@ -95,6 +97,7 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 	fs.StringVar(&cfg.addr, "addr", env("ADDR", ":12112"), "listen address")
 	fs.StringVar(&cfg.publicURL, "public-url", env("PUBLIC_URL", "http://127.0.0.1:12112"), "the fake's URL as browsers and till reach it")
 	fs.StringVar(&cfg.keysDir, "keys-dir", env("KEYS_DIR", "china-fake"), "where the fake keeps its keys and writes till.toml; made on the first start")
+	fs.StringVar(&cfg.stateFile, "state", env("STATE", ""), "a file where the fake keeps its state, so that it knows its trades after a restart; empty keeps them in memory")
 	fs.StringVar(&cfg.tillURL, "till-url", env("TILL_URL", ""), "till's HTTP listener, such as http://127.0.0.1:8080: notifications go to the notify_url's path there; empty posts to the notify_url itself")
 	delay, err := time.ParseDuration(env("NOTIFY_DELAY", "500ms"))
 	if err != nil {
@@ -260,8 +263,8 @@ bills = { enabled = true }
 const warning = `
   ***********************************************************************
   *  china-fake is NOT Alipay or WeChat Pay. It is a fake for           *
-  *  development and test platforms. It moves no money, keeps trades    *
-  *  in memory, and must never stand in for them in production.         *
+  *  development and test platforms. It moves no money, and must never  *
+  *  stand in for them in production.                                   *
   ***********************************************************************
 `
 
@@ -284,7 +287,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	fmt.Fprint(stderr, warning)
-	f := newFake(cfg, logger)
+	f, err := newFake(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
 	ln, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
 		return err

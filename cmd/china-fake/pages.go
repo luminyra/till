@@ -32,7 +32,7 @@ code { font-size: .85em; }
 </style>
 </head>
 <body>
-<p class="warning"><strong>Not Alipay or WeChat Pay.</strong> This page belongs to china-fake, a fake for development and test platforms. No money moves.</p>
+<p class="warning"><strong>Not Alipay or WeChat Pay.</strong> This page belongs to china-fake, a fake for development and test platforms. No money moves. 这是模拟收银台，不会真的扣款。</p>
 <h1>{{.Title}}</h1>
 {{if .Amount}}<p class="amount">¥{{.Amount}}</p>{{end}}
 {{if .ID}}<p><code>{{.ID}}</code> · {{.Status}}{{if .Subject}} · {{.Subject}}{{end}}</p>{{end}}
@@ -45,14 +45,14 @@ code { font-size: .85em; }
 <div class="table"><table>
 <tr><th>out_trade_no</th><th>Amount</th><th>Status</th><th>Subject</th><th></th></tr>
 {{range .Trades}}<tr><td><code>{{.OutTradeNo}}</code></td><td>¥{{.Amount}}</td><td>{{.Status}}</td><td>{{.Subject}}</td>
-<td>{{if .Open}}<form method="post" action="/alipay/trades/{{.OutTradeNo}}/pay"><button class="pay">Pay</button></form>{{end}}</td></tr>
+<td>{{if .Open}}<form method="post" action="alipay/trades/{{.OutTradeNo}}/pay"><button class="pay">Pay</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="5">None yet.</td></tr>{{end}}
 </table></div>
 <h2>WeChat Pay orders</h2>
 <div class="table"><table>
 <tr><th>out_trade_no</th><th>Kind</th><th>Amount</th><th>State</th><th>Description</th><th></th></tr>
 {{range .Orders}}<tr><td><code>{{.OutTradeNo}}</code></td><td>{{.Kind}}</td><td>¥{{.Amount}}</td><td>{{.Status}}</td><td>{{.Subject}}</td>
-<td>{{if .Open}}<form method="post" action="/wechatpay/orders/{{.OutTradeNo}}/pay"><button class="wechat">Pay</button></form>{{end}}</td></tr>
+<td>{{if .Open}}<form method="post" action="wechatpay/orders/{{.OutTradeNo}}/pay"><button class="wechat">Pay</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="6">None yet.</td></tr>{{end}}
 </table></div>
 {{end}}
@@ -98,7 +98,9 @@ func tradePage(t alipaytest.Trade, message string) pageData {
 	d := pageData{Title: "支付宝收银台 · Alipay cashier", ID: t.OutTradeNo, Status: t.Status, Subject: t.Subject, Amount: yuan(t.Amount),
 		Message: message, ButtonClass: "pay"}
 	if t.Status == "WAIT_BUYER_PAY" {
-		d.PayAction = "/alipay/trades/" + url.PathEscape(t.OutTradeNo) + "/pay"
+		// Relative to /gateway.do, as every link of the pages is, so that a
+		// proxy can serve them under a path of its own.
+		d.PayAction = "alipay/trades/" + url.PathEscape(t.OutTradeNo) + "/pay"
 	} else {
 		d.Next = t.ReturnURL
 	}
@@ -133,7 +135,7 @@ func orderPage(o wechatpaytest.Order, message string) pageData {
 	d := pageData{Title: "微信支付 · WeChat Pay", ID: o.OutTradeNo, Status: o.State, Subject: o.Description, Amount: yuan(o.Amount),
 		Message: message, ButtonClass: "wechat"}
 	if o.State == "NOTPAY" {
-		d.PayAction = "/wechatpay/orders/" + url.PathEscape(o.OutTradeNo) + "/pay"
+		d.PayAction = "../orders/" + url.PathEscape(o.OutTradeNo) + "/pay"
 	}
 	return d
 }

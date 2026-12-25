@@ -252,7 +252,7 @@ func TestChinaFake(t *testing.T) {
 		t.Fatalf("before opening: %+v %v", tr, err)
 	}
 	status, body := get(t, co.RedirectURL)
-	if status != http.StatusOK || !strings.Contains(body, "99.00") || !strings.Contains(body, "/alipay/trades/pay_a1/pay") {
+	if status != http.StatusOK || !strings.Contains(body, "99.00") || !strings.Contains(body, `action="alipay/trades/pay_a1/pay"`) {
 		t.Fatalf("cashier: %d %s", status, body)
 	}
 	if status, body := get(t, base+"/"); status != http.StatusOK || !strings.Contains(body, "pay_a1") {
@@ -343,7 +343,7 @@ func TestChinaFake(t *testing.T) {
 	if js, err := side.wx.Create(ctx, provider.Order{ID: "pay_w3", Flow: domain.WeChatJSAPI, Amount: 100, Currency: "CNY", OpenID: "o1"}); err != nil || js.JSAPI == nil {
 		t.Fatalf("jsapi: %+v %v", js, err)
 	}
-	if status, body := get(t, h5.RedirectURL); status != http.StatusOK || !strings.Contains(body, "/wechatpay/orders/pay_w2/pay") {
+	if status, body := get(t, h5.RedirectURL); status != http.StatusOK || !strings.Contains(body, `action="../orders/pay_w2/pay"`) {
 		t.Fatalf("h5 page: %d %s", status, body)
 	}
 	if status, _ := get(t, base+"/wechatpay/h5/nope"); status != http.StatusNotFound {
@@ -475,7 +475,10 @@ payments = { currencies = ["cny"] }
 }
 
 func TestTarget(t *testing.T) {
-	f := newFake(config{refundStatus: "SUCCESS", publicURL: "http://fake"}, slog.New(slog.DiscardHandler))
+	f, err := newFake(config{refundStatus: "SUCCESS", publicURL: "http://fake"}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := f.target("https://till.localhost/alipay/notify?x=1"); got != "https://till.localhost/alipay/notify?x=1" {
 		t.Fatalf("no till url: %s", got)
 	}

@@ -361,6 +361,9 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 			logger.Info("serving", slog.Any("apps", cfg.AppIDs()), slog.Bool("users", auth.Verifier != nil),
 				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()), slog.Bool("appstore", apple != nil),
 				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled), slog.Bool("console", cfg.Admin.Enabled()))
+			if fakes := cfg.TestProviders(); len(fakes) > 0 {
+				logger.Warn("these providers take no real money", slog.Any("providers", fakes))
+			}
 			if o.Started != nil {
 				o.Started(bound)
 			}
@@ -481,7 +484,7 @@ func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, logge
 	}
 	s := &admin.Server{
 		AdminRoles: cfg.Admin.AdminRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,
-		Apps: cfg.AppIDs(), Currencies: currencies(cfg),
+		Apps: cfg.AppIDs(), Currencies: currencies(cfg), TestProviders: cfg.TestProviders(),
 		Service: svc, Verifier: v, Logger: logger,
 	}
 	return trans.TrustProxies(cfg.HTTP.TrustedProxies...)(s.Handler()), nil

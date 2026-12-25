@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -136,9 +138,12 @@ func start(t *testing.T) *harness {
 	hook := httptest.NewServer(rc)
 	t.Cleanup(hook.Close)
 	logs := &lockedWriter{w: &bytes.Buffer{}}
-	f := newFake(config{key: stripetest.SecretKey, publicURL: "http://fake.test/", webhookURL: hook.URL, webhookSecret: secret,
+	f, err := newFake(config{key: stripetest.SecretKey, publicURL: "http://fake.test/", webhookURL: hook.URL, webhookSecret: secret,
 		prices: []price{{id: "price_pro", amount: 1500, currency: "usd", interval: "month", count: 1}}},
 		slog.New(slog.NewTextHandler(logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.retries = []time.Duration{time.Millisecond, time.Millisecond}
 	srv := httptest.NewServer(f.handler())
 	t.Cleanup(srv.Close)
@@ -485,7 +490,10 @@ func (h *harness) logString() string {
 }
 
 func TestNoWebhook(t *testing.T) {
-	f := newFake(config{key: stripetest.SecretKey, publicURL: "http://fake.test"}, slog.New(slog.DiscardHandler))
+	f, err := newFake(config{key: stripetest.SecretKey, publicURL: "http://fake.test"}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.emit(event{typ: "payment_intent.succeeded", object: "pi_1"})
 	if len(f.events) != 0 {
 		t.Fatal("events queued without a webhook URL")
@@ -527,5 +535,85 @@ func TestRun(t *testing.T) {
 	}
 	if err := run(t.Context(), []string{"-addr", "bad:address:here"}, env(nil), io.Discard, nil); err == nil {
 		t.Fatal("a bad address: want an error")
+	}
+}
+
+func TestDisputesAndPayouts(t *testing.T) {
+	h := start(t)
+	open := h.fake.stripe.NewIntent(1000, "usd", nil)
+	for path, want := range map[string]int{
+		"/fake/payment_intents/pi_no/dispute":                    http.StatusNotFound,
+		"/fake/payment_intents/" + open + "/dispute":             http.StatusBadRequest,
+		"/fake/payment_intents/pi_no/dispute/close?status=won":   http.StatusNotFound,
+		"/fake/payment_intents/pi_no/dispute/close?status=maybe": http.StatusBadRequest,
+		"/fake/payouts?amount=0&currency=usd":                    http.StatusBadRequest,
+		"/fake/payouts?amount=1&currency=dollars":                http.StatusBadRequest,
+	} {
+		if status, body := h.post(t, path, nil); status != want {
+			t.Errorf("%s: %d %v, want %d", path, status, body, want)
+		}
+	}
+	for _, outcome := range []string{"won", "lost"} {
+		pi := h.fake.stripe.NewIntent(1000, "usd", nil)
+		h.fake.stripe.Pay(pi, stripetest.CardVisa)
+		status, d := h.post(t, "/fake/payment_intents/"+pi+"/dispute", nil)
+		if status != http.StatusOK || d["status"] != "needs_response" || d["payment_intent"] != pi {
+			t.Fatalf("dispute: %d %v", status, d)
+		}
+		h.rc.wait(t, "charge.dispute.created dispute")
+		if status, _ := h.post(t, "/fake/payment_intents/"+pi+"/dispute", nil); status != http.StatusBadRequest {
+			t.Errorf("disputed twice: %d", status)
+		}
+		closing := "/fake/payment_intents/" + pi + "/dispute/close"
+		if status, d := h.post(t, closing, url.Values{"status": {outcome}}); status != http.StatusOK || d["status"] != outcome {
+			t.Fatalf("close: %d %v", status, d)
+		}
+		h.rc.wait(t, "charge.dispute.closed dispute")
+		if status, _ := h.post(t, closing, url.Values{"status": {outcome}}); status != http.StatusBadRequest {
+			t.Errorf("closed twice: %d", status)
+		}
+	}
+	if status, _ := h.post(t, "/fake/payouts", url.Values{"amount": {"500"}, "currency": {"USD"}}); status != http.StatusOK {
+		t.Fatalf("payout: %d", status)
+	}
+	page, err := h.client.BalanceTransactions(t.Context(), time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, bt := range slices.Backward(page) {
+		got = append(got, fmt.Sprintf("%s %d", bt.Type, bt.Net))
+	}
+	want := []string{"charge 941", "adjustment -2500", "adjustment 1000", "charge 941", "adjustment -2500", "payout -500"}
+	if !slices.Equal(got, want) {
+		t.Errorf("balance %q, want %q", got, want)
+	}
+}
+
+// A payment outlives a restart, with -state.
+func TestState(t *testing.T) {
+	file := t.TempDir() + "/state.json"
+	cfg := config{key: stripetest.SecretKey, publicURL: "http://fake.test", stateFile: file}
+	f, err := newFake(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pi := f.stripe.NewIntent(1000, "usd", nil)
+	rec := httptest.NewRecorder()
+	f.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/fake/payment_intents/"+pi+"/confirm", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	if f, err = newFake(cfg, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.stripe.LookupIntent(pi); err != nil || got.Status != stripe.Succeeded {
+		t.Fatalf("after a restart: %+v, %v", got, err)
+	}
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), []string{"-addr", "127.0.0.1:0", "-state", file}, env(nil), io.Discard, nil); err == nil {
+		t.Fatal("a broken state: want an error")
 	}
 }

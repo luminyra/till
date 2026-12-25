@@ -1,0 +1,104 @@
+{{define "head"}}<!doctype html>
+<html lang="{{if .Zh}}zh-CN{{else}}en{{end}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="4">{{end}}
+<title>{{.T .Title}} · till</title>
+<link rel="stylesheet" href="{{.Base}}/style.css">
+</head>
+<body>
+<main>
+{{with .Me.UserID}}<header><p>{{or $.Me.Username .}}</p><form method="post" action="{{$.Base}}/logout"><button>{{$.T "Sign out"}}</button></form></header>{{end}}
+<p class="warning" role="note"><strong>{{.T "Simulated payments. No card is charged and no money moves."}}</strong></p>
+<h1>{{.T .Title}}</h1>
+{{end}}
+
+{{define "foot"}}</main>
+</body>
+</html>
+{{end}}
+
+{{define "message"}}{{template "head" .}}
+{{with .Text}}<p>{{$.T .}}</p>{{end}}
+<p class="actions"><a class="button main" href="{{.Link}}">{{.T .Label}}</a></p>
+{{template "foot" .}}{{end}}
+
+{{define "home"}}{{template "head" .}}
+<form class="card" method="post" action="{{.Base}}/buy">
+<fieldset>
+<legend>{{.T "What to buy"}}</legend>
+<label class="option"><input type="radio" name="what" value="order" checked><span>{{.T "An order"}}<small>{{.T "Income of the app's."}}</small></span></label>
+<label class="option"><input type="radio" name="what" value="credit"><span>{{.T "Credit"}}<small>{{.T "Goes to your prepaid balance."}}</small></span></label>
+<div class="amount">
+<label>{{.T "Amount"}}<input type="text" name="amount" value="12.50" inputmode="decimal" autocomplete="off"></label>
+<label>{{.T "Currency"}}<select name="currency"><option value="CNY">CNY ¥</option><option value="USD">USD $</option></select></label>
+</div>
+<p class="hint">{{.T "The amount counts for an order and for credit."}}</p>
+{{range .Packs}}<label class="option"><input type="radio" name="what" value="pack:{{.GetId}}"><span>{{$.T "Pack"}} · {{or .GetName .GetId}}<small>{{$.T "gives"}} {{$.Credit .}}</small></span><strong>{{money .GetAmount .GetCurrency}}</strong></label>
+{{end}}
+{{range .Plans}}<label class="option"><input type="radio" name="what" value="plan:{{.GetId}}"><span>{{$.T "Plan"}} · {{or .GetName .GetId}}</span><strong>{{money .GetAmount .GetCurrency}} {{$.Name .GetInterval}}</strong></label>
+{{end}}
+</fieldset>
+<fieldset>
+<legend>{{.T "How to pay"}}</legend>
+{{if .CanStripe}}
+<label class="option"><input type="radio" name="method" value="checkout" checked><span>{{.T "Stripe Checkout"}}<small>{{.T "Stripe's own page. Pay, be declined, or cancel and come back."}}</small></span></label>
+<label class="option"><input type="radio" name="method" value="card"><span>{{.T "Card, by Stripe"}}<small>{{.T "A card form in the shop. Pay, be declined, or be asked for 3-D Secure."}}</small></span></label>
+{{end}}{{if .CanChina}}
+<label class="option"><input type="radio" name="method" value="alipay"><span>{{.T "Alipay"}}<small>{{.T "CNY alone. Pay, or leave it and cancel here."}}</small></span></label>
+<label class="option"><input type="radio" name="method" value="wechat-native"><span>{{.T "WeChat Pay, QR code"}}<small>{{.T "CNY alone. The button stands for scanning the code."}}</small></span></label>
+<label class="option"><input type="radio" name="method" value="wechat-h5"><span>{{.T "WeChat Pay, on a phone"}}<small>{{.T "CNY alone. The page that a phone's browser opens."}}</small></span></label>
+{{end}}{{if .CanApple}}
+<label class="option"><input type="radio" name="method" value="app-store"><span>App Store<small>{{.T "Packs and plans that the App Store sells, bought at once as in an iPhone app."}}</small></span></label>
+{{end}}
+</fieldset>
+<button class="main">{{.T "Make the payment"}}</button>
+</form>
+
+<h2>{{.T "Your payments"}}</h2>
+{{if .Payments}}<div class="scroll" tabindex="0" role="region" aria-label="{{.T "Your payments"}}"><table>
+<thead><tr><th>{{.T "Amount"}}</th><th>{{.T "State"}}</th><th>{{.T "Way"}}</th><th>{{.T "Time"}}</th></tr></thead>
+<tbody>{{range .Payments}}<tr><td><a href="{{$.Base}}/payments/{{.GetId}}">{{money .GetAmount .GetCurrency}}</a></td><td>{{$.Name .GetStatus}}{{if .GetAmountRefunded}} · {{$.T "Refunded"}} {{money .GetAmountRefunded .GetCurrency}}{{end}}{{if .GetDisputed}} · {{$.T "Disputed"}}{{end}}</td><td>{{$.Name .GetFlow}}</td><td>{{.GetCreateTime.AsTime.Format "2006-01-02 15:04"}} UTC</td></tr>
+{{end}}</tbody></table></div>{{else}}<p class="hint">{{.T "None yet."}}</p>{{end}}
+
+{{if .Subscriptions}}<h2>{{.T "Your subscriptions"}}</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="{{.T "Your subscriptions"}}"><table>
+<thead><tr><th>{{.T "Plan"}}</th><th>{{.T "State"}}</th><th>{{.T "Next period"}}</th></tr></thead>
+<tbody>{{range .Subscriptions}}<tr><td>{{.GetPlanId}}</td><td>{{$.Name .GetStatus}}{{with .Cashier}} · <a href="{{.}}">{{$.T "Pay"}}</a>{{end}}</td><td>{{with .GetCurrentPeriodEnd}}{{.AsTime.Format "2006-01-02"}}{{end}}</td></tr>
+{{end}}</tbody></table></div>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "payment"}}{{template "head" .}}
+{{with .Payment}}
+<div class="card">
+<p class="sum">{{money .GetAmount .GetCurrency}}</p>
+<p><span class="state" role="status">{{$.Name .GetStatus}}</span>{{if .GetDisputed}} <span class="state">{{$.T "Disputed"}}</span>{{end}}</p>
+{{if .GetFailureMessage}}<p>{{$.T "The last attempt failed:"}} {{.GetFailureMessage}}</p>{{end}}
+<dl>
+<dt>{{$.T "Way"}}</dt><dd>{{$.Name .GetFlow}}</dd>
+<dt>ID</dt><dd>{{.GetId}}</dd>
+{{if .GetAmountRefunded}}<dt>{{$.T "Refunded"}}</dt><dd>{{money .GetAmountRefunded .GetCurrency}}</dd>{{end}}
+</dl>
+<div class="actions">
+{{if and $.Open $.Cashier}}<a class="button main" href="{{$.Cashier}}" target="_blank" rel="noopener">{{$.T "Open the simulated cashier"}}</a>{{end}}
+{{if $.Open}}<form method="post" action="{{$.Base}}/payments/{{.GetId}}/cancel"><button>{{$.T "Cancel the payment"}}</button></form>{{end}}
+{{with $.ConsoleLink}}<a class="button" href="{{.}}" target="_blank" rel="noopener">{{$.T "See it in the console, and refund it"}}</a>{{end}}
+</div>
+{{if and $.Open $.Cashier}}<p class="hint">{{$.T "It opens in a new tab. This page follows by itself."}}</p>{{end}}
+</div>
+{{if $.CanDispute}}
+<h2>{{$.T "Dispute"}}</h2>
+<p class="hint">{{$.T "What the customer's bank may do to a card payment, which nobody can do to a real one from here."}}</p>
+<div class="actions">
+{{if .GetDisputed}}
+<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><input type="hidden" name="outcome" value="won"><button>{{$.T "The bank finds for us"}}</button></form>
+<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><input type="hidden" name="outcome" value="lost"><button>{{$.T "The bank finds for them"}}</button></form>
+{{else}}
+<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><button>{{$.T "The customer disputes it"}}</button></form>
+{{end}}
+</div>
+{{end}}
+{{end}}
+<p class="actions"><a href="{{.Base}}/">{{.T "Back to the shop"}}</a></p>
+{{template "foot" .}}{{end}}

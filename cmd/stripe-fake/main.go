@@ -3,13 +3,15 @@
 // quay's examples/platform does. It is NOT Stripe and never moves money:
 // do not point a production till at it, and do not give it a real key.
 //
-// It keeps everything in memory and forgets it when it stops. It serves:
+// It keeps everything in memory, and in the file of -state when it is given
+// one; without it, it forgets everything when it stops. It serves:
 //
 //   - Stripe's API under /v1, for till, which calls it with -key;
 //   - a payment page at /pay/<client secret> and a Checkout page at
 //     /checkout/<session>, where people pay with a test card or decline;
 //   - a control API under /fake, for scripts: confirm a PaymentIntent,
-//     complete or expire a Checkout Session, renew a subscription.
+//     complete or expire a Checkout Session, renew a subscription, dispute
+//     a payment, pay the balance out.
 //
 // When the state changes, through its pages, its control API or till's
 // own calls (cancellations, refunds, subscriptions), it posts the events
@@ -57,6 +59,7 @@ func main() {
 // config is the command line.
 type config struct {
 	addr, publicURL, key      string
+	stateFile                 string
 	webhookURL, webhookSecret string
 	webhookDelay              time.Duration
 	prices                    []price
@@ -137,6 +140,7 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 	fs.StringVar(&cfg.addr, "addr", env("ADDR", ":12111"), "listen address")
 	fs.StringVar(&cfg.publicURL, "public-url", env("PUBLIC_URL", "http://127.0.0.1:12111"), "the fake's URL as browsers reach it, which starts the Checkout URLs")
 	fs.StringVar(&cfg.key, "key", env("KEY", stripetest.SecretKey), "the secret key the fake takes, sk_test_")
+	fs.StringVar(&cfg.stateFile, "state", env("STATE", ""), "a file where the fake keeps its state, so that it knows its payments after a restart; empty keeps them in memory")
 	fs.StringVar(&cfg.webhookURL, "webhook-url", env("WEBHOOK_URL", ""), "where to post events, such as http://till:8080/stripe/webhook; empty posts none")
 	fs.StringVar(&cfg.webhookSecret, "webhook-secret", env("WEBHOOK_SECRET", ""), "the signing secret of the events, whsec_")
 	delay, err := time.ParseDuration(env("WEBHOOK_DELAY", "500ms"))
@@ -182,8 +186,8 @@ func looksReal(key string) bool { return len(key) >= 90 }
 const warning = `
   ***********************************************************************
   *  stripe-fake is NOT Stripe. It is a fake for local development.     *
-  *  It moves no money, keeps everything in memory, and must never      *
-  *  stand in for Stripe in production.                                 *
+  *  It moves no money, and must never stand in for Stripe in           *
+  *  production.                                                        *
   ***********************************************************************
 `
 
@@ -196,7 +200,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	fmt.Fprint(stderr, warning)
-	f := newFake(cfg, logger)
+	f, err := newFake(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
 	ln, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
 		return err

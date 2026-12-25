@@ -31,7 +31,7 @@ code { font-size: .85em; }
 </style>
 </head>
 <body>
-<p class="warning"><strong>Not Stripe.</strong> This page belongs to stripe-fake, a fake for local development. No card is read and no money moves.</p>
+<p class="warning"><strong>Not Stripe.</strong> This page belongs to stripe-fake, a fake for local development. No card is read and no money moves. 这是模拟收银台，不会真的扣款。</p>
 <h1>{{.Title}}</h1>
 {{if .Amount}}<p class="amount">{{.Amount}}</p>{{end}}
 <p><code>{{.ID}}</code> · {{.Status}}</p>

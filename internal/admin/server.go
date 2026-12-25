@@ -35,6 +35,8 @@ type Config struct {
 	// Apps are the apps till serves, and Currencies the currencies its
 	// configuration names, for the console to offer.
 	Apps, Currencies []string
+	// TestProviders are the providers that take no real money.
+	TestProviders []domain.Provider
 }
 
 // Server serves the API.
@@ -295,7 +297,8 @@ func (s *Server) me(_ *http.Request, c caller) (any, error) {
 	if c.admin {
 		role = "admin"
 	}
-	return map[string]any{"id": c.ID, "name": c.Name, "role": role, "apps": s.Apps, "currencies": s.Currencies}, nil
+	return map[string]any{"id": c.ID, "name": c.Name, "role": role, "apps": s.Apps, "currencies": s.Currencies,
+		"test_providers": append([]domain.Provider{}, s.TestProviders...)}, nil
 }
 
 // detached keeps a change going when its caller hangs up: a provider that

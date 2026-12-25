@@ -190,7 +190,8 @@ func TestAdminConsole(t *testing.T) {
 	post := func(path string, body any) answer { t.Helper(); return a.console(http.MethodPost, path, admin, body) }
 
 	me := get("/v1/me").ok()
-	if me["role"] != "admin" || me["name"] != "olive-name" || len(me["apps"].([]any)) != 2 || len(me["currencies"].([]any)) != 2 {
+	if me["role"] != "admin" || me["name"] != "olive-name" || len(me["apps"].([]any)) != 2 || len(me["currencies"].([]any)) != 2 ||
+		len(me["test_providers"].([]any)) != 1 || me["test_providers"].([]any)[0] != "stripe" {
 		t.Fatalf("me %v", me)
 	}
 	var paid []*paymentv1.Payment

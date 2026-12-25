@@ -13,12 +13,14 @@ import (
 
 	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/appstore/appstoretest"
+	"github.com/luminyra/till/internal/fakestate"
 )
 
 // fake is the fake App Store and its control API.
 type fake struct {
 	cfg     config
 	store   *appstoretest.Server
+	state   *fakestate.File
 	log     *slog.Logger
 	notices chan []byte
 	client  *http.Client
@@ -27,9 +29,13 @@ type fake struct {
 	retries []time.Duration
 }
 
-func newFake(cfg config, store *appstoretest.Server, logger *slog.Logger) *fake {
-	return &fake{cfg: cfg, store: store, log: logger, notices: make(chan []byte, 1024), client: &http.Client{Timeout: 15 * time.Second},
-		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}
+func newFake(cfg config, store *appstoretest.Server, logger *slog.Logger) (*fake, error) {
+	state, err := fakestate.Open(cfg.stateFile, map[string]fakestate.Keeper{"appstore": store})
+	if err != nil {
+		return nil, err
+	}
+	return &fake{cfg: cfg, store: store, state: state, log: logger, notices: make(chan []byte, 1024), client: &http.Client{Timeout: 15 * time.Second},
+		retries: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}}, nil
 }
 
 func (f *fake) handler() http.Handler {
@@ -60,7 +66,7 @@ func (f *fake) handler() http.Handler {
 	sub("cancel", "DID_CHANGE_RENEWAL_STATUS", "AUTO_RENEW_DISABLED", renews(false))
 	sub("resume", "DID_CHANGE_RENEWAL_STATUS", "AUTO_RENEW_ENABLED", renews(true))
 	mux.HandleFunc("POST /fake/subscriptions/{id}/upgrade", f.upgrade)
-	return mux
+	return f.state.Handler(mux, func(err error) { f.log.Error("state not written", slog.Any("error", err)) })
 }
 
 // view is a transaction as the control API returns it.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/luminyra/till/internal/alipay/alipaytest"
+	"github.com/luminyra/till/internal/till"
 	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 )
 
@@ -143,5 +144,39 @@ stripe = { secret_key = "sk_test_123", webhook_secrets = ["whsec_abc"] }`, 1)
 	if _, err := load(t, keyMode, map[string]string{"TILL_WECHATPAY_PUBLIC_KEY_ID": wechatpaytest.PublicKeyID,
 		"TILL_WECHATPAY_PUBLIC_KEY": wechatpaytest.PublicKeyPEM()}); err != nil {
 		t.Fatalf("public key mode: %v", err)
+	}
+}
+
+func TestTestProviders(t *testing.T) {
+	cfg, err := load(t, china(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.TestProviders(); got == nil || len(got) != 0 {
+		t.Fatalf("the providers' own: %v", got)
+	}
+	cfg.Stripe = till.Stripe{SecretKey: "sk_live_1", BaseURL: "https://api.stripe.com"}
+	cfg.AppStore = till.AppStore{IssuerID: "i", KeyID: "k", Environment: "production"}
+	if got := cfg.TestProviders(); len(got) != 0 {
+		t.Fatalf("live ones: %v", got)
+	}
+	for name, change := range map[string]func(*till.Config){
+		"stripe":     func(c *till.Config) { c.Stripe.SecretKey = "sk_test_1" },
+		"stripe ":    func(c *till.Config) { c.Stripe.SecretKey = "rk_test_1" },
+		"stripe  ":   func(c *till.Config) { c.Stripe.BaseURL = "http://127.0.0.1:12111" },
+		"alipay":     func(c *till.Config) { c.Alipay.Gateway = "https://openapi-sandbox.dl.alipaydev.com/gateway.do" },
+		"wechatpay":  func(c *till.Config) { c.WeChatPay.BaseURL = "http://api.mch.weixin.qq.com" },
+		"wechatpay ": func(c *till.Config) { c.WeChatPay.BaseURL = "https://fake.test" },
+		"appstore":   func(c *till.Config) { c.AppStore.Environment = "sandbox" },
+		"appstore ":  func(c *till.Config) { c.AppStore.BaseURL = "http://127.0.0.1:12113" },
+	} {
+		fake := cfg
+		change(&fake)
+		if got := fake.TestProviders(); len(got) != 1 || string(got[0]) != strings.TrimSpace(name) {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+	if got := (&till.Config{}).TestProviders(); len(got) != 0 {
+		t.Errorf("no provider: %v", got)
 	}
 }

@@ -70,7 +70,12 @@
   "providers": {
     "stripe": "Stripe",
     "alipay": "支付宝",
-    "wechatpay": "微信支付"
+    "wechatpay": "微信支付",
+    "appstore": "App Store"
+  },
+  "testMode": {
+    "title": "模拟收款",
+    "description": "{{providers}}是沙箱或模拟渠道，不会有资金往来。"
   },
   "overview": {
     "everyApp": "全部应用",

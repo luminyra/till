@@ -70,7 +70,12 @@
   "providers": {
     "stripe": "Stripe",
     "alipay": "Alipay",
-    "wechatpay": "WeChat Pay"
+    "wechatpay": "WeChat Pay",
+    "appstore": "App Store"
+  },
+  "testMode": {
+    "title": "Simulated payments",
+    "description": "No money moves through {{providers}} here: a sandbox or a fake stands in."
   },
   "overview": {
     "everyApp": "Every app",
