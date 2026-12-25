@@ -8,6 +8,8 @@
 
 ### Changed
 
+- **Breaking:** events come as [till/event](../event/CHANGELOG.md) now has them: `m.Data.AppID` for `m.App`, `m.Timestamp` for `m.Time`, `m.Data.UserID` for the customer. An SDK of before cannot read them, nor this one those of an older till.
+- **Breaking:** `Subjects(prefix, app)` takes the app, as the SDKs of the other services do. `Subject` is gone.
 - Requires till/api with `SettleSpend`.
 
 ## [0.8.0] - 2026-12-24

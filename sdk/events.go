@@ -93,16 +93,14 @@ func deliver[D any](ctx context.Context, id string, body []byte, fn func(context
 // so its error is marked dove.Permanent.
 func (e Events) Dove() dove.Handler { return dove.EventHandler(e.Handle, event.ErrMalformed) }
 
-// NewConsumer consumes the events from src, such as a dove/nats source of
-// till's stream over Subjects.
+// NewConsumer consumes the events from src, such as a subscription of
+// dove/nats to Subjects("", app) on till's stream.
 func NewConsumer(src dove.Source, e Events, cfg dove.ConsumerConfig) *dove.Consumer {
 	return dove.NewConsumer(src, e.Dove(), cfg)
 }
 
-// Subjects returns the subjects of every event under prefix, or under
-// event.DefaultSubjectPrefix when it is empty. Subject returns those of an
-// app.
-func Subjects(prefix string) string { return event.Subjects(prefix, "") }
-
-// Subject returns the subjects of the events of one app under prefix.
-func Subject(prefix, app string) string { return event.Subjects(prefix, app) }
+// Subjects returns the NATS subject filter of every event that till
+// publishes of app under prefix, its events.subject_prefix: such as
+// till.events.<app>.>. An empty prefix means event.DefaultSubjectPrefix, and
+// an empty app takes every app's.
+func Subjects(prefix, app string) string { return event.Subjects(prefix, app) }

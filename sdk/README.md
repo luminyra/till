@@ -108,7 +108,7 @@ handler, err := till.Webhook{
 			return orders.MarkPaid(ctx, m.Data.Payment.Reference, m.ID)
 		},
 		SubscriptionUpdated: func(ctx context.Context, m event.Message[event.SubscriptionData]) error {
-			return accounts.SetPlan(ctx, m.Data.Subscription.CustomerID, m.Data.Subscription.PlanID, m.Data.Subscription.Status)
+			return accounts.SetPlan(ctx, m.Data.UserID, m.Data.Subscription.PlanID, m.Data.Subscription.Status)
 		},
 	},
 	Secrets: []string{os.Getenv("TILL_WEBHOOK_SECRET")},
@@ -118,6 +118,6 @@ http.Handle("POST /hooks/till", handler)
 
 The handler answers 204 once the function returns nil, and 500 to an error, after which till sends the event again. An event that does not decode is logged and answered 204: no retry would help. Its log records carry `source=till`.
 
-Or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subject("", "shop")`. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
+Or consume it from NATS JetStream with dove, `till.NewConsumer(source, events, dove.ConsumerConfig{})`, over `till.Subjects("", "shop")`, which is `till.events.shop.>`, or `till.Subjects("", "")` for every app's. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
 
 The module depends on [till/api](../api), [till/event](../event), dove, hail and gRPC, not on till itself.
