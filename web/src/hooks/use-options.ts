@@ -1,4 +1,5 @@
 import { useSession } from "@/context/session";
+import { useApps } from "@/hooks/use-apps";
 import { useLabel } from "@/hooks/use-label";
 
 export const paymentStatuses = ["pending", "requires_payment", "requires_action", "processing", "succeeded", "canceled"];
@@ -12,10 +13,11 @@ export const actions = ["payment.refund", "credit.grant", "subscription.cancel",
 export function useOptions() {
   const label = useLabel();
   const { me } = useSession();
+  const apps = useApps();
   const plain = (values: string[]) => values.map((value) => ({ value, label: value }));
   return {
     words: (group: string, values: string[]) => values.map((value) => ({ value, label: label(group, value) })),
-    apps: plain(me.apps),
+    apps: me.apps.map((id) => ({ value: id, label: apps(id).name })),
     currencies: plain(me.currencies),
   };
 }

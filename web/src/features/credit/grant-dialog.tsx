@@ -66,7 +66,7 @@ export function GrantDialog({ app, customer: of, currencies = [] }: { app?: stri
       review={(v) => {
         const amount = money(v.amount, v.currency, i18n.resolvedLanguage);
         return {
-          text: t(v.expires ? "grant.reviewExpiring" : "grant.review", { amount, customer: v.customer_id, app: v.app, day: dayName(v.expires, true) }),
+          text: t(v.expires ? "grant.reviewExpiring" : "grant.review", { amount, customer: v.customer_id, app: options.apps.find((a) => a.value === v.app)?.label ?? v.app, day: dayName(v.expires, true) }),
           confirmLabel: t("grant.confirm", { amount }),
         };
       }}

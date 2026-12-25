@@ -11,6 +11,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Clock, MessageSquareWarning, Scale } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { Id } from "@/components/cells";
 import { Filters, PickFilter } from "@luminyra/console/filters";
 import { Money } from "@/components/money";
@@ -47,7 +48,7 @@ export function Disputes() {
         </Link>
       ),
     }),
-    col.display({ id: "app", header: t("common.app"), cell: ({ row }) => row.original.app }),
+    col.display({ id: "app", header: t("common.app"), cell: ({ row }) => <AppName app={row.original.app} /> }),
     col.display({ id: "due", header: t("disputes.due"), cell: ({ row: { original: d } }) => <Due dispute={d} /> }),
     col.display({ id: "time", header: t("disputes.opened"), cell: ({ row }) => <When value={row.original.create_time} /> }),
   ]);

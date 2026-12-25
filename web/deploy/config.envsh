@@ -10,6 +10,7 @@ set -eu
 origin() { printf '%s' "$1" | sed -nE 's#^(https?://[^/]+).*#\1#p'; }
 
 printf '{"issuer":"%s","client_id":"%s","server":"%s","look_domain":"%s"}\n' "$WARD_ISSUER" "$TILL_CONSOLE_APP" "$TILL_SERVER" "${LOOK_DOMAIN:-}" > /usr/share/nginx/html/config.json
-TILL_CONNECT="$(origin "$WARD_ISSUER") $(origin "$TILL_SERVER")"
-export TILL_CONNECT
+WARD_ORIGIN="$(origin "$WARD_ISSUER")"
+TILL_CONNECT="$WARD_ORIGIN $(origin "$TILL_SERVER")"
+export WARD_ORIGIN TILL_CONNECT
 set +eu

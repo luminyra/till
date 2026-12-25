@@ -1,3 +1,4 @@
+import { AppMark } from "@luminyra/console/app-mark";
 import { EntityIcon } from "@luminyra/console/entity-icon";
 import { Facts } from "@luminyra/console/facts";
 import { FlowGraph, FlowKey, type FlowLink, type FlowNode, type FlowTone } from "@luminyra/console/flow-graph";
@@ -11,6 +12,7 @@ import { useTranslation } from "react-i18next";
 
 import { providerColor, ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
+import { useApps } from "@/hooks/use-apps";
 import { useLabel } from "@/hooks/use-label";
 import type { Payment } from "@/lib/api";
 import { type Band, graph, isFailing, type Place, type Result, resultOf } from "@/lib/flow";
@@ -33,9 +35,10 @@ const titles = ["app", "provider", "result"] as const;
 export function FlowView({ payments, range, onSee }: { payments: Payment[]; range: { from: string; to: string }; onSee: (title: string, payments: Payment[]) => void }) {
   const { t } = useTranslation();
   const label = useLabel();
+  const app = useApps();
   const { places, bands } = useMemo(() => graph(payments), [payments]);
   const at = new Map(places.map((p) => [p.id, p]));
-  const name = (p: Place) => (p.column === 0 ? p.key : label(p.column === 1 ? "providers" : "results", p.key));
+  const name = (p: Place) => (p.column === 0 ? app(p.key).name : label(p.column === 1 ? "providers" : "results", p.key));
   const share = (n: number) => percent(n, payments.length);
 
   const nodes = places.map((p): FlowNode => {
@@ -89,7 +92,8 @@ export function FlowView({ payments, range, onSee }: { payments: Payment[]; rang
 }
 
 function PlaceIcon({ place: p }: { place: Place }) {
-  if (p.column === 0) return <EntityIcon kind="application" />;
+  const app = useApps();
+  if (p.column === 0) return <AppMark {...app(p.key)} size="sm" beside className="rounded-md" />;
   if (p.column === 1) return <ProviderTile provider={p.key} />;
   const { icon: Icon, text } = looks[p.key as Result];
   return <EntityIcon kind="result" mark={<Icon className={text} />} />;

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { Id } from "@/components/cells";
 import { Detail } from "@/components/detail";
 import { ProviderTile } from "@/components/marks";
@@ -51,7 +52,7 @@ export function PaymentDetailPage() {
             actions={mayChange && refundable > 0 && <RefundDialog payment={p} refundable={refundable} />}
             label={t("payments.facts")}
             facts={[
-              [t("common.app"), p.app],
+              [t("common.app"), <AppName key="app" app={p.app} />],
               [
                 t("common.customer"),
                 <Link key="customer" to="/payments" search={{ customer: p.customer_id, app: p.app }} className="font-mono text-[13px] text-link break-all">

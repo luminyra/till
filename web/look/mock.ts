@@ -10,10 +10,17 @@ import type { AuditEvent, CreditAccount, CreditCustomer, CreditEntry, Dispute, I
 const at = (days: number, hours = 0) => new Date(Date.now() - (days * 24 + hours) * 3_600_000).toISOString();
 const date = (days: number) => at(days).slice(0, 10);
 
-const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", apps: ["bookshop", "fieldnotes"], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"] };
+// ward's word on its apps: the first has an icon, and that of the second
+// cannot be had.
+const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d";
+const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394";
+const wardApps = (url: URL) => ({ apps: [{ app_id: shop, name: "山隅书店" }, { app_id: notes, name: "Fieldnotes" }].filter((a) => url.searchParams.getAll("app_id").includes(a.app_id)).map((a) => ({ ...a, icon_url: `${url.origin}/oauth2/apps/${a.app_id}/icon/look/128.png` })) });
+const wardIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f766e"/><path d="M12 20l18 5v24l-18-5zM52 20l-18 5v24l18-5z" fill="#fff"/></svg>';
+
+const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", apps: [shop, notes], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"] };
 
 const payment = (n: number, currency: string, amount: number, status: string, rest: Partial<Payment> = {}): Payment => ({
-  id: `pay_01kd4x7m${String(n).padStart(4, "0")}q8r2v5w9z3`, app: n % 3 === 2 ? "fieldnotes" : "bookshop", customer_id: `customer-${1040 + n * 7}`, purpose: "order", provider: "stripe", flow: "payment_intent", status, amount, currency,
+  id: `pay_01kd4x7m${String(n).padStart(4, "0")}q8r2v5w9z3`, app: n % 3 === 2 ? notes : shop, customer_id: `customer-${1040 + n * 7}`, purpose: "order", provider: "stripe", flow: "payment_intent", status, amount, currency,
   amount_refunded: 0, fee: status === "succeeded" ? Math.round(amount * 0.03) : 0, disputed: false, create_time: at(n * 0.7, 1), update_time: at(n * 0.7), ...(status === "succeeded" ? { succeed_time: at(n * 0.7) } : {}), ...rest,
 });
 const payments: Payment[] = [
@@ -43,7 +50,7 @@ for (let i = 0; i < 460; i++) {
   const days = 0.15 + (i / 460) * 89 + random() * 0.15;
   const time = { create_time: at(days, 0.05), update_time: at(days) };
   const how = pick<string>([["ok", 84], ["declined", provider === "stripe" ? 9 : 0], ["expired", provider === "stripe" ? 1 : 7], ["canceled", 2], ["open", i < 14 ? 40 : 0]]);
-  const rest: Partial<Payment> = { app: n % 4 === 3 ? "fieldnotes" : "bookshop", provider, flow, reference: `order-${88200 - i}`, ...time };
+  const rest: Partial<Payment> = { app: n % 4 === 3 ? notes : shop, provider, flow, reference: `order-${88200 - i}`, ...time };
   if (how === "ok") payments.push(payment(n, currency, amount, "succeeded", { ...rest, succeed_time: at(days), amount_refunded: random() < 0.05 ? pick([[amount, 3], [Math.floor(amount / 2), 1]]) : 0, disputed: provider === "stripe" && random() < 0.012 }));
   else if (how === "declined") { const [failure_code, failure_message] = pick(declines.map((d, k) => [d, 7 - k])); payments.push(payment(n, currency, amount, random() < 0.7 ? "requires_payment" : "canceled", { ...rest, failure_code, failure_message })); }
   else if (how === "expired") payments.push(payment(n, currency, amount, "canceled", { ...rest, failure_code: "expired", failure_message: "The customer did not pay in time" }));
@@ -51,7 +58,7 @@ for (let i = 0; i < 460; i++) {
 }
 payments.sort((a, b) => b.create_time.localeCompare(a.create_time));
 const first = payments.find((p) => p.reference === "order-88213")!;
-const dispute = (n: number, status: string, open: boolean): Dispute => ({ id: `dp_1Qmock${n}`, app: "bookshop", payment_id: first.id, amount: 4890, currency: "USD", reason: n % 2 ? "product_not_received" : "fraudulent", status, open, ...(open ? { due_time: at(-6) } : {}), create_time: at(3 * n), check_time: at(0.1) });
+const dispute = (n: number, status: string, open: boolean): Dispute => ({ id: `dp_1Qmock${n}`, app: shop, payment_id: first.id, amount: 4890, currency: "USD", reason: n % 2 ? "product_not_received" : "fraudulent", status, open, ...(open ? { due_time: at(-6) } : {}), create_time: at(3 * n), check_time: at(0.1) });
 const disputes = [dispute(1, "needs_response", true), dispute(2, "under_review", true), dispute(3, "won", false)];
 const detail = (p: Payment): PaymentDetail => ({
   payment: p,
@@ -68,7 +75,7 @@ const detail = (p: Payment): PaymentDetail => ({
   ],
 });
 
-const subscription = (n: number, plan: string, status: string, rest: Partial<Subscription> = {}): Subscription => ({ id: `sub_01kd4x7m${String(n).padStart(4, "0")}`, app: "bookshop", customer_id: `customer-${1040 + n * 7}`, plan, flow: "checkout", status, cancel_at_period_end: false, stripe_subscription_id: `sub_1Qmock${n}`, stripe_customer_id: `cus_mock${n}`, current_period_start: at(20), current_period_end: at(-10), create_time: at(50 * n), ...rest });
+const subscription = (n: number, plan: string, status: string, rest: Partial<Subscription> = {}): Subscription => ({ id: `sub_01kd4x7m${String(n).padStart(4, "0")}`, app: shop, customer_id: `customer-${1040 + n * 7}`, plan, flow: "checkout", status, cancel_at_period_end: false, stripe_subscription_id: `sub_1Qmock${n}`, stripe_customer_id: `cus_mock${n}`, current_period_start: at(20), current_period_end: at(-10), create_time: at(50 * n), ...rest });
 const subscriptions = [subscription(1, "studio-monthly", "past_due"), subscription(2, "studio-yearly", "active", { cancel_at_period_end: true }), subscription(3, "reader-monthly", "trialing", { trial_end: at(-4) }), subscription(4, "reader-monthly", "canceled", { cancel_time: at(12) })];
 const invoices: Invoice[] = [
   { id: "inv_1", stripe_invoice_id: "in_1Qmock2", amount_due: 1999, amount_paid: 0, currency: "USD", status: "open", attempt_count: 2, next_attempt_time: at(-2), create_time: at(1) },
@@ -76,12 +83,12 @@ const invoices: Invoice[] = [
 ];
 
 const credit: CreditAccount[] = [
-  { app: "bookshop", customer_id: "customer-1054", currency: "PTS", balance: 1350, available: 1300, held: 50, create_time: at(120) },
-  { app: "bookshop", customer_id: "customer-1054", currency: "JPY", balance: 12800, available: 12800, held: 0, create_time: at(80) },
-  { app: "fieldnotes", customer_id: "org/lakeside-research-library", currency: "USD", balance: 250000, available: 250000, held: 0, create_time: at(33) },
+  { app: shop, customer_id: "customer-1054", currency: "PTS", balance: 1350, available: 1300, held: 50, create_time: at(120) },
+  { app: shop, customer_id: "customer-1054", currency: "JPY", balance: 12800, available: 12800, held: 0, create_time: at(80) },
+  { app: notes, customer_id: "org/lakeside-research-library", currency: "USD", balance: 250000, available: 250000, held: 0, create_time: at(33) },
 ];
 const customer: CreditCustomer = {
-  app: "bookshop", customer_id: "customer-1054",
+  app: shop, customer_id: "customer-1054",
   balances: [
     { currency: "PTS", balance: 1350, available: 1300, held: 50, granted: 350, purchased: 1000, lots: [{ id: "l1", kind: "grant", amount: 500, remaining: 350, expire_time: at(-40), create_time: at(20) }, { id: "l2", kind: "purchased", amount: 1000, remaining: 1000, create_time: at(1.4) }] },
     { currency: "JPY", balance: 12800, available: 12800, held: 0, granted: 0, purchased: 12800, lots: [{ id: "l3", kind: "purchased", amount: 12800, remaining: 12800, create_time: at(80) }] },
@@ -98,14 +105,14 @@ const days: ReconciledDay[] = [
   day(1, { status: "problems", matched: 40, posted: 1, problems: [{ kind: "amount_mismatch", object: "ch_3QmockA1", detail: "till has 48.90 USD, Stripe 47.90 USD", payment: first.id }, { kind: "unknown_charge", object: "ch_3QmockZZ", detail: "A charge of 12.00 USD that no payment is known for" }] }),
   day(2), day(3, { running: true }), ...Array.from({ length: 26 }, (_, i) => day(i + 4, i === 9 ? { status: "problems", matched: 78, problems: [{ kind: "fee_mismatch", object: "ch_3QmockB7", detail: "till has a fee of 0.59 USD, Stripe 0.61 USD" }] } : {})),
 ];
-const accounts: LedgerAccount[] = [["stripe", "USD", 18240055], ["fees:stripe", "USD", 541200], ["sales:bookshop", "USD", 19320100], ["stripe", "JPY", 3128000], ["sales:bookshop", "JPY", 3128000], ["stripe", "KRW", 945000], ["stripe", "UGX", 7500000], ["wechatpay", "CNY", 238000]].map(([id, currency, balance]) => ({ id: `${id}:${currency}`, currency: String(currency), normal: String(id).startsWith("sales") ? "credit" : "debit", balance: Number(balance), held: 0, create_time: at(200) }));
+const accounts: LedgerAccount[] = [["stripe", "USD", 18240055], ["fees:stripe", "USD", 541200], [`sales:${shop}`, "USD", 19320100], ["stripe", "JPY", 3128000], [`sales:${shop}`, "JPY", 3128000], ["stripe", "KRW", 945000], ["stripe", "UGX", 7500000], ["wechatpay", "CNY", 238000]].map(([id, currency, balance]) => ({ id: `${id}:${currency}`, currency: String(currency), normal: String(id).startsWith("sales") ? "credit" : "debit", balance: Number(balance), held: 0, create_time: at(200) }));
 const ledger: LedgerEntry[] = [
   { seq: 2, transfer: "t2", code: "fee", side: "credit", debit: "fees:stripe:USD", credit: "stripe:USD", change: -147, balance: 18240055, payment_id: first.id, create_time: at(0.7) },
-  { seq: 1, transfer: "t1", code: "sale", side: "debit", debit: "stripe:USD", credit: "sales:bookshop:USD", change: 4890, balance: 18240202, payment_id: first.id, note: "order-88213", create_time: at(0.7) },
+  { seq: 1, transfer: "t1", code: "sale", side: "debit", debit: "stripe:USD", credit: `sales:${shop}:USD`, change: 4890, balance: 18240202, payment_id: first.id, note: "order-88213", create_time: at(0.7) },
 ];
 const audit: AuditEvent[] = [
-  { id: "a1", time: at(0.4), app: "bookshop", operator_id: "usr_linxia", operator_name: "林夏", action: "payment.refund", resource_type: "payment", resource_id: first.id, outcome: "success", reason: "One of two copies came damaged.", request_id: "req_1", client_ip: "203.0.113.8", details: { amount: 1200, currency: "USD" } },
-  { id: "a2", time: at(20), app: "bookshop", operator_id: "usr_linxia", operator_name: "林夏", action: "credit.grant", resource_type: "credit", resource_id: "bookshop/customer-1054/PTS", outcome: "success", reason: "Sorry for the late parcel", details: { amount: 500, currency: "PTS" } },
+  { id: "a1", time: at(0.4), app: shop, operator_id: "usr_linxia", operator_name: "林夏", action: "payment.refund", resource_type: "payment", resource_id: first.id, outcome: "success", reason: "One of two copies came damaged.", request_id: "req_1", client_ip: "203.0.113.8", details: { amount: 1200, currency: "USD" } },
+  { id: "a2", time: at(20), app: shop, operator_id: "usr_linxia", operator_name: "林夏", action: "credit.grant", resource_type: "credit", resource_id: `${shop}/customer-1054/PTS`, outcome: "success", reason: "Sorry for the late parcel", details: { amount: 500, currency: "PTS" } },
   { id: "a3", time: at(21), operator_id: "usr_tomas", operator_name: "", action: "reconciliation.run", resource_type: "reconciliation", resource_id: date(1), outcome: "failed", details: { error: "stripe: 503" } },
 ];
 
@@ -125,7 +132,7 @@ function overview(span: number, app: string): Overview {
     from, to: date(0),
     totals: [...totals.values()].sort((x, y) => x.currency.localeCompare(y.currency) || x.provider.localeCompare(y.provider)),
     days: [...range.values()].sort((x, y) => x.day.localeCompare(y.day)),
-    attention: app === "fieldnotes" ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1 },
+    attention: app === notes ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1 },
     reconciliation: { day: days[0].day, status: days[0].status!, problems: days[0].problems.length },
   };
 }
@@ -177,6 +184,9 @@ export function mock(): Plugin {
     };
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
+    if (url.pathname === "/oauth2/apps") return json(wardApps(url));
+    if (url.pathname.startsWith(`/oauth2/apps/${shop}/icon/`)) return void res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(wardIcon);
+    if (url.pathname.startsWith("/oauth2/apps/")) return void res.writeHead(404).end();
     if (url.pathname === "/config.json") return json({ issuer: url.origin, client_id: "look", server: picked ? `/look-${picked}/` : "/" });
     // A ward that lets everyone in at once: the nonce comes back in the code.
     const at = (p: string) => `${url.origin}/oauth2/${p}`;
