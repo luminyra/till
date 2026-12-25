@@ -1,0 +1,374 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/luminyra/conf/stored"
+	"github.com/luminyra/till/internal/appstore"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/providers"
+	"github.com/luminyra/till/internal/stripe"
+)
+
+// maxOverlap bounds how long a signing secret is taken after its rotation.
+const maxOverlap = 7 * 24 * time.Hour
+
+// SaveChannel replaces the settings of a provider with a new version, which is
+// live at once, or sets the provider up.
+type SaveChannel struct {
+	Provider domain.Provider
+	// Revision is that of the provider when it was read, 0 for one that is not
+	// set up. When it has changed, it is domain.ErrSettingsChanged.
+	Revision int64
+	Enabled  bool
+	// Plain are all settings that are no secret; an empty one is one not given.
+	// Secrets are those that are new, and Keep names those that stay.
+	stored.Change
+	// Overlap is how long Stripe's signing secret of now is still taken when
+	// there is a new one.
+	Overlap time.Duration
+}
+
+// The settings of Stripe that till sets itself.
+const (
+	signing      = "webhook_secret"
+	signingOld   = "webhook_secret_old"
+	signingUntil = "webhook_secret_old_until"
+)
+
+func (c SaveChannel) validate() error {
+	size := 0
+	for _, m := range []map[string]string{c.Plain, c.Secrets} {
+		for name, value := range m {
+			size += len(name) + len(value)
+			if name == signingOld || name == signingUntil {
+				return domain.InvalidField(name, "till keeps the earlier signing secret itself. Say how long with overlap_hours.")
+			}
+		}
+	}
+	switch {
+	case size > maxValues:
+		return domain.InvalidField("settings", "The settings are larger than 64 KiB.")
+	case c.Overlap < 0 || c.Overlap > maxOverlap:
+		return domain.InvalidField("overlap_hours", "The earlier signing secret can be taken for up to 7 days.")
+	}
+	return nil
+}
+
+// SaveChannel saves the settings of a provider, once the provider takes them.
+func (s *Service) SaveChannel(ctx context.Context, op Operator, c SaveChannel) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	return s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
+		now, exists := all.Find(c.Provider)
+		if now.Revision != c.Revision {
+			return nil, domain.ErrSettingsChanged
+		}
+		next, err := s.apply(c, now)
+		if err != nil {
+			return nil, Public(err)
+		}
+		if exists && len(next.Changed) == 0 {
+			if now.Enabled == c.Enabled {
+				return nil, nil
+			}
+			return s.turn(op, now.Channel, c.Enabled), nil
+		}
+		values := maps.Clone(next.Plain)
+		maps.Copy(values, next.Secrets)
+		account, err := s.verify(ctx, c.Provider, values, all)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context) error {
+			ch := now.Channel
+			if !exists {
+				ch = Channel{Provider: c.Provider, CreateTime: s.now()}
+			}
+			return s.write(ctx, op, ch, c.Enabled, next, account)
+		}, nil
+	})
+}
+
+// apply returns the settings that c makes of those of now.
+func (s *Service) apply(c SaveChannel, now Configured) (stored.Applied, error) {
+	change := c.Change
+	var earlier map[string]string
+	if now.Version.Hints[signing] != "" {
+		var err error
+		if earlier, err = now.Version.Secrets(s.Secrets, now.Version.Binding()); err != nil && len(c.Keep) > 0 {
+			return stored.Applied{}, &stored.Error{Setting: c.Keep[0], Message: "The stored secrets cannot be opened any more. Enter them again.", Err: err}
+		}
+	}
+	// The signing secrets of an earlier rotation stay for their time.
+	old := now.Version.Values
+	plain, secrets, keep := maps.Clone(change.Plain), maps.Clone(change.Secrets), append([]string{}, change.Keep...)
+	if plain == nil {
+		plain = map[string]string{}
+	}
+	if secrets == nil {
+		secrets = map[string]string{}
+	}
+	fresh := strings.TrimSpace(secrets[signing])
+	moved := false
+	for _, name := range providers.SentTo(c.Provider) {
+		moved = moved || strings.TrimSpace(plain[name]) != old.Plain[name]
+	}
+	switch {
+	case earlier == nil || moved:
+	case fresh != "" && fresh != earlier[signing]:
+		if c.Overlap > 0 {
+			secrets[signingOld], plain[signingUntil] = earlier[signing], s.now().Add(c.Overlap).Format(time.RFC3339)
+		}
+	case old.Plain[signingUntil] != "":
+		if until, err := time.Parse(time.RFC3339, old.Plain[signingUntil]); err == nil && until.After(s.now()) {
+			keep = append(keep, signingOld)
+			plain[signingUntil] = old.Plain[signingUntil]
+		}
+	}
+	return stored.Change{Plain: plain, Secrets: secrets, Keep: keep}.Apply(old, s.Secrets, now.Version.Binding(), providers.Shape(c.Provider),
+		func(string) []string { return providers.SentTo(c.Provider) })
+}
+
+// inStore returns the apps that are in the App Store.
+func (e Everything) inStore() []appstore.App {
+	var out []appstore.App
+	for _, a := range e.Apps {
+		if a.BundleID != "" {
+			out = append(out, appstore.App{BundleID: a.BundleID, AppleID: a.AppleID})
+		}
+	}
+	return out
+}
+
+// verify asks a provider whose account the settings are of.
+func (s *Service) verify(ctx context.Context, of domain.Provider, values map[string]string, all Everything) (providers.Account, error) {
+	o, err := s.Providers.Open(of, values, all.inStore())
+	if err != nil {
+		return providers.Account{}, Public(err)
+	}
+	a, err := o.Verify(ctx)
+	if err == nil {
+		return a, nil
+	}
+	name := Names[of]
+	refused := provider.KeyRefused(err)
+	final := provider.Rejected(err) != nil
+	if e, ok := errors.AsType[*stripe.Error](err); ok {
+		refused, final = e.KeyRefused(), e.Final()
+	}
+	switch {
+	case errors.Is(err, providers.ErrNoApp):
+		return a, domain.InvalidField("bundle_id", "Enter the bundle ID of an app first: Apple checks the key together with one.")
+	case errors.Is(err, providers.ErrKeyMode):
+		return a, domain.InvalidField("secret_key", "Stripe says that this key is of the other mode, test or live, than it looks.")
+	case refused && of == domain.Stripe:
+		return a, domain.InvalidField("secret_key", "Stripe does not take this key. A restricted key needs to read the account and the balance.")
+	case refused || final:
+		return a, domain.Fail(domain.ErrInvalid, name+" does not take these settings. Check the IDs and the keys.", "%s refused: %v", of, err)
+	}
+	return a, domain.Fail(domain.ErrProviderUnavailable, name+" could not be asked, or its answer could not be trusted, so nothing was saved. Check the address and the keys, or try again.", "%s: %v", of, err)
+}
+
+// Names are what the providers are called.
+var Names = map[domain.Provider]string{
+	domain.Stripe: "Stripe", domain.Alipay: "Alipay", domain.WeChatPay: "WeChat Pay", domain.AppStore: "The App Store",
+}
+
+// write stores settings that were verified as the next version of ch, in the
+// transaction of ctx.
+func (s *Service) write(ctx context.Context, op Operator, ch Channel, enabled bool, next stored.Applied, account providers.Account) error {
+	if err := s.bind(ctx, ch.Provider, account); err != nil {
+		return err
+	}
+	attrs := map[string]any{"fields": strings.Join(next.Changed, ", "), "account": account.ID, "live": account.Live}
+	if ch.Enabled != enabled {
+		attrs["enabled"] = enabled
+	}
+	ch.Latest++
+	ch.Revision++
+	ch.Live, ch.Enabled, ch.UpdateTime = ch.Latest, enabled, s.now()
+	attrs["version"] = ch.Live
+	if err := s.Store.SaveChannel(ctx, ch); err != nil {
+		return err
+	}
+	v := Version{Provider: ch.Provider, Number: ch.Live, CreateTime: ch.UpdateTime, CreatedBy: op.Name}
+	var err error
+	if v.Values, err = stored.Seal(s.Secrets, v.Binding(), next.Plain, next.Secrets); err != nil {
+		return err
+	}
+	if err := s.Store.AddChannelVersion(ctx, v); err != nil {
+		return err
+	}
+	if err := s.Store.PruneChannelVersions(ctx, ch.Provider, KeepVersions); err != nil {
+		return err
+	}
+	return s.record(ctx, op, Stream, ActionSaveProvider, ResourceProvider, string(ch.Provider), attrs)
+}
+
+// bind notes the account that a provider is set up with. An account that is
+// used stays, and accounts where money moves do not go with those where none
+// does: the credit that a test payment buys would be spent as if it were paid.
+func (s *Service) bind(ctx context.Context, of domain.Provider, account providers.Account) error {
+	if err := s.Store.LockAccounts(ctx); err != nil {
+		return err
+	}
+	accounts, err := s.Store.Accounts(ctx)
+	if err != nil {
+		return err
+	}
+	next := Account{Provider: of, Account: account, BoundAt: s.now()}
+	if !slices.ContainsFunc(accounts, func(a Account) bool { return a.Provider == of }) {
+		// Payments may be older than the settings in the database.
+		used, err := s.Store.ProvidersUsed(ctx)
+		if err != nil {
+			return err
+		}
+		next.Used = slices.Contains(used, of)
+	}
+	for _, a := range accounts {
+		switch {
+		case a.Provider == of && a.ID == account.ID && a.Live == account.Live && a.Simulated == account.Simulated:
+			next.Used, next.BoundAt = a.Used, a.BoundAt
+		case a.Provider == of && a.Used:
+			return domain.Fail(domain.ErrAccountInUse, "Payments or subscriptions are recorded at "+describe(a.Account)+", and these settings are of "+describe(account)+
+				". Only the account before can refund, cancel and reconcile them. Use a key of that account, or start another till for the new one.",
+				"%s moves from account %s to %s", of, a.ID, account.ID)
+		}
+	}
+	if err := mixes(accounts, of, account); err != nil {
+		return err
+	}
+	return s.Store.SaveAccount(ctx, next)
+}
+
+// mixes fails when an account where money moves would be beside one where none
+// does, or the reverse.
+func mixes(accounts []Account, of domain.Provider, account providers.Account) error {
+	for _, a := range accounts {
+		if a.Provider != of && a.Live != account.Live {
+			return domain.Fail(domain.ErrMixedModes, "These settings are of "+describe(account)+", and "+Names[a.Provider]+" is set up with "+describe(a.Account)+
+				". A till is either all test or all live, so that credit from test payments is never spent as if it were paid for.",
+				"%s is live=%v, %s live=%v", of, account.Live, a.Provider, a.Live)
+		}
+	}
+	return nil
+}
+
+func describe(a providers.Account) string {
+	kind := "the test account "
+	switch {
+	case a.Live:
+		kind = "the live account "
+	case a.Simulated:
+		kind = "the simulated account "
+	}
+	return kind + a.ID
+}
+
+// turn returns what turns a provider on or off.
+func (s *Service) turn(op Operator, ch Channel, on bool) func(context.Context) error {
+	return func(ctx context.Context) error {
+		ch.Enabled, ch.UpdateTime = on, s.now()
+		ch.Revision++
+		if err := s.Store.SaveChannel(ctx, ch); err != nil {
+			return err
+		}
+		return s.record(ctx, op, Stream, ActionSwitchProvider, ResourceProvider, string(ch.Provider), map[string]any{"enabled": on, "version": ch.Live})
+	}
+}
+
+// SwitchChannel has a provider take new payments or not. What was begun with it
+// goes on.
+func (s *Service) SwitchChannel(ctx context.Context, op Operator, p domain.Provider, on bool) error {
+	return s.change(ctx, func(_ context.Context, all Everything) (func(context.Context) error, error) {
+		now, ok := all.Find(p)
+		if !ok {
+			return nil, missing("provider", string(p))
+		}
+		if now.Enabled == on {
+			return nil, nil
+		}
+		return s.turn(op, now.Channel, on), nil
+	})
+}
+
+// RollbackChannel makes an earlier version of a provider's settings live again,
+// if the provider still takes it.
+func (s *Service) RollbackChannel(ctx context.Context, op Operator, p domain.Provider, version int) error {
+	return s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
+		now, ok := all.Find(p)
+		if !ok {
+			return nil, missing("provider", string(p))
+		}
+		if now.Live == version {
+			return nil, nil
+		}
+		v, err := s.Store.ChannelVersion(ctx, p, version)
+		if err != nil {
+			return nil, err
+		}
+		values, err := v.Open(s.Secrets, v.Binding())
+		if err != nil {
+			return nil, domain.InvalidField("version", "The secrets of this version cannot be opened with till's key any more. Save the settings with new ones.")
+		}
+		account, err := s.verify(ctx, p, values, all)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context) error {
+			if err := s.bind(ctx, p, account); err != nil {
+				return err
+			}
+			ch, from := now.Channel, now.Live
+			ch.Live, ch.UpdateTime = version, s.now()
+			ch.Revision++
+			if err := s.Store.SaveChannel(ctx, ch); err != nil {
+				return err
+			}
+			return s.record(ctx, op, Stream, ActionRollbackProvider, ResourceProvider, string(p), map[string]any{"version": version, "previous": from, "account": account.ID})
+		}, nil
+	})
+}
+
+// ChannelVersions lists the versions of a provider's settings that are kept, the
+// newest first.
+func (s *Service) ChannelVersions(ctx context.Context, p domain.Provider) ([]Version, error) {
+	return s.Store.ChannelVersions(ctx, p)
+}
+
+// DeleteChannel deletes the settings of a provider that nothing was recorded
+// with.
+func (s *Service) DeleteChannel(ctx context.Context, op Operator, p domain.Provider) error {
+	return s.change(ctx, func(_ context.Context, all Everything) (func(context.Context) error, error) {
+		now, ok := all.Find(p)
+		if !ok {
+			return nil, missing("provider", string(p))
+		}
+		return func(ctx context.Context) error {
+			if err := s.Store.LockAccounts(ctx); err != nil {
+				return err
+			}
+			accounts, err := s.Store.Accounts(ctx)
+			if err != nil {
+				return err
+			}
+			for _, a := range accounts {
+				if a.Provider == p && a.Used {
+					return domain.Fail(domain.ErrInUse, "Payments or subscriptions are recorded with "+Names[p]+", which their refunds and renewals need. Turn it off instead.", "%s is used", p)
+				}
+			}
+			if err := s.Store.DeleteChannel(ctx, p); err != nil {
+				return err
+			}
+			return s.record(ctx, op, Stream, ActionDeleteProvider, ResourceProvider, string(p), map[string]any{"version": now.Live})
+		}, nil
+	})
+}

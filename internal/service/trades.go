@@ -32,9 +32,9 @@ func (s *Service) available(ctx context.Context, app string, f domain.Flow) erro
 	case p == domain.Stripe && s.use(ctx).Stripe != nil:
 		return nil
 	case p == domain.Stripe:
-		return domain.Fail(domain.ErrUnsupported, "This till takes no payments with Stripe.", "flow %s without Stripe", f)
-	case s.use(ctx).Channels[p] == nil || !s.use(ctx).Channels[p].Supports(f):
-		return domain.Fail(domain.ErrUnsupported, "This till takes no payments with "+string(f)+".", "flow %s not configured", f)
+		return in.absent(p, "This till takes no payments with Stripe.", "flow %s without Stripe", f)
+	case in.Channels[p] == nil || !in.Channels[p].Supports(f):
+		return in.absent(p, "This till takes no payments with "+string(f)+".", "flow %s not configured", f)
 	}
 	return nil
 }
@@ -44,7 +44,7 @@ func (s *Service) channel(ctx context.Context, p domain.Payment) (provider.Chann
 	if ch := s.use(ctx).Channels[p.Provider]; ch != nil {
 		return ch, nil
 	}
-	return nil, domain.Fail(domain.ErrUnsupported, "", "payment %s of %s, which is not configured", p.ID(), p.Provider)
+	return nil, s.use(ctx).absent(p.Provider, "", "payment %s of %s, which is not configured", p.ID(), p.Provider)
 }
 
 // trades reports whether a payment is one of a provider of trades.
@@ -56,7 +56,7 @@ func trades(p domain.Payment) bool {
 // as after a configuration changed.
 func (s *Service) stripeOff(ctx context.Context, p domain.Payment) error {
 	if s.use(ctx).Stripe == nil {
-		return domain.Fail(domain.ErrUnsupported, "This till is not configured with Stripe.", "payment %s of Stripe without Stripe", p.ID())
+		return s.use(ctx).absent(domain.Stripe, "This till is not configured with Stripe.", "payment %s of Stripe without Stripe", p.ID())
 	}
 	return nil
 }

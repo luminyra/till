@@ -1,0 +1,195 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/luminyra/conf/stored"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/providers"
+)
+
+// Import is what a configuration file held before the settings moved to the
+// database.
+type Import struct {
+	Channels []SaveChannel
+	Apps     []ImportApp
+}
+
+// ImportApp is an app with all it has.
+type ImportApp struct {
+	ID string
+	AppSettings
+	Secrets AppSecrets
+	// Keys are the till keys of its backends, which stay valid.
+	Keys  []string
+	Plans []SavePlan
+	Packs []SavePack
+}
+
+// ErrImported is that there are settings in the database already.
+var ErrImported = errors.New("the database has providers or apps already; an import is done once, and changes are made in the console")
+
+// Import stores all of in at once, once every provider takes its settings, and
+// returns the accounts that they are of. Without write it stores nothing. The
+// signing secrets of the past are taken for another week.
+func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool) (map[domain.Provider]providers.Account, error) {
+	accounts := map[domain.Provider]providers.Account{}
+	err := s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
+		if !all.Empty() {
+			return nil, ErrImported
+		}
+		clear(accounts)
+		var steps []func(context.Context) error
+		then := func(f func(context.Context) error) { steps = append(steps, f) }
+		// The apps come first: Apple checks its key together with one.
+		for _, x := range in.Apps {
+			a, err := s.newApp(ctx, all, x.ID)
+			if err != nil {
+				return nil, fmt.Errorf("app %s: %w", x.ID, err)
+			}
+			if x.Secrets.WebhookSecretOld != "" {
+				x.WebhookOldUntil = s.now().Add(maxOverlap)
+			}
+			if err := s.seal(&a, x.Secrets); err != nil {
+				return nil, err
+			}
+			all.Apps = append(all.Apps, a)
+			for _, p := range x.Plans {
+				if len(p.AppStoreProducts) > 0 && x.SubscriptionGroup == "" {
+					return nil, fmt.Errorf("app %s: plan %s is sold in the App Store without a subscription group", x.ID, p.ID)
+				}
+			}
+			if err := s.checkApp(ctx, &x.AppSettings, a, all); err != nil {
+				return nil, fmt.Errorf("app %s: %w", x.ID, err)
+			}
+			a.AppSettings = x.AppSettings
+			all.Apps[len(all.Apps)-1] = a
+			then(func(ctx context.Context) error { return s.addApp(ctx, op, a) })
+			for i, secret := range x.Keys {
+				k, err := s.newKey(op, x.ID, fmt.Sprintf("keys[%d]", i), secret)
+				if err != nil {
+					return nil, err
+				}
+				then(func(ctx context.Context) error { return s.addKey(ctx, op, k) })
+			}
+		}
+		var bound []Account
+		for _, c := range in.Channels {
+			next, err := s.apply(c, Configured{})
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Provider, Public(err))
+			}
+			values := maps.Clone(next.Plain)
+			maps.Copy(values, next.Secrets)
+			account, err := s.verify(ctx, c.Provider, values, all)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Provider, err)
+			}
+			if err := mixes(bound, c.Provider, account); err != nil {
+				return nil, err
+			}
+			accounts[c.Provider] = account
+			bound = append(bound, Account{Provider: c.Provider, Account: account})
+			ch := Channel{Provider: c.Provider, CreateTime: s.now()}
+			// As it will be stored, for the plans to be checked with.
+			v := Version{Provider: c.Provider, Number: 1}
+			if v.Values, err = stored.Seal(s.Secrets, v.Binding(), next.Plain, next.Secrets); err != nil {
+				return nil, err
+			}
+			all.Channels = append(all.Channels, Configured{Channel: ch, Version: v})
+			then(func(ctx context.Context) error { return s.write(ctx, op, ch, c.Enabled, next, account) })
+		}
+		for _, x := range in.Apps {
+			for _, p := range x.Plans {
+				step, err := s.planPlan(ctx, op, p, all)
+				if err != nil {
+					return nil, fmt.Errorf("app %s: plan %s: %w", x.ID, p.ID, err)
+				}
+				all.Plans = append(all.Plans, Plan{App: x.ID, ID: p.ID, Revision: 1, Prices: []PlanPrice{{Version: 1, StripePrice: p.StripePrice, AppStoreProducts: p.AppStoreProducts}}})
+				then(step)
+			}
+			for _, p := range x.Packs {
+				step, err := s.planPack(op, p, all)
+				if err != nil {
+					return nil, fmt.Errorf("app %s: pack %s: %w", x.ID, p.ID, err)
+				}
+				all.Packs = append(all.Packs, Pack{App: x.ID, ID: p.ID, Revision: 1, Prices: []PackPrice{{Version: 1, AppStoreProducts: p.AppStoreProducts}}})
+				then(step)
+			}
+		}
+		if !write {
+			return nil, nil
+		}
+		return func(ctx context.Context) error {
+			for _, step := range steps {
+				if err := step(ctx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, nil
+	})
+	return accounts, err
+}
+
+// ActionDeleteTestData is the action of DeleteTestData in the audit trail.
+const ActionDeleteTestData = "test_data.delete"
+
+// TestData counts and deletes what customers did, as *store.Store.
+type TestData interface {
+	Store
+	CountTestData(ctx context.Context) (map[string]int64, error)
+	DeleteTestData(ctx context.Context) error
+}
+
+// DeleteTestData deletes the payments, subscriptions, credit and ledger of a
+// till that took no real money, so that it can be set up with live accounts, and
+// returns how many rows there were, by table. Without write it only counts. No
+// till may serve meanwhile.
+func (s *Service) DeleteTestData(ctx context.Context, op Operator, data TestData, write bool) (map[string]int64, error) {
+	var counts map[string]int64
+	err := data.Tx(ctx, func(ctx context.Context) error {
+		if err := data.LockAccounts(ctx); err != nil {
+			return err
+		}
+		accounts, err := data.Accounts(ctx)
+		if err != nil {
+			return err
+		}
+		used, err := data.ProvidersUsed(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range used {
+			// Of a provider without an account, till cannot tell whether money moved.
+			if !slices.ContainsFunc(accounts, func(a Account) bool { return a.Provider == p }) {
+				return fmt.Errorf("there are payments of %s, which is not set up, so that till cannot tell whether they were real", p)
+			}
+		}
+		for _, a := range accounts {
+			if a.Live {
+				return fmt.Errorf("%s is set up with %s, where real money moves: nothing of it is test data", a.Provider, describe(a.Account))
+			}
+		}
+		if len(accounts) == 0 {
+			return errors.New("no provider is set up, so that till cannot tell whether what is recorded is test data")
+		}
+		if counts, err = data.CountTestData(ctx); err != nil || !write {
+			return err
+		}
+		if err := data.DeleteTestData(ctx); err != nil {
+			return err
+		}
+		total := int64(0)
+		for _, n := range counts {
+			total += n
+		}
+		return s.record(ctx, op, Stream, ActionDeleteTestData, "test_data", "", map[string]any{"rows": total, "time": s.now().Format(time.RFC3339)})
+	})
+	return counts, err
+}

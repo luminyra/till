@@ -32,6 +32,9 @@ type recordAppStorePurchase struct{ s *Service }
 
 func (h recordAppStorePurchase) Handle(ctx context.Context, in RecordAppStorePurchase) (domain.Payment, error) {
 	s, t := h.s, in.Transaction
+	if err := s.useAccount(ctx, domain.AppStore); err != nil {
+		return domain.Payment{}, err
+	}
 	// The client and Apple's notification may come at once: one waits.
 	if err := s.store.LockAppStore(ctx, t.ID); err != nil {
 		return domain.Payment{}, err

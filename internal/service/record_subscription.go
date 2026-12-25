@@ -23,6 +23,9 @@ func (h recordSubscription) Handle(ctx context.Context, in RecordSubscription) (
 	if err := h.s.notClosed(ctx, sub.App, sub.Customer); err != nil {
 		return domain.Subscription{}, err
 	}
+	if err := h.s.useAccount(ctx, sub.Provider); err != nil {
+		return domain.Subscription{}, err
+	}
 	if err := h.s.store.SaveSubscription(ctx, &sub); err != nil {
 		return domain.Subscription{}, err
 	}

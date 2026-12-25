@@ -21,6 +21,9 @@ func (h recordPayment) Handle(ctx context.Context, in RecordPayment) (domain.Pay
 	if err := h.s.notClosed(ctx, p.App, p.Customer); err != nil {
 		return domain.Payment{}, err
 	}
+	if err := h.s.useAccount(ctx, p.Provider); err != nil {
+		return domain.Payment{}, err
+	}
 	if err := h.s.store.SavePayment(ctx, &p); err != nil {
 		return domain.Payment{}, err
 	}
