@@ -79,7 +79,7 @@ function Standing({ app }: { app?: string }) {
   const written = (n: number) => (q.data ? (q.hasNextPage ? `${n}+` : n) : "—");
   return (
     <Figures columns={3} className="mb-5">
-      <Figure icon={Scale} label={t("disputes.figures.open")} loading={q.isPending} value={written(open.length)} sub={app} />
+      <Figure icon={Scale} label={t("disputes.figures.open")} loading={q.isPending} value={written(open.length)} sub={app && <AppName app={app} />} />
       <Figure icon={MessageSquareWarning} label={t("disputes.figures.asked")} loading={q.isPending} value={written(asked.length)} tone={asked.length ? "alert" : undefined} sub={t(asked.length ? "disputes.answerAtStripe" : "disputes.figures.noneAsked")} />
       <Figure icon={Clock} label={t("disputes.figures.next")} loading={q.isPending} value={next ? <When value={next} ago /> : "—"} sub={next && <When value={next} />} />
     </Figures>
