@@ -13,6 +13,8 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Changed
 
+- **Breaking:** events have the body of Luminyra's other services, `{"type","timestamp","data"}` with `data.appId` and `data.userId`, on NATS and in webhooks, and names in camel case: see [event/CHANGELOG.md](event/CHANGELOG.md). Replace till and what receives its events together, once `till_events` and `till_webhooks` hold nothing that waits: what was queued before goes out with the old body.
+- Events on NATS say their `content-type`. An app whose ID has a dot, or another character that is no letter, digit, `-` or `_`, gets its events on a subject with that character as `%XX`.
 - The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 - In the web console the disputes begin with how many wait for an answer and by when, the credit with what customers hold of each currency, and an account of the ledger with its balance; the filters over a list are one line.
 
