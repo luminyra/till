@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // registers pgx
 	"github.com/luminyra/book"
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/postgres"
 	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/dove/outbox"
@@ -127,7 +127,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	logger := slog.New(ins.LogHandler(base.Handler()))
 	slog.SetDefault(logger)
 
-	db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres, Hook: otelcask.Hook(ins)})
+	db, err := cask.Open(postgres.Driver, cfg.Database, cask.Config{Dialect: cask.Postgres, Hook: otelcask.Hook(ins)})
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
