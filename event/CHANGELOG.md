@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `SubscriptionCancellationNeeded`, `subscription.cancellation_needed`: a customer whom ward deleted has a subscription in the App Store that only they can cancel. Its data is `SubscriptionData`; ask them to, with `manageUrl`.
+
 ### Changed
 
 - **Breaking:** the body is the one of Luminyra's other services, `{"type","timestamp","data"}`, and `Message` is `envelope.Message`. The app is `data.appId`, before `app`, the customer is also `data.userId`, and `timestamp` was `time`. The ID is no longer in the body: it is the `webhook-id` header or dove's message ID, which `Decode` takes.

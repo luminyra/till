@@ -53,6 +53,11 @@ const (
 	// first charge. It comes once per trial, and only while the
 	// subscription is still trialing.
 	SubscriptionTrialEnding Type = "subscription.trial_ending"
+	// SubscriptionCancellationNeeded tells that a customer whom ward deleted
+	// has a subscription that goes on charging them, and that only they can
+	// cancel: one of the App Store. Ask them to, with its manageUrl. It
+	// comes when they are deleted, and again each time Apple charges them.
+	SubscriptionCancellationNeeded Type = "subscription.cancellation_needed"
 	// InvoicePaid tells that an invoice of a subscription was paid. Its
 	// payment, of purpose subscription, is posted in the same transaction.
 	InvoicePaid Type = "invoice.paid"
@@ -63,7 +68,8 @@ const (
 
 // Types lists every type till sends.
 var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed,
-	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, SubscriptionTrialEnding, InvoicePaid, InvoicePaymentFailed}
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, SubscriptionTrialEnding,
+	SubscriptionCancellationNeeded, InvoicePaid, InvoicePaymentFailed}
 
 // DefaultSubjectPrefix comes before the app and the type in the NATS
 // subject of an event, when till's events.subject_prefix is not set.
