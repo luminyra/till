@@ -201,13 +201,13 @@ type Attention struct {
 	RefundsDue int64 `db:"refunds_due" json:"refunds_due"`
 }
 
-// secondCharges selects the payments that a second subscription charged, with
-// what is left to refund. One that is being refunded is not among them, nor one
+// secondCharges selects the payments that a second subscription charged, by the
+// index payments_second, with what is left to refund. One that is being refunded is not among them, nor one
 // that the customer's bank took back, or may.
 const secondCharges = `SELECT id, app, customer, currency, succeeded_at, left_over FROM (
 		SELECT p.id, p.app, p.customer, p.currency, p.succeeded_at, p.amount - p.amount_refunded
 			- (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending') AS left_over
-		FROM payments p WHERE p.purpose = 'subscription' AND p.status = 'succeeded' AND p.metadata->>'` + domain.SecondSubscription + `' <> ''
+		FROM payments p WHERE p.purpose = 'subscription' AND p.status = 'succeeded' AND p.metadata ? '` + domain.SecondSubscription + `'
 			AND (@app = '' OR p.app = @app)
 			AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.payment_id = p.id AND d.status IN ('needs_response', 'under_review', 'lost'))
 	) AS second WHERE left_over > 0`

@@ -221,6 +221,9 @@ CREATE INDEX IF NOT EXISTS payments_provider ON payments (provider, created_at) 
 CREATE INDEX IF NOT EXISTS payments_created ON payments (created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS payments_any_customer ON payments (customer, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS payments_reference ON payments (reference) WHERE reference <> '';
+-- Those that a second subscription charged, of which there are few if any. The
+-- query of them has the same condition, or it would read the whole table.
+CREATE INDEX IF NOT EXISTS payments_second ON payments (succeeded_at, id) WHERE metadata ? 'till_second_subscription';
 CREATE INDEX IF NOT EXISTS payments_trade ON payments (provider_trade) WHERE provider_trade <> '';
 -- A transaction of the App Store pays one payment, of whichever app.
 CREATE UNIQUE INDEX IF NOT EXISTS payments_app_store ON payments (provider_trade) WHERE provider = 'appstore';

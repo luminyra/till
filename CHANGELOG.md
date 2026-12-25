@@ -170,6 +170,21 @@ UPDATE cask_migrations SET checksum = 'b7c3363d751a9a42352c9083af47936de91656d18
 COMMIT;
 ```
 
+From a till of `main` with the checksum `b7c3363d…`, or after the SQL above, add an index. It takes a moment for a million payments.
+
+```sql
+BEGIN;
+
+CREATE INDEX IF NOT EXISTS payments_second ON payments (succeeded_at, id) WHERE metadata ? 'till_second_subscription';
+ANALYZE payments;
+
+UPDATE cask_migrations SET checksum = 'a87a10688125501aab46487acf6eb5a453c54537704812147223be7dca42ea74' WHERE version = 1;
+
+COMMIT;
+```
+
+To go back over this step alone, put the checksum `b7c3363d751a9a42352c9083af47936de91656d18e5c6d7f848b7638220c83d6` back; the index may stay.
+
 **Going back** from that needs the backup of the database and the old `till.toml`.
 
 **Going back to 0.13.0.** It refuses to start on the upgraded database. Restore the backup, or, to keep what happened since, stop till and put the old checksum back; the new table may stay:
