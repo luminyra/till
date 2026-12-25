@@ -220,6 +220,8 @@ database = { url = "postgres://till@localhost/till" }
 	}
 	_ = resp.Body.Close()
 	stop()
+	// A POST on a connection to the one that stopped is not sent again.
+	http.DefaultClient.CloseIdleConnections()
 
 	// Its keys last: till trusts it after a restart.
 	stop = start()
