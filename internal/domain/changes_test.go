@@ -414,3 +414,15 @@ func TestSubscriptionSessionAndEnd(t *testing.T) {
 		t.Fatalf("trial ending %+v", trial)
 	}
 }
+
+// One that is claimed is at Stripe, though nothing else is known of it yet.
+func TestEndPendingLeavesAClaimedOne(t *testing.T) {
+	s := domain.Subscription{Status: domain.SubPending, StripeSubscription: "sub_1"}
+	if s.Settled() || s.EndPending(time.Now()) || s.Status != domain.SubPending {
+		t.Fatalf("%+v", s)
+	}
+	s.StripeSubscription = ""
+	if !s.EndPending(time.Now()) || s.Status != domain.SubCanceled {
+		t.Fatalf("%+v", s)
+	}
+}

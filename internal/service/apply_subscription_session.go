@@ -15,6 +15,10 @@ type ApplySubscriptionSession struct {
 	// Subscription is till's ID of the subscription, the session's
 	// client_reference_id.
 	Subscription string
+	// Looked says that it was looked at beside all others that were made for the
+	// subscription, or was just made. Without, nothing changes for a subscription
+	// that has none yet.
+	Looked bool
 }
 
 type applySubscriptionSession struct{ s *Service }
@@ -24,8 +28,9 @@ func (h applySubscriptionSession) Handle(ctx context.Context, in ApplySubscripti
 	sub, err := s.store.SubscriptionBySession(ctx, in.Session.ID, true)
 	if errors.Is(err, domain.ErrNotFound) && in.Subscription != "" {
 		sub, err = s.store.Subscription(ctx, in.Subscription, true)
-		if err == nil && sub.StripeCheckoutSession != "" {
-			// A second one that was made for it. What it sold says so itself.
+		if err == nil && (sub.StripeCheckoutSession != "" || !in.Looked) {
+			// A second one that was made for it, or one that may be. What it sold
+			// says so itself.
 			return sub, nil
 		}
 	}

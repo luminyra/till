@@ -42,13 +42,83 @@ func (s *Service) findRefund(ctx context.Context, rf domain.Refund, p domain.Pay
 	return stripe.Refund{}, false, nil
 }
 
+// # One subscription of till's, several at Stripe
+//
+// Stripe may have several subscriptions that were made for one of till's: S, the
+// one that stays, and others, O. O exists when a request was sent again after Stripe
+// forgot its idempotency key, or by an earlier till. At most one may go on charging.
+//
+// The row of till's subscription is in one of these states. Its status does not
+// tell them apart: with the checkout flow it is incomplete, not pending, in both
+// empty and claimed.
+//
+//	empty    neither stripe_subscription nor stripe_customer: nobody has looked.
+//	claimed  stripe_subscription alone: S is chosen, and O may go on.
+//	settled  both: every O that there was has ended.
+//	ended    canceled or expired, whichever of the three it was.
+//
+// Two rules hold it together. A row leaves claimed only for settled, and only in
+// findSubscription, after every O was canceled. And whoever brings news of a
+// subscription at Stripe while the row is empty or claimed runs findSubscription
+// before anything of it is recorded; when that fails, so does the news, and the row
+// stays as it is. S never changes once it is claimed.
+//
+// What stops findSubscription, and what it leaves:
+//
+//	where                            row      going on at Stripe  who ends it
+//	listing fails                    empty    S, O                the next news
+//	exit after listing               empty    S, O                the next news
+//	exit after claiming              claimed  S, O                the next news
+//	canceling O fails, or exit       claimed  S, O                the next news
+//	exit after some O were canceled  claimed  S, other O          the next news
+//	reading S or recording it fails  claimed  S                   the next news records S
+//	exit after recording S           settled  S                   nobody has to
+//	recording what O charged fails   settled  S                   Stripe's events of its invoices, the reconciliation
+//
+// The next news, whichever comes first, and what goes on once it went through:
+//
+//	news                          empty        claimed      settled, O made since
+//	webhook of S                  S            S            S, O: O has a webhook of its own
+//	webhook or invoice of O       S            S            S
+//	the poller, by PollAfter      S            S            S, O: as above
+//	the request sent again        S            S (1)        S, O: as above
+//	the answer to the request     S (2)        S            S: it is an O itself, and is canceled
+//	reconciliation of a charge    S            S            S
+//	cancel, at once               none         none         none
+//	cancel, with the period       S, to end    S, to end    S, to end
+//	the customer is deleted       none (3)     none (3)     none (3)
+//	given up after AbandonAfter   S            S            -
+//
+//	(1) With the checkout flow the row is not pending, and the request returns it
+//	    as it is: the poller comes next.
+//	(2) Recorded without a look: the look right before the request found nothing.
+//	(3) Or to end with a period that is paid, or the trial.
+//
+// News that fails comes again: Stripe sends an event for three days, the poller
+// looks every PollAfter, a deleted customer is looked at until nothing is left, and
+// who cancels is told to try again. A row that is empty or claimed is pending or
+// incomplete, and so the poller's, unless it ended.
+//
+// When it ended, the poller passes it over, and the webhook alone tells of what was
+// still being made then: it ends S and every O, or fails and is sent again. Such a
+// row was empty, as one that has an S is not ended but by what becomes of S.
+//
+// For an O that is made after the row was settled, which takes a process that was
+// about to make it and did not live to hear the answer, its own webhook is the one
+// that ends it, or, had it failed for three days, that of its next invoice and the
+// reconciliation of what that charged.
+//
+// Checkout Sessions are alike, but harmless: the customer has the address of the
+// recorded one alone, and Stripe expires the others within a day. News of any while
+// none is recorded has findSession choose one, so that one that expired does not end
+// a subscription that another may still start.
+//
+// The tests in one_subscription_integration_test.go go through these tables.
+
 // findSubscription brings a subscription up to what earlier requests for it made
-// at Stripe, and reports whether there is anything. Two requests may have made
-// two, of which one alone may charge the customer: the one that till has stays, or
-// else the one that is furthest, and the others are canceled. Which one stays is
-// recorded before any is canceled, so that a webhook that comes meanwhile does not
-// have another one stay. When one of them cannot be canceled, it fails, and is to
-// be asked again: a pending subscription stays pending until then.
+// at Stripe, and reports whether there is anything. Of several, the one that till
+// has stays, or else the one that is furthest, and the others are canceled. When
+// one of them cannot be, it fails, and is to be asked again: see above.
 func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription) (domain.Subscription, bool, error) {
 	customer, err := s.store.StripeCustomer(ctx, sub.App, sub.Customer)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -83,17 +153,17 @@ func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription)
 			}
 		}
 	}
-	if keep != "" && (sub.StripeSubscription == "" || sub.Status == domain.SubPending) {
+	if keep != "" && !sub.Settled() {
 		// With its invoice, which the list leaves out.
 		kept, err := s.use(ctx).Stripe.Subscription(ctx, keep)
 		if err != nil {
 			return sub, false, err
 		}
-		if sub, err = s.applyKnown(ctx, kept, nil); err != nil {
+		if sub, err = s.applyLooked(ctx, kept, nil, othersEnded); err != nil {
 			return sub, true, err
 		}
 	}
-	for _, ss := range made {
+	for _, ss := range made { // the row is settled.
 		if ss.ID != keep {
 			s.recordTwin(ctx, sub, ss.ID)
 		}
@@ -118,7 +188,7 @@ func (s *Service) findSession(ctx context.Context, sub domain.Subscription, cust
 	if sub.StripeSubscription == "" && keep == "" && len(made) > 0 {
 		cs := made[max(0, slices.IndexFunc(made, func(cs stripe.CheckoutSession) bool { return cs.Status == "open" }))]
 		// First, so that the others that expire do not end the subscription.
-		if sub, err = s.applySubscriptionSession(ctx, cs); err != nil {
+		if sub, err = s.applySessionLooked(ctx, cs, true); err != nil {
 			return sub, true, err
 		}
 		// Another one, if a webhook had it recorded meanwhile.

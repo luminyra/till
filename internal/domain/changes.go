@@ -359,8 +359,7 @@ func (s *Subscription) Apply(st SubscriptionState, now time.Time, invoice func(S
 		s.ClientSecret = ""
 	}
 	changed := s.looked(old, now)
-	// One that is pending may have its ID already, and nothing else.
-	s.tellChanges(old, old.StripeSubscription == "" || old.Status == SubPending, now)
+	s.tellChanges(old, !old.Settled(), now)
 	return changed, nil
 }
 
@@ -405,11 +404,17 @@ func (s *Subscription) ApplySession(cs SessionState, now time.Time) bool {
 	return s.looked(old, now)
 }
 
+// Settled reports whether a subscription of Stripe's was brought up to what
+// Stripe says of it once, which happens after all others that were made for it
+// were canceled. Until then StripeSubscription may be there alone: it says which
+// one stays, and that there may be others.
+func (s Subscription) Settled() bool { return s.StripeCustomer != "" }
+
 // EndPending ends a subscription that has not reached Stripe, and
 // reports whether it had not: one Stripe has, or one that ended, is left
 // as it is.
 func (s *Subscription) EndPending(now time.Time) bool {
-	if s.Status != SubPending && s.StripeSubscription != "" || s.Status.Final() {
+	if s.StripeSubscription != "" || s.Status.Final() {
 		return false
 	}
 	s.End(SubCanceled, now)

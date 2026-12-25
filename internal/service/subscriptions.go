@@ -127,7 +127,7 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 		if err != nil {
 			return s.subscriptionSubmitFailed(ctx, sub, err)
 		}
-		return s.applySubscriptionSession(ctx, session)
+		return s.applySessionLooked(ctx, session, true)
 	}
 	params := stripe.NewParams().Set("customer", customer).Set("items[0][price]", sub.StripePrice).
 		Set("payment_behavior", "default_incomplete").Set("payment_settings[save_default_payment_method]", "on_subscription").
@@ -139,7 +139,7 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 	if err != nil {
 		return s.subscriptionSubmitFailed(ctx, sub, err)
 	}
-	return s.applySubscription(ctx, ss, nil)
+	return s.applyLooked(ctx, ss, nil, justMade)
 }
 
 // subscriptionSubmitFailed handles a subscription that Stripe did not take:
