@@ -49,7 +49,7 @@ func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Re
 		return s.applyRefund(ctx, sr)
 	}
 	var se *stripe.Error
-	if !errors.As(err, &se) || se.Temporary() {
+	if !errors.As(err, &se) || !se.Final() {
 		s.log.WarnContext(ctx, "Stripe did not answer; the refund stays pending", slog.String("refund", rf.ID), slog.Any("error", err))
 		return rf, nil
 	}

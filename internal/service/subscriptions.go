@@ -127,7 +127,7 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 // with the same key, or the poller does.
 func (s *Service) subscriptionSubmitFailed(ctx context.Context, sub domain.Subscription, err error) (domain.Subscription, error) {
 	var se *stripe.Error
-	if !errors.As(err, &se) || se.Temporary() {
+	if !errors.As(err, &se) || !se.Final() {
 		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("subscription", sub.ID()), slog.Any("error", err))
 		return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription %s: %v", sub.ID(), err)
 	}
@@ -190,7 +190,7 @@ func (s *Service) ListInvoices(ctx context.Context, c Caller, q store.InvoiceQue
 // till's error.
 func stripeOutcome(sub domain.Subscription, what string, err error) error {
 	var se *stripe.Error
-	if errors.As(err, &se) && !se.Temporary() {
+	if errors.As(err, &se) && se.Final() {
 		return domain.Fail(domain.ErrStripeRejected, "Stripe refused: "+se.Message, "%s %s: %v", what, sub.ID(), err)
 	}
 	return domain.Fail(domain.ErrStripeUnavailable, "", "%s %s: %v", what, sub.ID(), err)

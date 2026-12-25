@@ -191,8 +191,9 @@ func TestTransactionAndErrors(t *testing.T) {
 		t.Fatalf("a retryable 404: %v", err)
 	}
 	s.Fail(401, 0, nil)
-	if err := read(); provider.Rejected(err) == nil {
-		t.Fatalf("a refused token: %v", err)
+	calls = s.Calls("transactions")
+	if err := read(); !provider.KeyRefused(err) || provider.Rejected(err) != nil || s.Calls("transactions") != calls+1 {
+		t.Fatalf("a refused token: %v after %d calls", err, s.Calls("transactions")-calls)
 	}
 	// Retry-After is a time in milliseconds: soon is waited for, late not.
 	at := func(d time.Duration) http.Header {

@@ -224,7 +224,7 @@ func CheckAppStore(ctx context.Context, cfg Config, out io.Writer) error {
 		}
 		now := time.Now()
 		err := client.MissedNotifications(ctx, a.AppStore.BundleID, now.Add(-time.Minute), now, func(appstore.Notification, error) error { return nil })
-		if err != nil && provider.Rejected(err) == nil {
+		if err != nil && provider.Rejected(err) == nil && !provider.KeyRefused(err) {
 			_, werr := fmt.Fprintf(out, "App Store not checked: it could not be reached: %v\n", err)
 			return werr
 		}

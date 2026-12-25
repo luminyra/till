@@ -362,7 +362,7 @@ func (s *Service) refuseClosed(ctx context.Context, p domain.Payment) (domain.Pa
 // same key, or the poller does.
 func (s *Service) submitFailed(ctx context.Context, p domain.Payment, err error) (domain.Payment, error) {
 	var se *stripe.Error
-	if !errors.As(err, &se) || se.Temporary() {
+	if !errors.As(err, &se) || !se.Final() {
 		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("payment", p.ID()), slog.Any("error", err))
 		return p, domain.Fail(domain.ErrStripeUnavailable, "", "payment %s: %v", p.ID(), err)
 	}

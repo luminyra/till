@@ -337,6 +337,14 @@ func TestAnswers(t *testing.T) {
 	if _, err := ch.Create(ctx, provider.Order{ID: "p", Flow: domain.WeChatNative, Amount: 1, Currency: "CNY"}); provider.Rejected(err) == nil {
 		t.Fatalf("400: %v", err)
 	}
+	fake.Fail("/v3/pay/transactions/native", http.StatusUnauthorized, "SIGN_ERROR", 1)
+	if _, err := ch.Create(ctx, provider.Order{ID: "p", Flow: domain.WeChatNative, Amount: 1, Currency: "CNY"}); !provider.KeyRefused(err) || provider.Rejected(err) != nil {
+		t.Fatalf("401: %v", err)
+	}
+	fake.Fail("/v3/refund/domestic/refunds", http.StatusForbidden, "NOT_ENOUGH", 1)
+	if _, err := ch.Refund(ctx, provider.RefundOrder{ID: "re", OrderID: "p", Amount: 1, Total: 1, Currency: "CNY"}); provider.Rejected(err) == nil {
+		t.Fatalf("403: %v", err)
+	}
 	// Signed with the platform certificate.
 	fake.Certificate = true
 	if _, err := ch.Create(ctx, provider.Order{ID: "p", Flow: domain.WeChatNative, Amount: 1, Currency: "CNY"}); err != nil {

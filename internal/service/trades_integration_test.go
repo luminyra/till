@@ -450,6 +450,16 @@ func TestChinaProviderDown(t *testing.T) {
 	if got := c.payment(p.ID()); got.Status != domain.RequiresPayment || got.CodeURL == "" {
 		t.Fatalf("submitted: %+v", got)
 	}
+	// A key that WeChat Pay does not take leaves payments and refunds for the
+	// next one.
+	c.wechat.Fail("/v3/pay/transactions/native", 401, "SIGN_ERROR", 1)
+	r := domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Flow: domain.WeChatNative, Amount: 100, Currency: "CNY", IdempotencyKey: "key"}
+	if _, err = c.svc.CreatePayment(c.ctx, backend, r); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("key refused: %v", err)
+	}
+	if p, err := c.svc.CreatePayment(c.ctx, backend, r); err != nil || p.Status != domain.RequiresPayment {
+		t.Fatalf("with the next key: %+v %v", p, err)
+	}
 	// Refused: canceled.
 	c.wechat.Fail("/v3/pay/transactions/native", 400, "PARAM_ERROR", 1)
 	_, err = c.svc.CreatePayment(c.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Flow: domain.WeChatNative,

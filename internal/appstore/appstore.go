@@ -310,7 +310,7 @@ func (c *Client) failure(resp *http.Response, data []byte) error {
 	}
 	_ = json.Unmarshal(data, &body)
 	e := &provider.Error{Provider: domain.AppStore, Status: resp.StatusCode, Code: cmp.Or(body.Code.String(), http.StatusText(resp.StatusCode)),
-		Message: body.Message}
+		Message: body.Message, KeyRefused: resp.StatusCode == http.StatusUnauthorized}
 	e.Temporary = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 || retryableCodes[e.Code]
 	if resp.StatusCode == http.StatusTooManyRequests {
 		// Not RFC 9110's: "a UNIX time, in milliseconds"
