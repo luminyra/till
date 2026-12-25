@@ -289,6 +289,57 @@ func (v *several) ends(stays int) {
 	}
 }
 
+// A customer who is deleted in Stripe while a subscription is not settled has it end
+// here too, by whatever comes next, and whether Stripe still lists their
+// subscriptions or not.
+func TestCustomerDeletedAtStripe(t *testing.T) {
+	for _, flow := range []domain.Flow{domain.IntentFlow, domain.CheckoutFlow} {
+		for state, claimed := range map[string]bool{"empty": false, "claimed": true} {
+			for answer, listed := range map[string]bool{"no such customer": false, "listed": true} {
+				for _, n := range news {
+					t.Run(string(flow)+"/"+state+"/"+answer+"/"+n.name, func(t *testing.T) {
+						t.Parallel()
+						v := newSeveral(t, flow)
+						v.account()
+						if claimed {
+							v.claim(v.stay)
+						}
+						want(t, "left", v.state(), state)
+						v.fake.DeleteCustomer(v.cus, listed)
+						if claimed && !listed {
+							// With the key of another account, that says nothing.
+							v.fake.SetAccount("acct_other", false)
+							if err := n.come(v); err == nil && n.name != "poller" {
+								t.Fatal("went through with the key of another account")
+							}
+							want(t, "with the key of another account", v.state(), "claimed")
+							v.fake.SetAccount(stripetest.AccountID, false)
+							v.clock.Add(time.Hour)
+						}
+						// Asked for again, one that Stripe never told of is refused.
+						if err := n.come(v); err != nil && (claimed || listed || !errors.Is(err, domain.ErrStripeRejected)) {
+							t.Fatal(err)
+						}
+						want(t, "at once", v.row().Status.Final(), true)
+						for _, id := range []string{v.other, v.stay} {
+							if err := v.tell("customer.subscription.deleted", id); err != nil {
+								t.Fatal(err)
+							}
+						}
+						for range 3 {
+							v.clock.Add(24 * time.Hour)
+							if err := v.poll(); err != nil {
+								t.Fatal(err)
+							}
+						}
+						want(t, "after three days", v.row().Status.Final(), true)
+					})
+				}
+			}
+		}
+	}
+}
+
 // The reconciliation of what one of two charged deals with both.
 func TestOneSubscriptionByReconciliation(t *testing.T) {
 	for _, claimed := range []bool{false, true} {

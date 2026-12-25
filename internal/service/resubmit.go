@@ -87,12 +87,20 @@ func (s *Service) findRefund(ctx context.Context, rf domain.Refund, p domain.Pay
 //	cancel, at once               none         none         none
 //	cancel, with the period       S, to end    S, to end    S, to end
 //	the customer is deleted       none (3)     none (3)     none (3)
+//	any, after the customer was
+//	deleted in Stripe (4)         none         none         none
 //	given up after AbandonAfter   S            S            -
 //
 //	(1) With the checkout flow the row is not pending, and the request returns it
 //	    as it is: the poller comes next.
 //	(2) Recorded without a look: the look right before the request found nothing.
 //	(3) Or to end with a period that is paid, or the trial.
+//	(4) Stripe cancels the active subscriptions of a customer that is deleted, and
+//	    lets nothing more be done with them; the customer can still be read, as
+//	    deleted: https://docs.stripe.com/api/customers/delete. It does not say
+//	    whether their subscriptions are listed after that by customer, or there is
+//	    no such customer. Either will do: in the second case, once the account is
+//	    known to be the right one, S is read by its ID and recorded as it ended.
 //
 // News that fails comes again: Stripe sends an event for three days, the poller
 // looks every PollAfter, a deleted customer is looked at until nothing is left, and
@@ -132,7 +140,16 @@ func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription)
 	}
 	list, err := s.use(ctx).Stripe.Subscriptions(ctx, customer)
 	if noCustomer(err) {
-		return sub, false, s.sameAccount(ctx, customer)
+		if err := s.sameAccount(ctx, customer); err != nil || sub.StripeSubscription == "" || sub.Settled() {
+			return sub, sub.StripeSubscription != "", err
+		}
+		// Deleted at Stripe, which canceled all that charged them.
+		kept, err := s.use(ctx).Stripe.Subscription(ctx, sub.StripeSubscription)
+		if err != nil {
+			return sub, true, err
+		}
+		sub, err = s.applyLooked(ctx, kept, nil, othersEnded)
+		return sub, true, err
 	} else if err != nil {
 		return sub, false, err
 	}

@@ -94,6 +94,7 @@ type Server struct {
 
 	prices    map[string]*price
 	customers map[string]*customer
+	deleted   map[string]bool // the customers that were deleted, and whether they still list.
 	subs      map[string]*subscription
 	invoices  map[string]*invoice
 	items     []*invoiceItem
@@ -236,7 +237,7 @@ func Unstarted() *Server {
 		Now: time.Now, FeePercent: 29, FeeFixed: 30, Key: SecretKey, Account: AccountID, CheckoutURL: "https://checkout.stripe.com/c/pay/",
 		intents: map[string]*intent{}, sessions: map[string]*session{}, refunds: map[string]*refund{},
 		charges: map[string]*charge{}, disputes: map[string]*dispute{}, idempotent: map[string]stored{},
-		prices: map[string]*price{}, customers: map[string]*customer{}, subs: map[string]*subscription{},
+		prices: map[string]*price{}, customers: map[string]*customer{}, deleted: map[string]bool{}, subs: map[string]*subscription{},
 		invoices: map[string]*invoice{},
 	}
 }
@@ -397,6 +398,8 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "customers":
 		if c, ok := s.customers[parts[2]]; ok {
 			writeJSON(w, http.StatusOK, map[string]any{"id": c.id, "object": "customer", "metadata": c.metadata})
+		} else if _, ok := s.deleted[parts[2]]; ok {
+			writeJSON(w, http.StatusOK, map[string]any{"id": parts[2], "object": "customer", "deleted": true})
 		} else {
 			missing(w, "customer", parts[2])
 		}

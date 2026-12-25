@@ -62,7 +62,7 @@ func writeList(w http.ResponseWriter, path string, form url.Values, data map[str
 // have, as Stripe does.
 func (s *Server) hasCustomer(w http.ResponseWriter, form url.Values) bool {
 	id := form.Get("customer")
-	if _, ok := s.customers[id]; ok || id == "" {
+	if _, ok := s.customers[id]; ok || id == "" || s.deleted[id] {
 		return true
 	}
 	writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing",
@@ -84,6 +84,23 @@ func (s *Server) ForgetCustomers() (remember func()) {
 		maps.Copy(s.customers, customers)
 		maps.Copy(s.subs, subs)
 	}
+}
+
+// DeleteCustomer deletes a customer as Stripe's dashboard does: what charges them
+// is canceled at once, and nothing more can be made for them. Their subscriptions
+// can still be read by ID, and with listed also be listed by customer; without, a
+// list says that there is no such customer. Stripe's documentation leaves open
+// which it is.
+func (s *Server) DeleteCustomer(id string, listed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sub := range s.subs {
+		if sub.customer == id && sub.status != stripe.SubCanceled && sub.status != stripe.SubIncompleteExpired {
+			s.end(sub, stripe.SubCanceled)
+		}
+	}
+	delete(s.customers, id)
+	s.deleted[id] = listed
 }
 
 // PutInTrial makes a subscription a trial until end, as Stripe's dashboard
