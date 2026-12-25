@@ -139,6 +139,13 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 	if err != nil {
 		return s.subscriptionSubmitFailed(ctx, sub, err)
 	}
+	if again {
+		// For a day, Stripe answers a request that it had before as it did then,
+		// whatever became of the subscription since.
+		if ss, err = s.use(ctx).Stripe.Subscription(ctx, ss.ID); err != nil {
+			return s.subscriptionSubmitFailed(ctx, sub, err)
+		}
+	}
 	return s.applyLooked(ctx, ss, nil, justMade)
 }
 
