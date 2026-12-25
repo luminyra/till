@@ -29,7 +29,7 @@ require (
 	github.com/luminyra/resil v0.8.1
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.9.0
+	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/tick v0.4.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
 	github.com/luminyra/till/event v0.2.1-0.20261225134310-cfda83dbfc69
