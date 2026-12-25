@@ -259,6 +259,16 @@ func (o Opened) HasSubscription(ctx context.Context, id string) (bool, error) {
 	return err == nil, err
 }
 
+// HasCustomer reports whether Stripe has a customer, or had one that was deleted
+// there.
+func (o Opened) HasCustomer(ctx context.Context, id string) (bool, error) {
+	_, err := o.Stripe.Customer(ctx, id)
+	if stripe.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // bad reports an invalid setting.
 func bad(field, format string, args ...any) error {
 	var p veto.Collector

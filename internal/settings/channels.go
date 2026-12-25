@@ -207,6 +207,8 @@ func (s *Service) holds(ctx context.Context, o providers.Opened, a providers.Acc
 		switch {
 		case o.Provider == domain.AppStore && app.BundleID == "":
 			continue // nothing to ask with.
+		case x.StripeCustomer != "":
+			ok, err = o.HasCustomer(ctx, x.StripeCustomer)
 		case x.StripeSubscription != "":
 			ok, err = o.HasSubscription(ctx, x.StripeSubscription)
 		case o.Provider == domain.Stripe:
@@ -220,7 +222,7 @@ func (s *Service) holds(ctx context.Context, o providers.Opened, a providers.Acc
 			return domain.Fail(domain.ErrProviderUnavailable, Names[o.Provider]+" could not be asked for a payment that till has, so nothing was saved. Try again.", "%s: %s: %v", o.Provider, x.ID, err)
 		}
 		if !ok {
-			return domain.Fail(domain.ErrAccountInUse, "till has payments that "+describe(a)+" does not know, such as "+x.ID+
+			return domain.Fail(domain.ErrAccountInUse, "till has payments or customers that "+describe(a)+" does not know, such as "+x.ID+
 				". They were made at another account, or in the other mode, test or live. Use the key that they were made with.", "%s does not have %s", o.Provider, x.ID)
 		}
 	}

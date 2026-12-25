@@ -669,8 +669,17 @@ func TestDeletedCustomerWithoutAnythingAtStripe(t *testing.T) {
 	e.fake.ExpireSubscription(sub.StripeSubscription)
 	e.deliver("customer.subscription.deleted", sub.StripeSubscription)
 	want(t, "ended", e.subscription(sub.ID()).Status.Final(), true)
+	e.account()
 	e.fake.ForgetCustomers()
+	// At another account, there may be one that charges them.
+	e.fake.SetAccount("acct_other", false)
 	e.deleted("shop", "alice")
+	for range 3 {
+		e.pass()
+		e.clock.Add(time.Hour)
+	}
+	want(t, "open with the key of another account", len(e.open()), 1)
+	e.fake.SetAccount(stripetest.AccountID, false)
 	e.settles()
 }
 
