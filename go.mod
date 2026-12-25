@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/cask v0.8.0
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.7.0
-	github.com/luminyra/conf v0.6.0
+	github.com/luminyra/conf v0.6.1-0.20261225173818-da7342a927f3
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dove v0.6.0
 	github.com/luminyra/dove/nats v0.9.0
@@ -27,7 +27,7 @@ require (
 	github.com/luminyra/pier/api v0.1.1
 	github.com/luminyra/pier/sdk v0.2.2
 	github.com/luminyra/resil v0.8.1
-	github.com/luminyra/seal v0.10.0
+	github.com/luminyra/seal v0.10.1-0.20261225173755-002b87ca99f0
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/tick v0.4.0
