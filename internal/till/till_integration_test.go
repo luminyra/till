@@ -23,6 +23,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
+	"github.com/luminyra/dove"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
@@ -87,8 +88,8 @@ func startReceiver(t *testing.T) *receiver {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		var m event.Message[json.RawMessage]
-		if err := json.Unmarshal(body, &m); err != nil {
+		m, err := event.Decode[json.RawMessage](req.Header.Get("webhook-id"), body)
+		if err != nil {
 			t.Errorf("webhook body: %v", err)
 		}
 		r.mu.Lock()
@@ -362,8 +363,8 @@ func TestPaymentFlow(t *testing.T) {
 	if msg == nil {
 		t.Fatal("no event in NATS")
 	}
-	var m event.Message[event.PaymentData]
-	if err := json.Unmarshal(msg.Data, &m); err != nil || m.Data.Payment.ID != p.Id || m.Data.Payment.Amount != 4200 || m.App != appID {
+	m, err := event.Decode[event.PaymentData](msg.Header.Get("Dove-Id"), msg.Data)
+	if err != nil || m.Data.Payment.ID != p.Id || m.Data.Payment.Amount != 4200 || m.Data.AppID != appID || m.Data.UserID != p.CustomerId {
 		t.Fatalf("NATS event %+v, %v", m, err)
 	}
 	// The same event as the webhook's, with dove's envelope and till's
@@ -371,12 +372,12 @@ func TestPaymentFlow(t *testing.T) {
 	a.hooks.mu.Lock()
 	hook := a.hooks.events[len(a.hooks.events)-1]
 	a.hooks.mu.Unlock()
-	if hook.ID != m.ID || !hook.Time.Equal(m.Time) {
-		t.Fatalf("webhook %s at %s, NATS %s at %s", hook.ID, hook.Time, m.ID, m.Time)
+	if m.ID == "" || hook.ID != m.ID || !hook.Timestamp.Equal(m.Timestamp) {
+		t.Fatalf("webhook %s at %s, NATS %s at %s", hook.ID, hook.Timestamp, m.ID, m.Timestamp)
 	}
 	hdr := msg.Header
 	if hdr.Get(event.HeaderType) != "payment.succeeded" || hdr.Get(event.HeaderApp) != appID ||
-		hdr.Get("Dove-Id") != m.ID || hdr.Get("Dove-Key") != p.Id || hdr.Get("Dove-Topic") != "till.events.shop.payment.succeeded" {
+		hdr.Get(dove.HeaderContentType) != "application/json" || hdr.Get("Dove-Key") != p.Id || hdr.Get("Dove-Topic") != "till.events.shop.payment.succeeded" {
 		t.Fatalf("NATS headers %v", hdr)
 	}
 	for name := range hdr {

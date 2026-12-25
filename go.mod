@@ -32,7 +32,7 @@ require (
 	github.com/luminyra/srv v0.9.0
 	github.com/luminyra/tick v0.4.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
-	github.com/luminyra/till/event v0.2.0
+	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.7.1
 	github.com/luminyra/trans/rpc v0.8.1
@@ -69,7 +69,7 @@ require (
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/disc v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.0 // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect
