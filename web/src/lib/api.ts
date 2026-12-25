@@ -143,8 +143,21 @@ export interface Overview {
   to: string;
   totals: Total[];
   days: DayTotal[];
-  attention: { open_disputes: number; pending_refunds: number; past_due: number };
+  attention: { open_disputes: number; pending_refunds: number; past_due: number; disputes_due?: number; closures?: number };
+  // refusals are the providers that refuse till's key, and closures the first
+  // of the deleted customers who may still be charged.
+  refusals?: Refusal[];
+  closures?: { app: string; customer: string; since: string }[];
   reconciliation?: { day: string; status: string; problems: number };
+}
+
+// Refusal is a provider that refuses till's key, and what waits for another.
+export interface Refusal {
+  provider: ProviderName;
+  since: string;
+  payments: number;
+  refunds: number;
+  subscriptions: number;
 }
 
 export interface Total {
@@ -423,7 +436,8 @@ export interface Provider {
   settings: Record<string, string>;
   // secrets are what may be shown of each secret, such as how it ends.
   secrets: Record<string, string>;
-  problem?: "sealed" | "invalid";
+  problem?: "sealed" | "invalid" | "unreadable";
+  refused?: Refusal;
   in_use?: number;
   update_time?: string;
   updated_by?: string;

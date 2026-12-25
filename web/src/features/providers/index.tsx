@@ -57,7 +57,7 @@ function Shown({ provider: p }: { provider: Provider }) {
         <h2 className="min-w-0 flex-1 truncate text-section">
           <Link to="/providers/$provider" params={{ provider: p.provider }} className="text-link">{name}</Link>
         </h2>
-        <StatusPill tone={p.problem ? "bad" : p.enabled ? "ok" : "warn"}>{t(p.problem ? "providerSettings.attention" : p.enabled ? "providerSettings.on" : "providerSettings.off")}</StatusPill>
+        <StatusPill tone={p.problem || p.refused ? "bad" : p.enabled ? "ok" : "warn"}>{t(p.problem || p.refused ? "providerSettings.attention" : p.enabled ? "providerSettings.on" : "providerSettings.off")}</StatusPill>
       </div>
       <div className="flex flex-1 flex-col gap-4 px-4 py-4 sm:px-5">
         <Broken provider={p} />

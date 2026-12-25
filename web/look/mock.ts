@@ -134,7 +134,9 @@ function overview(span: number, app: string): Overview {
     from, to: date(0),
     totals: [...totals.values()].sort((x, y) => x.currency.localeCompare(y.currency) || x.provider.localeCompare(y.provider)),
     days: [...range.values()].sort((x, y) => x.day.localeCompare(y.day)),
-    attention: app === notes ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1 },
+    attention: app === notes ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1, disputes_due: 1, closures: 1 },
+    refusals: [{ provider: "wechatpay", since: at(1.2), payments: 3, refunds: 1, subscriptions: 0 }],
+    closures: app === notes ? [] : [{ app: shop, customer: "customer-1031", since: at(0.3) }],
     reconciliation: { day: days[0].day, status: days[0].status!, problems: days[0].problems.length },
   };
 }
@@ -172,7 +174,7 @@ function answer(method: string, url: URL): unknown {
 
 // empty is what a till that has just started answers.
 function empty(v: object): object {
-  if ("attention" in v) return { ...v, totals: [], days: [], attention: { open_disputes: 0, pending_refunds: 0, past_due: 0 }, reconciliation: undefined };
+  if ("attention" in v) return { ...v, totals: [], days: [], attention: { open_disputes: 0, pending_refunds: 0, past_due: 0 }, refusals: [], closures: [], reconciliation: undefined };
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Array.isArray(x) ? [] : x]));
 }
 
