@@ -131,6 +131,17 @@ func page[T, V any](name string, items []T, limit int, view func(T) V, token fun
 	return p
 }
 
+// refundDueView is a payment that a second subscription charged, with what is left
+// to refund.
+type refundDueView struct {
+	Payment  string    `json:"payment_id"`
+	App      string    `json:"app"`
+	Customer string    `json:"customer"`
+	Amount   int64     `json:"amount"`
+	Currency string    `json:"currency"`
+	PaidAt   time.Time `json:"succeed_time"`
+}
+
 // closureView is a deleted customer who may still be charged.
 type closureView struct {
 	App      string     `json:"app"`
@@ -166,6 +177,9 @@ func (s *Server) overview(r *http.Request, _ caller) (any, error) {
 	}
 	out := map[string]any{"from": o.From.Format(time.DateOnly), "to": o.To.AddDate(0, 0, -1).Format(time.DateOnly),
 		"totals": orEmpty(o.Totals), "days": list, "attention": o.Attention, "refusals": orEmpty(o.Refusals),
+		"refunds_due": views(o.SecondCharges, func(c store.SecondCharge) refundDueView {
+			return refundDueView{c.Payment, c.App, c.Customer, c.Amount, c.Currency, c.PaidAt.UTC()}
+		}),
 		"closures": views(o.Closures, func(c store.Closure) closureView { return closureView{c.App, c.Customer, c.ReviewSince} })}
 	if o.Latest != nil {
 		out["reconciliation"] = map[string]any{"day": o.Latest.Day.Format(time.DateOnly), "status": o.Latest.Status, "problems": len(o.Latest.Problems)}

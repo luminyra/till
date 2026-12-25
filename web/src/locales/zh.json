@@ -109,6 +109,11 @@
     "refundsTodo_other": "{{count}} 笔待完成的退款",
     "problemsTodo_one": "{{count}} 个对账问题",
     "problemsTodo_other": "{{count}} 个对账问题",
+    "twiceTodo": "应退 {{amount}}，客户 {{customer}}",
+    "twiceNote": "{{time}} 被重复的订阅多扣了一笔。Stripe 上同一个订阅开了两份，多出来的已取消，till 不会自动退款。",
+    "twiceMore_one": "还有 {{count}} 笔应退的付款",
+    "twiceMore_other": "还有 {{count}} 笔应退的付款",
+    "twiceMoreNote": "退完上面几笔后会显示在这里。",
     "disputesDueTodo_one": "{{count}} 起争议快到期",
     "disputesDueTodo_other": "{{count}} 起争议快到期",
     "disputesDueNote": "3 天内必须到 Stripe 提交证据，逾期会直接判输。",
@@ -118,6 +123,7 @@
     "refusedTodo": "{{provider}}拒绝了 till 的密钥",
     "refusedNote": "从 {{since}} 开始，{{count}} 笔支付、退款和订阅在等。换上有效的密钥后会自动继续。",
     "fix": {
+      "twice": "查看支付",
       "refused": "更换密钥",
       "closures": "查看订阅",
       "disputes": "查看争议",
@@ -143,6 +149,9 @@
     "totalsHint": "不同币种分开统计，按 UTC 日期。"
   },
   "payments": {
+    "twice": "这位客户被重复扣款。",
+    "twiceNote": "这笔支付来自 Stripe 上多出来的订阅，该订阅已取消。请退还剩余金额。",
+    "twiceAsk": "这笔支付来自 Stripe 上多出来的订阅，该订阅已取消。请让有 till.admin 角色的人退款。",
     "description": "客户的支付，最新的在前。",
     "payment": "支付",
     "empty": "还没有支付。",
