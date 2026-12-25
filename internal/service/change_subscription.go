@@ -63,6 +63,9 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	case sub.StripeSubscription == "" || sub.StripeItem == "":
 		return sub, domain.Fail(domain.ErrInvalid, "The subscription's checkout is not complete yet.", "change of %s in checkout", sub.ID())
 	}
+	if err := s.notClosed(ctx, sub.App, sub.Customer); err != nil {
+		return sub, err
+	}
 	from, err := s.price(ctx, sub.StripePrice)
 	if err != nil {
 		return sub, stripeOutcome(sub, "price of", err)

@@ -61,7 +61,7 @@ go charges.Run(ctx) // settles, also what an earlier process left
 
 c, err := charges.Hold(ctx, usage.Request{ID: "user-42:req-7", Customer: "user-42", Currency: "USD", Max: 50, Ref: traceID})
 if err != nil {
-	return err // usage.ErrNoCredit, usage.ErrExists for a request made before, usage.ErrInvalid, or till is away
+	return err // usage.ErrNoCredit, usage.ErrCustomerDeleted, usage.ErrExists for a request made before, usage.ErrInvalid, or till is away
 }
 defer charges.Done(ctx, c)
 // Make the call, over by c.EndsAt.

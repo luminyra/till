@@ -44,6 +44,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	const wardHook = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
 	bad := map[string]string{
 		"no apps":         "apps = []\n",
 		"app id":          "apps = [{ id = \"a b\" }]\n",
@@ -92,7 +93,29 @@ func TestValidate(t *testing.T) {
 		"leeway":         {"TILL_AUTH_LEEWAY": "-1s"},
 		"gateway secret": {"TILL_AUTH_GATEWAY_SECRETS": "c2hvcnQ="},
 		"push":           {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_SERVICE": "0", "TILL_PUSH_ROUTES_BUCKET": "a.b", "TILL_PUSH_PREFIX": "", "TILL_PUSH_QUEUE": "0", "TILL_PUSH_TIMEOUT": "0s"},
+		"ward nats":      {"TILL_WARD_EVENTS_ENABLED": "true", "TILL_WARD_EVENTS_NATS_URL": ""},
+		"ward stream":    {"TILL_WARD_EVENTS_ENABLED": "true", "TILL_WARD_EVENTS_STREAM": ""},
+		"ward prefix":    {"TILL_WARD_EVENTS_ENABLED": "true", "TILL_WARD_EVENTS_SUBJECT_PREFIX": "ward.>"},
+		"ward group":     {"TILL_WARD_EVENTS_ENABLED": "true", "TILL_WARD_EVENTS_GROUP": "a.b"},
+		"ward secret":    {"TILL_WARD_WEBHOOK_SECRETS": "short"},
+		"ward path":      {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_WARD_WEBHOOK_PATH": "/metrics"},
+		"ward no path":   {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_WARD_WEBHOOK_PATH": "hooks"},
+		"ward internal":  {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_INTERNAL_DISABLED": "true"},
 		"push nats":      {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": ""},
+	}
+	for name, secrets := range map[string]string{
+		"ward app":         `{ nobody = ["` + wardHook + `"] }`,
+		"ward app secret":  `{ shop = ["whsec_x"] }`,
+		"ward app without": `{ shop = [] }`,
+	} {
+		if _, err := load(t, good+"\n[ward.webhook]\napp_secrets = "+secrets+"\n", nil); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+	perApp, err := load(t, good+"\n[ward.webhook]\napp_secrets = { shop = [\""+wardHook+"\"] }\n", nil)
+	if err != nil || !perApp.Ward.Webhook.Configured() || perApp.Ward.Webhook.Path != "/hooks/ward" || perApp.Ward.Events.Enabled ||
+		perApp.Ward.Events.Stream != "WARD_EVENTS" || perApp.Ward.Events.SubjectPrefix != "ward.events" || perApp.Ward.Events.Group != "till" {
+		t.Errorf("ward: %+v, %v", perApp.Ward, err)
 	}
 	const admin = "TILL_ADMIN_CONSOLE_APP"
 	maps.Copy(envs, map[string]map[string]string{

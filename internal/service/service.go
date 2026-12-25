@@ -80,6 +80,9 @@ type Metrics interface {
 	// Store.
 	Notification(ctx context.Context, provider, outcome string)
 	Reconciled(ctx context.Context, status string, problems int)
+	// Closure observes a pass over what could still charge a deleted
+	// customer.
+	Closure(ctx context.Context, outcome string)
 }
 
 // Service is till's use cases. It is safe for concurrent use.
@@ -102,6 +105,8 @@ type Service struct {
 
 	// reconciles are the days that operators asked to reconcile.
 	reconciles chan reconcileRun
+	// closures wakes RunClosures.
+	closures chan struct{}
 
 	cmd commands
 
@@ -176,7 +181,7 @@ func New(d Deps, cfg Config) *Service {
 	}
 	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, appstore: d.AppStore, channels: channels, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push,
-		audit: d.Audit, reconciles: make(chan reconcileRun, maxReconcileRuns)}
+		audit: d.Audit, reconciles: make(chan reconcileRun, maxReconcileRuns), closures: make(chan struct{}, 1)}
 	s.bills = map[domain.Provider]bool{}
 	for _, p := range cfg.Bills {
 		if channels[p] != nil {
@@ -195,6 +200,7 @@ func (noMetrics) RefundSucceeded(context.Context, string, string, int64)  {}
 func (noMetrics) StripeEvent(context.Context, string, string)             {}
 func (noMetrics) Notification(context.Context, string, string)            {}
 func (noMetrics) Reconciled(context.Context, string, int)                 {}
+func (noMetrics) Closure(context.Context, string)                         {}
 
 // Caller is who calls: an app's backend, or one of its signed-in users.
 type Caller struct {
@@ -300,6 +306,9 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 	if err := s.stripeOff(p); err != nil {
 		return p, err
 	}
+	if p, err := s.refuseClosed(ctx, p); err != nil {
+		return p, err
+	}
 	currency := strings.ToLower(p.Currency)
 	switch p.Flow {
 	case domain.CheckoutFlow:
@@ -332,6 +341,20 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 		}
 		return s.applyIntent(ctx, pi)
 	}
+}
+
+// refuseClosed fails for a payment of a deleted customer that has not reached
+// its provider, and cancels it.
+func (s *Service) refuseClosed(ctx context.Context, p domain.Payment) (domain.Payment, error) {
+	closed := s.notClosed(ctx, p.App, p.Customer)
+	if !errors.Is(closed, domain.ErrCustomerDeleted) {
+		return p, closed
+	}
+	canceled, err := s.cmd.cancelPending.Handle(ctx, CancelPending{Payment: p.ID()})
+	if err != nil {
+		return p, err
+	}
+	return canceled, closed
 }
 
 // submitFailed handles a payment that Stripe did not take: one it refused
@@ -395,7 +418,9 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 	case (p.StripePaymentIntent != "" || p.StripeCheckoutSession != "") && s.stripe == nil:
 		return p, s.stripeOff(p)
 	case p.StripePaymentIntent != "" && p.Flow == domain.IntentFlow:
-		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, stripeKey(p.ID(), "cancel"))
+		// Canceling is idempotent, so a retry needs no key; a key would
+		// replay a failure of Stripe's for a day.
+		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, "")
 		if err != nil {
 			// The intent may have moved on, as when the customer just paid:
 			// what Stripe says now decides.
@@ -405,7 +430,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		}
 		return s.cancelOutcome(s.applyIntent(ctx, pi))
 	case p.StripeCheckoutSession != "":
-		session, err := s.stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, stripeKey(p.ID(), "expire"))
+		session, err := s.stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, "")
 		if err != nil {
 			if session, err = s.stripe.CheckoutSession(ctx, p.StripeCheckoutSession); err != nil {
 				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)

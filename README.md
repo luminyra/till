@@ -28,7 +28,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 ## Contents
 
-[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
+[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Deleted customers](#deleted-customers) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
 
 ## Status
 
@@ -278,6 +278,60 @@ The tests and [the fake](#a-fake-app-store-for-development-and-tests) follow App
 7. Ask for a refund with `beginRefundRequest(in:)`, and see the refund and the credit taken back; also once the credit was spent.
 8. Compare `appstore:<CUR>` after the first month in production with Apple's financial report.
 
+## Deleted customers
+
+A customer of till is a user of the app at [ward](https://github.com/luminyra/ward), or one of its machines, under the same ID. When ward deletes them, till stops charging them. It hears of it over NATS, with `ward.events`, by webhook, with `ward.webhook`, or both; with neither it logs a warning at the start and goes on charging. ward sends an event for each app, and each app's customer is closed by itself. An event that comes twice, late, or before the customer's first request does the same.
+
+From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `ChangeSubscription`, `GetAppStoreAccount`, a new `SpendCredit` and a new `GrantCredit`, also from the console, fail for the customer with `TILL_CUSTOMER_DELETED`. Reading, canceling and refunding go on, and so does a request repeated under its key. What the customer paid stays paid: nothing is refunded by itself, and the ledger, the payments and the balance are kept.
+
+| What the customer has | What till does |
+| --- | --- |
+| A subscription at Stripe whose period is paid, or in its trial | It ends with its period, and is not charged again, also when something else that was invoiced within the period is not paid: that invoice is voided. Pending invoice items, such as what a change of plan added, are deleted: Stripe would charge them at the end. |
+| One at Stripe whose period is not paid, or not begun: `incomplete`, `past_due`, `unpaid`, a draft or open invoice | It ends at once, and the invoice is voided or held. |
+| A payment under way at a bank, of an order or an invoice | The bank decides. till waits for it, and ends the subscription with its period meanwhile. |
+| A payment or a checkout that is not paid | It is canceled, at Stripe, Alipay or WeChat Pay. One paid just before stays paid. |
+| Credit held by a spend | The hold is released. Settling or capturing it later fails with `TILL_SPEND_CLOSED`. |
+| A subscription in the App Store | Only the customer can end it: see below. |
+
+Alipay and WeChat Pay have no subscriptions in till, only single payments, so nothing recurs there.
+
+till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list. A customer whom Stripe does not have, such as after a change of Stripe account, has nothing there to end: till logs a warning and goes on.
+
+**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. ward keeps no list of the deleted, so ask it about the customers till has, once after turning either on and after such an outage. Do it for each app, with a secret key of that app at ward:
+
+```sh
+ward=https://auth.example.com app=shop   # and WARD_SECRET, a secret key of the app
+known=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/users/$SOMEONE_WHO_EXISTS")
+[ "$known" = 200 ] || echo 'stop: the key or the address is wrong'
+
+psql "$TILL_DATABASE_URL" -At -v app="$app" > customers.txt <<'SQL'
+SELECT customer FROM subscriptions WHERE app = :'app'
+UNION SELECT customer FROM payments WHERE app = :'app'
+UNION SELECT customer FROM stripe_customers WHERE app = :'app'
+UNION SELECT regexp_replace(substr(id, length('credit:' || :'app') + 2), ':[A-Z]+$', '') FROM book_accounts WHERE starts_with(id, 'credit:' || :'app' || ':')
+EXCEPT SELECT customer FROM customer_closures WHERE app = :'app';
+SQL
+
+while read -r id; do
+  case $id in machine_*) kind=machines ;; *) kind=users ;; esac
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/$kind/$id")
+  case $code in 200) ;; 404) echo "$id" >> deleted.txt ;; *) echo "$id: $code, ask again" >&2 ;; esac
+done < customers.txt
+```
+
+Look through `deleted.txt`: a customer whose ID is not from ward is in it, too. Closing cannot be undone. Then close them, which does what the event would have done:
+
+```sh
+xargs sh -c 'till customer close shop "$@" -config till.toml' sh < deleted.txt
+```
+
+`POST /closures` on the internal listener does the same for one, with `{"app":"shop","customer":"…"}` and, if you know it, `deleteTime`. Both say whether that was news, and can be repeated.
+
+**The App Store.** Apple lets nobody but the customer cancel, so tell them before they delete their account:
+
+1. Before the deletion, list the customer's subscriptions. For each with `provider` `appstore` that is neither ended nor has `cancel_at_period_end`, say that Apple goes on charging, and show `AppStore.showManageSubscriptions(in:)` or open its `manage_url`.
+2. After the deletion, till sends the app `subscription.cancellation_needed`, whose subscription has the `manageUrl`: at once, and again each time Apple charges the customer or they turn the renewal on. Write to them, while you still may: ward's `user.deleted` has the address they had. What Apple charged is recorded as before.
+
 ## Pushes
 
 With `push.enabled`, till tells a customer's connected devices at once when their credit, a payment or a subscription changes. It delivers through [pier](https://github.com/luminyra/pier)'s SDK, over pier's routes and node inboxes in NATS, to user `<app>:<customer>`, with a moor `Push` frame whose payload is protobuf:
@@ -305,6 +359,7 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `subscription.updated` | Its status, plan, period, trial or cancellation changed. |
 | `subscription.canceled` | It ended: canceled or never paid. |
 | `subscription.trial_ending` | Its trial ends within three days, as Stripe warns, and it is still trialing: remind the customer. Once per warning. |
+| `subscription.cancellation_needed` | A [deleted customer](#deleted-customers) has a subscription in the App Store that goes on: ask them to cancel it. When they are deleted, and each time Apple charges them. |
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
@@ -426,10 +481,10 @@ Errors carry a reason in domain `till.luminyra.dev`:
 | `TILL_NOT_FOUND` | NotFound / 404 |
 | `TILL_FORBIDDEN` | PermissionDenied / 403 |
 | `TILL_IDEMPOTENCY_CONFLICT` | AlreadyExists / 409 |
-| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED`, `TILL_PROVIDER_REJECTED`, `TILL_UNSUPPORTED`, `TILL_APP_STORE_MANAGED`, `TILL_SUBSCRIPTION_EXISTS` | FailedPrecondition / 400 |
+| `TILL_NOT_REFUNDABLE`, `TILL_NOT_CANCELABLE`, `TILL_INSUFFICIENT_CREDIT`, `TILL_SPEND_CLOSED`, `TILL_SUBSCRIPTION_ENDED`, `TILL_STRIPE_REJECTED`, `TILL_PROVIDER_REJECTED`, `TILL_UNSUPPORTED`, `TILL_APP_STORE_MANAGED`, `TILL_SUBSCRIPTION_EXISTS`, `TILL_CUSTOMER_DELETED` | FailedPrecondition / 400 |
 | `TILL_STRIPE_UNAVAILABLE`, `TILL_PROVIDER_UNAVAILABLE` | Unavailable / 503: retry with the same key |
 
-`TILL_PROVIDER_*` are Alipay's, WeChat Pay's and the App Store's; `TILL_UNSUPPORTED` is a flow, or subscriptions, of a provider the till is not configured with, or an App Store purchase of the other environment or of a kind till does not take. `TILL_APP_STORE_MANAGED` is for the customer to do at Apple.
+`TILL_PROVIDER_*` are Alipay's, WeChat Pay's and the App Store's; `TILL_UNSUPPORTED` is a flow, or subscriptions, of a provider the till is not configured with, or an App Store purchase of the other environment or of a kind till does not take. `TILL_APP_STORE_MANAGED` is for the customer to do at Apple. `TILL_CUSTOMER_DELETED` is of a customer [whom ward deleted](#deleted-customers).
 
 ## Configuration
 
@@ -444,6 +499,8 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `apps[].appstore.bundle_id`, `apple_id`, `subscription_group` | | The app in the App Store: its bundle ID, its Apple ID, needed in production, and the subscription group of its plans' products. |
 | `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
+| `ward.events.enabled`, `nats.url`, `stream`, `subject_prefix`, `group` | off, `nats://127.0.0.1:4222`, `WARD_EVENTS`, `ward.events`, `till` | Hear of [deleted customers](#deleted-customers) over NATS: ward's stream and its `nats.subject_prefix`, and the durable consumer that till's replicas share. NATS and the stream may come after till. |
+| `ward.webhook.path`, `secrets`, `app_secrets` | `/hooks/ward`, , | Hear of them by ward's webhook, on the internal listener: the `whsec_` secrets of webhooks that take the events of every app, and those of each app's own, by its ID. Without a secret the path is not served. Subscribe it to `user.deleted` and `machine.deleted`. |
 | `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. Leave `[stripe]` out for a till without Stripe. |
 | `stripe.webhook_path` | `/stripe/webhook` | Where Stripe posts, on the HTTP listener. |
 | `stripe.api_version` | the account's | Pins `Stripe-Version`. |
@@ -487,9 +544,9 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 
 ## Operating till
 
-- **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay, WeChat Pay and the App Store on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics` and `/reconciliations` on `internal.addr`, which must stay inside the cluster.
+- **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay, WeChat Pay and the App Store on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics`, `/reconciliations`, `/closures` and ward's webhook on `internal.addr`, which must stay inside the cluster.
 - **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
-- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
+- **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.closures`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
 - **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
 - **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both. WeChat Pay's platform certificates and public key may be set together while moving from one to the other.
 
@@ -503,6 +560,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 - One Stripe account, no Stripe Connect; one App Store Connect key, in one environment; one Alipay application and one WeChat Pay merchant, no service providers' sub-merchants.
 - Alipay and WeChat Pay take CNY alone. Their fees and withdrawals are posted from their bills alone, the day after, and only when the bills are turned on. With the bills off, a refund made in their consoles is recorded only if the provider notifies till of it; if several Alipay refunds of one payment have no number, only the first is recorded and the others are reported.
 - Of WeChat Pay's accounts the bills are of the basic one; bills in its old format, without 应结订单金额, are refused. Coupons that the merchant pays for are reported, not posted, and so is what orders that are not till's cost.
+- When ward deletes a customer, till cannot end their subscription in the App Store; it tells the app each time Apple charges them. ward disabling a user changes nothing in till.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
 - Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
 - Fees of payments settled in another currency are reported, not posted.
