@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
@@ -169,7 +170,16 @@ func (s *shop) said(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	if st, ok := status.FromError(err); ok {
-		s.failed(w, r, http.StatusBadGateway, st.Message(), err)
+		code := http.StatusConflict
+		switch st.Code() {
+		case codes.InvalidArgument:
+			code = http.StatusBadRequest
+		case codes.NotFound:
+			code = http.StatusNotFound
+		case codes.Unavailable, codes.DeadlineExceeded, codes.Internal, codes.Unknown, codes.Unauthenticated:
+			code = http.StatusBadGateway
+		}
+		s.failed(w, r, code, st.Message(), err)
 		return
 	}
 	s.failed(w, r, http.StatusBadGateway, "Something did not answer. Try again.", err)
