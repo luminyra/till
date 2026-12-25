@@ -33,6 +33,21 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if err := s.manages(ctx, sub, "cancel it"); err != nil {
 		return sub, err
 	}
+	if sub.StripeSubscription == "" && sub.StripeCheckoutSession == "" {
+		// Stripe may have made it, and the answer was lost. Ended here alone, it
+		// would go on charging there.
+		found, ok, err := s.findSubscription(ctx, sub)
+		if err != nil {
+			s.heard(ctx, domain.Stripe, err)
+			return sub, stripeOutcome(sub, "cancel", err)
+		}
+		if ok {
+			sub = found
+		}
+		if sub.Status.Final() {
+			return sub, nil
+		}
+	}
 	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
 		return sub, err
 	}

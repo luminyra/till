@@ -10,6 +10,7 @@ import (
 
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
+	"github.com/luminyra/till/internal/stripe"
 )
 
 // roll has Stripe take another key alone, for two days in which till has the old
@@ -289,4 +290,76 @@ func TestChangeAskedForAgain(t *testing.T) {
 	if got, err = change("trial", "c4"); err != nil || got.Plan != "trial" {
 		t.Fatalf("begun before the plan was off sale: %+v, %v", got, err)
 	}
+}
+
+// Canceling a subscription whose answer was lost cancels it at Stripe too, without
+// waiting for a webhook, and never only here.
+func TestCancelSubscriptionWithoutAnswer(t *testing.T) {
+	for _, flow := range []domain.Flow{domain.IntentFlow, domain.CheckoutFlow} {
+		for _, atPeriodEnd := range []bool{false, true} {
+			o := newOperated(t)
+			r := domain.SubscriptionRequest{Customer: "alice", Plan: "trial", Flow: flow, IdempotencyKey: "k"}
+			path := "/v1/subscriptions"
+			if flow == domain.CheckoutFlow {
+				r.SuccessURL, r.CancelURL, path = "https://shop.example/ok", "https://shop.example/no", "/v1/checkout/sessions"
+			}
+			o.fake.Lose(path)
+			_, err := o.svc.CreateSubscription(o.ctx, backend, r)
+			wantErr(t, "without an answer", err, domain.ErrStripeUnavailable)
+			o.fake.Recover()
+			sub, err := o.store.SubscriptionByKey(o.ctx, "shop", "k")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// While Stripe does not say whether it has it, it is not ended here.
+			o.fake.Fail(path, http.StatusServiceUnavailable, "api_error", "", "down", 100)
+			_, err = o.svc.CancelSubscription(o.ctx, backend, sub.ID(), atPeriodEnd)
+			wantErr(t, "Stripe down", err, domain.ErrStripeUnavailable)
+			want(t, "status meanwhile", o.subscription(sub.ID()).Status, domain.SubPending)
+			o.fake.Recover()
+
+			got, err := o.svc.CancelSubscription(o.ctx, backend, sub.ID(), atPeriodEnd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flow == domain.CheckoutFlow {
+				want(t, "ended", got.Status.Final(), true)
+				want(t, "session", o.fake.SessionStatus(got.StripeCheckoutSession), "expired")
+				continue
+			}
+			ss, err := o.fake.Client().Subscription(o.ctx, got.StripeSubscription)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if atPeriodEnd {
+				want(t, "goes on to its end", got.Status, domain.SubTrialing)
+				want(t, "ends here", got.CancelAtPeriodEnd, true)
+				want(t, "ends at Stripe", ss.CancelAtPeriodEnd, true)
+			} else {
+				want(t, "ended", got.Status, domain.SubCanceled)
+				want(t, "at Stripe", ss.Status, stripe.SubCanceled)
+			}
+		}
+	}
+}
+
+// One that Stripe never got is ended here.
+func TestCancelSubscriptionThatNeverArrived(t *testing.T) {
+	o := newOperated(t)
+	o.fake.Fail("/v1/subscriptions", http.StatusServiceUnavailable, "api_error", "", "down", 100)
+	_, _ = o.subscribe("k", "trial")
+	o.fake.Recover()
+	asked := o.posts("/v1/subscriptions")
+	sub, err := o.store.SubscriptionByKey(o.ctx, "shop", "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub, err = o.svc.CancelSubscription(o.ctx, backend, sub.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "status", sub.Status, domain.SubCanceled)
+	o.clock.Add(time.Hour)
+	o.check()
+	want(t, "asked for again", o.posts("/v1/subscriptions"), asked)
 }
