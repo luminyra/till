@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/wechatpay"
 )
@@ -44,7 +45,7 @@ type bills struct {
 func (s *Server) Move(m Movement) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.next++
+	s.next = fakestate.Number(s.next)
 	m.ID, m.At = cmp.Or(m.ID, fmt.Sprintf("19000000012026%010d", s.next)), s.Now()
 	s.movements = append(s.movements, m)
 }
@@ -65,7 +66,7 @@ func (s *Server) PlaceOrder(outTradeNo string, amount int64) {
 func (s *Server) ConsoleRefund(outTradeNo string, amount int64, status string) Refund {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.next++
+	s.next = fakestate.Number(s.next)
 	r := &Refund{OutRefundNo: fmt.Sprintf("BO2026%010d", s.next), RefundID: fmt.Sprintf("5030000%010d", s.next), OutTradeNo: outTradeNo,
 		Amount: amount, Status: status, Made: s.Now()}
 	s.refunds[r.OutRefundNo] = r

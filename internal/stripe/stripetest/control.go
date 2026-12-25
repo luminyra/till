@@ -197,3 +197,54 @@ func (s *Server) LookupInvoice(invID string) (InvoiceInfo, error) {
 	}
 	return InvoiceInfo{ID: inv.id, Status: inv.status, Subscription: inv.subscription, PaymentIntent: inv.intent, Attempted: inv.attempted}, nil
 }
+
+// DisputeInfo is a dispute as the control API returns it.
+type DisputeInfo struct {
+	ID, PaymentIntent, Status, Currency string
+	Amount                              int64
+}
+
+func disputeInfo(d *dispute) DisputeInfo {
+	return DisputeInfo{ID: d.ID, PaymentIntent: d.PaymentIntent, Status: d.Status, Currency: d.Currency, Amount: d.Amount}
+}
+
+// OpenDispute has the bank of a paid PaymentIntent's customer dispute it: see
+// Dispute.
+func (s *Server) OpenDispute(piID string) (DisputeInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pi, ok := s.intents[piID]
+	switch {
+	case !ok:
+		return DisputeInfo{}, fmt.Errorf("%w: payment_intent %s", ErrNotFound, piID)
+	case pi.Status != stripe.Succeeded:
+		return DisputeInfo{}, fmt.Errorf("%w: payment_intent %s is %s", ErrState, piID, pi.Status)
+	case s.charges[pi.charge].Disputed:
+		return DisputeInfo{}, fmt.Errorf("%w: payment_intent %s is disputed already", ErrState, piID)
+	}
+	s.dispute(piID)
+	return disputeInfo(s.disputes["du_"+pi.charge[3:]]), nil
+}
+
+// CloseDispute has the bank decide the open dispute of a PaymentIntent. When
+// it is won, Stripe gives the amount back, and keeps its fee.
+func (s *Server) CloseDispute(piID string, won bool) (DisputeInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var d *dispute
+	if pi := s.intents[piID]; pi != nil && pi.charge != "" {
+		d = s.disputes["du_"+pi.charge[3:]]
+	}
+	if d == nil {
+		return DisputeInfo{}, fmt.Errorf("%w: a dispute of payment_intent %s", ErrNotFound, piID)
+	}
+	if d.Status != "needs_response" && d.Status != "under_review" {
+		return disputeInfo(d), fmt.Errorf("%w: dispute %s is %s", ErrState, d.ID, d.Status)
+	}
+	d.Status = "lost"
+	if won {
+		d.Status = "won"
+		s.addTransaction("adjustment", d.ID, d.Amount, 0, d.Currency)
+	}
+	return disputeInfo(d), nil
+}

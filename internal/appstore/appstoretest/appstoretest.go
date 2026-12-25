@@ -30,6 +30,7 @@ import (
 	"uuid"
 
 	"github.com/luminyra/till/internal/appstore"
+	"github.com/luminyra/till/internal/fakestate"
 )
 
 // The app and the key of the fake.
@@ -127,7 +128,7 @@ type failure struct {
 // Unstarted returns a fake that serves nothing by itself: use Handler. url is
 // where till reaches it, which its certificates name for their status.
 func Unstarted(root Root, key *ecdsa.PrivateKey, url string) *Server {
-	return &Server{Environment: appstore.Sandbox, Now: time.Now, PageSize: 20, Key: key, Root: root, next: 2000000000000000,
+	return &Server{Environment: appstore.Sandbox, Now: time.Now, PageSize: 20, Key: key, Root: root,
 		signer: NewSigner(root, SignerOptions{OCSP: strings.TrimSuffix(url, "/") + "/ocsp"}), subs: map[string]*subscription{}, calls: map[string]int{}}
 }
 
@@ -174,8 +175,8 @@ func (s *Server) Fail(status, code int, header http.Header) {
 func (s *Server) Calls(kind string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.calls[kind] }
 
 func (s *Server) add(p Purchase, original string) *Transaction {
-	s.next++
-	t := &Transaction{Purchase: p, ID: strconv.Itoa(s.next), Environment: s.Environment, Bundle: BundleID, Bought: s.Now()}
+	s.next = fakestate.Number(s.next)
+	t := &Transaction{Purchase: p, ID: strconv.Itoa(2000000000000000 + s.next), Environment: s.Environment, Bundle: BundleID, Bought: s.Now()}
 	t.Quantity = max(1, p.Quantity)
 	t.Ownership = cmp.Or(p.Ownership, appstore.Purchased)
 	t.Original = cmp.Or(original, t.ID)

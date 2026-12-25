@@ -5,12 +5,12 @@ import type { AuditEvent, CreditAccount, CreditCustomer, CreditEntry, Dispute, I
 // mock answers as till's admin API does, with made-up data, for looking at
 // the console without a till or a ward. Changes are accepted and forgotten.
 // The cookie "look" shows the console's other states: empty, error, slow,
-// denied, or viewer, who may only read.
+// denied, viewer, who may only read, or old, a till that names no test_providers.
 
 const at = (days: number, hours = 0) => new Date(Date.now() - (days * 24 + hours) * 3_600_000).toISOString();
 const date = (days: number) => at(days).slice(0, 10);
 
-const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", apps: ["bookshop", "fieldnotes"], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"] };
+const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", apps: ["bookshop", "fieldnotes"], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"], test_providers: ["alipay", "wechatpay"] };
 
 const payment = (n: number, currency: string, amount: number, status: string, rest: Partial<Payment> = {}): Payment => ({
   id: `pay_01kd4x7m${String(n).padStart(4, "0")}q8r2v5w9z3`, app: n % 3 === 2 ? "fieldnotes" : "bookshop", customer_id: `customer-${1040 + n * 7}`, purpose: "order", provider: "stripe", flow: "payment_intent", status, amount, currency,
@@ -197,7 +197,7 @@ export function mock(): Plugin {
     if (!rest) return next();
     url.pathname = rest;
     if (state === "denied") return json({ code: "TILL_ROLE_REQUIRED", message: "no role in the console" }, 403);
-    if (rest === "/v1/me") return json(state === "viewer" ? { ...me, role: "viewer" } : me);
+    if (rest === "/v1/me") return json(state === "viewer" ? { ...me, role: "viewer" } : state === "old" ? { ...me, test_providers: undefined } : me);
     if (state === "slow") return;
     if (state === "error") return json({ code: "TILL_INTERNAL", message: "internal error" }, 500);
     const found = answer(req.method ?? "GET", url);

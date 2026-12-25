@@ -104,6 +104,20 @@ for (const look of looks) {
 }
 
 describe("what the overview says", { concurrency: 3 }, () => {
+  test("which providers take no real money, on every page", async () => {
+    const { page, close } = await open("payments", { locale: "zh-CN" });
+    await page.getByRole("complementary", { name: "模拟收款" }).getByText("支付宝和微信支付是沙箱或模拟渠道，不会有资金往来。").waitFor();
+    await close();
+  });
+
+  test("nothing of them when till is older than the console", async () => {
+    const { page, problems, close } = await open("payments", {}, "old");
+    await page.getByRole("table").getByText("48.90 USD", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("complementary", { name: "Simulated payments" }).count(), 0);
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
   test("its figures are till's, and pending refunds lead nowhere", async () => {
     const { page, close } = await open("");
     const todo = page.getByRole("region", { name: "To do" });

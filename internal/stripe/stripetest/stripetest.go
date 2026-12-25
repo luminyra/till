@@ -611,6 +611,10 @@ func (s *Server) Intent(piID string) stripe.PaymentIntent {
 func (s *Server) Dispute(piID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.dispute(piID)
+}
+
+func (s *Server) dispute(piID string) string {
 	ch := s.charges[s.intents[piID].charge]
 	ch.Disputed = true
 	d := &dispute{ID: "du_" + ch.ID[3:], Object: "dispute", Amount: ch.Amount, Currency: ch.Currency, Charge: ch.ID, PaymentIntent: piID,

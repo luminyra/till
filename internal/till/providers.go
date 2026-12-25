@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/luminyra/till/internal/alipay"
+	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/wechatpay"
@@ -360,4 +362,36 @@ func channels(cfg Config, transport http.RoundTripper, now func() time.Time) ([]
 		out = append(out, ch)
 	}
 	return out, nil
+}
+
+// The hosts of the providers' own APIs where money moves: anywhere else is a
+// sandbox or a fake.
+var (
+	stripeHosts    = []string{"api.stripe.com"}
+	alipayHosts    = []string{"openapi.alipay.com"}
+	wechatPayHosts = []string{"api.mch.weixin.qq.com", "api2.mch.weixin.qq.com"}
+)
+
+// TestProviders returns the configured providers that take no real money:
+// those with a test key or a sandbox, or whose API is not the provider's own,
+// such as cmd/stripe-fake. The console says so on every page.
+func (c *Config) TestProviders() []domain.Provider {
+	elsewhere := func(address string, hosts []string) bool {
+		u, err := url.Parse(address)
+		return err != nil || u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") || !slices.Contains(hosts, strings.ToLower(u.Hostname()))
+	}
+	out := []domain.Provider{}
+	if s := c.Stripe; s.Enabled() && (strings.Contains(s.SecretKey, "k_test_") || elsewhere(s.BaseURL, stripeHosts)) {
+		out = append(out, domain.Stripe)
+	}
+	if a := c.Alipay; a.Enabled() && elsewhere(a.Gateway, alipayHosts) {
+		out = append(out, domain.Alipay)
+	}
+	if w := c.WeChatPay; w.Enabled() && elsewhere(w.BaseURL, wechatPayHosts) {
+		out = append(out, domain.WeChatPay)
+	}
+	if a := c.AppStore; a.Enabled() && (a.environment() == appstore.Sandbox || a.BaseURL != "") {
+		out = append(out, domain.AppStore)
+	}
+	return out
 }
