@@ -18,7 +18,7 @@ import { build, preview, type PreviewServer } from "vite";
 const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const payment = "pay_01kd4x7m0001q8r2v5w9z3";
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/bookshop/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "nowhere"];
+const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "nowhere"];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -146,6 +146,20 @@ describe("what the overview says", { concurrency: 3 }, () => {
     assert.equal(await page.getByRole("button", { name: "Refund" }).count(), 0);
     await close();
   });
+});
+
+test("apps have the names and icons of ward, and their IDs without ward", async () => {
+  const { page, problems, close } = await open("disputes");
+  const cell = page.locator("td", { has: page.locator("span.relative.grid") }).first();
+  await page.locator("td [data-icon=shown]").first().waitFor();
+  assert.equal(await cell.innerText(), "山隅书店");
+  assert.deepEqual(problems, []);
+  await page.route("**/oauth2/apps?**", (r) => r.abort());
+  await page.reload();
+  await cell.getByText("01a2a202-8d43").waitFor();
+  assert.equal(await cell.locator("[data-icon]").count(), 0);
+  assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+  await close();
 });
 
 describe("by the keyboard", { concurrency: 3 }, () => {

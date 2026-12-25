@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { Id } from "@/components/cells";
 import { Detail } from "@/components/detail";
 import { Money } from "@/components/money";
@@ -42,7 +43,7 @@ export function CustomerDetail() {
             <DetailHeader
               name={customer}
               icon={Wallet}
-              description={app}
+              description={<AppName app={app} />}
               actions={mayChange && <GrantDialog app={app} customer={customer} currencies={balance ? [balance.currency, ...balances.map((b) => b.currency)] : []} />}
               label={t("credit.balance")}
               factsClassName="lg:grid-cols-4"

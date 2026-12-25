@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
 import type { Payment } from "@/lib/api";
@@ -35,7 +36,7 @@ export function PaymentsDialog({ shown, onClose }: { shown: Shown | null; onClos
                 <ProviderTile provider={p.provider} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{p.customer_id}</span>
-                  <span className="truncate text-xs text-muted-foreground">{p.app} <When value={p.create_time} /></span>
+                  <span className="truncate text-xs text-muted-foreground"><AppName app={p.app} /> <When value={p.create_time} /></span>
                 </span>
                 <Money amount={p.amount} currency={p.currency} />
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
