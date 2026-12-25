@@ -22,8 +22,8 @@ import (
 	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/till/internal/store"
-	"github.com/luminyra/till/internal/wardapps"
 	"github.com/luminyra/wake"
+	"github.com/luminyra/ward/sdk/apps"
 )
 
 // setup is what sets till up: the use cases of the settings, and the settings
@@ -64,11 +64,11 @@ func newSetup(cfg Config, db *cask.DB, id *workload.Identity, t tools) (*setup, 
 	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Currencies: cfg.currencies(),
 		Changed: s.live.Changed, Audit: t.audit, Logger: t.logger, Now: t.now}
 	if at := cfg.ward(); at != "" {
-		apps := wardapps.Apps{URL: at}
+		directory := &apps.Directory{URL: at}
 		if id != nil {
-			apps.Client = id.HTTPClient("ward")
+			directory.Client = id.HTTPClient("ward")
 		}
-		s.settings.Ward = apps
+		s.settings.Ward = directory
 	}
 	return s, nil
 }

@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/trans"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -27,8 +29,10 @@ type served map[string]string
 func (s served) Key(digest string) (string, bool) { app, ok := s[digest]; return app, ok }
 func (s served) IDs() []string                    { return slices.Compact(slices.Sorted(maps.Values(s))) }
 
-func users(apps Apps, v *ward.Verifier) *Users {
-	return &Users{Apps: apps, New: func([]string) (*ward.Verifier, error) { return v, nil }}
+// users checks the tokens of the apps of a, and what a gateway with secret signs.
+func users(a Apps, secret []byte) *apps.Verifier {
+	return &apps.Verifier{Apps: a.IDs, Config: ward.VerifierConfig{Issuer: "https://ward.test", JWKSURL: "http://127.0.0.1:1/jwks",
+		GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}}}
 }
 
 func TestAuthenticate(t *testing.T) {
@@ -50,12 +54,7 @@ func TestAuthenticate(t *testing.T) {
 	if _, err := a.Caller(t.Context()); !errors.Is(err, errNoApp) {
 		t.Fatalf("no caller: %v", err)
 	}
-	v, err := ward.NewVerifier(ward.VerifierConfig{Issuer: "https://ward.test", Apps: []string{"shop"}, JWKSURL: "http://127.0.0.1:1/jwks",
-		GatewaySecrets: []string{"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Users = users(a.Apps, v)
+	a.Users = users(a.Apps, bytes.Repeat([]byte{7}, 32))
 	if _, err := a.Authenticate(t.Context(), "Bearer eyJ.token"); err == nil {
 		t.Fatal("bad token: want an error")
 	}
@@ -72,13 +71,8 @@ func TestAuthenticate(t *testing.T) {
 // one that is gone are not, though they come with a good signature.
 func TestAppsChange(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	apps, made := served{}, 0
-	u := &Users{Apps: apps, New: func(ids []string) (*ward.Verifier, error) {
-		made++
-		return ward.NewVerifier(ward.VerifierConfig{Issuer: "https://ward.test", Apps: ids, JWKSURL: "http://127.0.0.1:1/jwks",
-			GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}})
-	}}
-	a := Auth{Apps: apps, Users: u}
+	shops := served{}
+	a := Auth{Apps: shops, Users: users(shops, secret)}
 	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
 	if err != nil {
 		t.Fatal(err)
@@ -101,23 +95,20 @@ func TestAppsChange(t *testing.T) {
 	if err := call("shop"); !errors.Is(err, errNoApp) {
 		t.Fatalf("before there is an app: %v", err)
 	}
-	apps["1"] = "shop"
+	shops["1"] = "shop"
 	if err := call("shop"); err != nil {
 		t.Fatal(err)
 	}
 	if err := call("mall"); err == nil {
 		t.Fatal("a user of an app that till does not serve")
 	}
-	apps["2"] = "mall"
+	shops["2"] = "mall"
 	if err := errors.Join(call("shop"), call("mall")); err != nil {
 		t.Fatal(err)
 	}
-	delete(apps, "1")
+	delete(shops, "1")
 	if err := call("shop"); !errors.Is(err, errNoApp) {
 		t.Fatalf("a user of an app that is gone: %v", err)
-	}
-	if made != 2 {
-		t.Fatalf("made %d verifiers", made)
 	}
 }
 
@@ -173,13 +164,8 @@ func TestPageTokens(t *testing.T) {
 
 func TestGatewayClientIP(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	v, err := ward.NewVerifier(ward.VerifierConfig{Issuer: "https://ward.test", Apps: []string{"shop"}, JWKSURL: "http://127.0.0.1:1/jwks",
-		GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	apps := served{settings.Digest(key): "shop"}
-	a := Auth{Apps: apps, Users: users(apps, v)}
+	shops := served{settings.Digest(key): "shop"}
+	a := Auth{Apps: shops, Users: users(shops, secret)}
 	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
 	if err != nil {
 		t.Fatal(err)

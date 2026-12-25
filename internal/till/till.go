@@ -54,6 +54,7 @@ import (
 	"github.com/luminyra/trans/rpc/mw"
 	"github.com/luminyra/wake"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
 	"github.com/nats-io/nats.go/jetstream"
@@ -389,38 +390,33 @@ func serviceConfig(cfg Config) service.Config {
 // newAuth checks backends by their keys and, with an issuer, users by
 // ward's tokens or a gateway's signature. With an identity, ward's keys are
 // read with it.
-func newAuth(cfg Config, id *workload.Identity, apps rpc.Apps) rpc.Auth {
-	auth := rpc.Auth{Apps: apps}
+func newAuth(cfg Config, id *workload.Identity, served rpc.Apps) rpc.Auth {
+	auth := rpc.Auth{Apps: served}
 	if cfg.Auth.Issuer != "" {
-		auth.Users = &rpc.Users{Apps: apps, New: func(apps []string) (*ward.Verifier, error) {
-			return newVerifier(cfg, id, apps, cfg.Auth.GatewaySecrets)
-		}}
+		config := verifierConfig(cfg, id)
+		config.GatewaySecrets = cfg.Auth.GatewaySecrets
+		auth.Users = &apps.Verifier{Apps: served.IDs, Config: config}
 	}
 	return auth
 }
 
-// newVerifier checks the access tokens that ward gave to apps.
-func newVerifier(cfg Config, id *workload.Identity, apps, gatewaySecrets []string) (*ward.Verifier, error) {
+// verifierConfig is how till checks ward's access tokens, but for whose.
+func verifierConfig(cfg Config, id *workload.Identity) ward.VerifierConfig {
 	jwks := cfg.Auth.JWKS
 	if id != nil {
 		jwks.Client = id.HTTPClient("ward")
 	}
-	v, err := ward.NewVerifier(ward.VerifierConfig{
-		Issuer: cfg.Auth.Issuer, Apps: apps, JWKSURL: cfg.Auth.JWKSURL, JWKS: jwks,
-		Leeway: cfg.Auth.Leeway, GatewaySecrets: gatewaySecrets,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("auth: %w", err)
-	}
-	return v, nil
+	return ward.VerifierConfig{Issuer: cfg.Auth.Issuer, JWKSURL: cfg.Auth.JWKSURL, JWKS: jwks, Leeway: cfg.Auth.Leeway}
 }
 
 // adminHandler is the API of the console. It takes the access tokens of the
 // console's app alone: no till key, and no gateway's word.
 func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, set *setup, logger *slog.Logger) (http.Handler, error) {
-	v, err := newVerifier(cfg, id, []string{cfg.Admin.ConsoleApp}, nil)
+	config := verifierConfig(cfg, id)
+	config.Apps = []string{cfg.Admin.ConsoleApp}
+	v, err := ward.NewVerifier(config)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("auth: %w", err)
 	}
 	s := &admin.Server{
 		AdminRoles: cfg.Admin.AdminRoles, SettingsRoles: cfg.Admin.SettingsRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,

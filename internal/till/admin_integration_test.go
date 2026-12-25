@@ -462,3 +462,64 @@ func TestAdminConsole(t *testing.T) {
 		t.Fatalf("refund's event %v", l)
 	}
 }
+
+// TestAppsWithoutWard has ward gone while an app is turned on: whoever has a
+// token goes on, and only those of an app that is off are refused.
+func TestAppsWithoutWard(t *testing.T) {
+	a := start(t)
+	sue := a.operator("sue", consoleApp, "till.settings")
+	user := func(app string) (int, string) {
+		t.Helper()
+		var out struct {
+			Details []struct{ Reason string }
+		}
+		code := a.do(http.MethodGet, "/v1/subscriptions", http.Header{"Authorization": {"Bearer " + a.operator("alice", app)}}, nil, &out)
+		for _, d := range out.Details {
+			if d.Reason != "" {
+				return code, d.Reason
+			}
+		}
+		return code, ""
+	}
+	in := func(app string) {
+		t.Helper()
+		if code, reason := user(app); code != http.StatusOK {
+			t.Errorf("a user of %s: %d %s", app, code, reason)
+		}
+	}
+	turn := func(app string, on bool) {
+		t.Helper()
+		now, body := a.console(http.MethodGet, "/v1/apps/"+app, sue, nil).ok(), map[string]any{"enabled": on}
+		for _, name := range []string{"revision", "providers", "top_up_currencies", "top_up_min", "top_up_max", "bundle_id", "apple_id", "subscription_group", "webhook_enabled", "webhook_url", "webhook_types"} {
+			if v, ok := now[name]; ok {
+				body[name] = v
+			}
+		}
+		a.console(http.MethodPut, "/v1/apps/"+app, sue, body).ok()
+	}
+	turn("other", false)
+	in("shop")
+	if code, _ := user("other"); code != http.StatusUnauthorized {
+		t.Errorf("a user of an app that has been off: %d", code)
+	}
+	sub := a.subscribed("carol")
+
+	a.jwks.Close()
+	turn("other", true)
+	in("shop")
+	in("other")
+	turn("shop", false)
+	in("other")
+	if code, reason := user("shop"); code != http.StatusForbidden || reason != "TILL_UNKNOWN_APP" {
+		t.Errorf("a user of an app that is off: %d %s", code, reason)
+	}
+	if code, _ := user(consoleApp); code != http.StatusUnauthorized {
+		t.Errorf("an operator: %d", code)
+	}
+	// What was sold goes on.
+	if l := a.console(http.MethodGet, "/v1/subscriptions?app=shop&q=carol", sue, nil).list("subscriptions"); len(l) != 1 || l[0]["id"] != sub.Id || l[0]["status"] != "trialing" {
+		t.Errorf("the subscription of an app that is off: %v", l)
+	}
+	turn("shop", true)
+	in("shop")
+}

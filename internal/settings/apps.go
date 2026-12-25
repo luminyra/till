@@ -48,7 +48,7 @@ func (s *Service) CreateApp(ctx context.Context, op Operator, id string) error {
 			return nil, err
 		}
 		if s.Ward != nil {
-			has, err := s.Ward.HasApp(ctx, id)
+			has, err := s.Ward.Has(ctx, id)
 			if err != nil {
 				return nil, domain.Fail(domain.ErrWardUnavailable, "", "app %s: %v", id, err)
 			}
