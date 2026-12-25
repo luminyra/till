@@ -7,7 +7,8 @@
 // once and none is lost, whatever stops in between: till, the meter, the
 // database or the app itself.
 //
-// The package knows no meter. Weir, a model gateway, is one of them.
+// The package knows no meter. That of weir, a model gateway, is
+// github.com/luminyra/weir/sdk/meter.
 package usage
 
 import (
