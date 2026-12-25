@@ -112,6 +112,20 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: want an error", name)
 		}
 	}
+	for name, ward := range map[string]string{
+		"key of no app":   `secret_keys = { nobody = "sk_x" }`,
+		"key of till's":   `secret_keys = { shop = "till_sk_x" }`,
+		"origin no url":   `origin = "ward"`,
+		"origin and path": `origin = "https://ward.example.com/v1"`,
+		"origin http":     `origin = "http://ward:8080"`,
+	} {
+		if _, err := load(t, good+"\n[ward]\n"+ward+"\n", nil); err == nil {
+			t.Errorf("ward, %s: loaded", name)
+		}
+	}
+	if cfg, err := load(t, good+"\n[ward]\norigin = \"http://127.0.0.1:8080\"\nsecret_keys = { shop = \"sk_x\" }\n", nil); err != nil || cfg.Ward.SecretKeys["shop"] != "sk_x" {
+		t.Errorf("ward: %+v, %v", cfg.Ward, err)
+	}
 	perApp, err := load(t, good+"\n[ward.webhook]\napp_secrets = { shop = [\""+wardHook+"\"] }\n", nil)
 	if err != nil || !perApp.Ward.Webhook.Configured() || perApp.Ward.Webhook.Path != "/hooks/ward" || perApp.Ward.Events.Enabled ||
 		perApp.Ward.Events.Stream != "WARD_EVENTS" || perApp.Ward.Events.SubjectPrefix != "ward.events" || perApp.Ward.Events.Group != "till" {

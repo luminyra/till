@@ -295,37 +295,40 @@ From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `Chan
 
 Alipay and WeChat Pay have no subscriptions in till, only single payments, so nothing recurs there.
 
-till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list. A customer whom Stripe does not have, such as after a change of Stripe account, has nothing there to end: till logs a warning and goes on.
+till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list.
 
-**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. ward keeps no list of the deleted, so ask it about the customers till has, once after turning either on and after such an outage. Do it for each app, with a secret key of that app at ward:
-
-```sh
-ward=https://auth.example.com app=shop   # and WARD_SECRET, a secret key of the app
-known=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/users/$SOMEONE_WHO_EXISTS")
-[ "$known" = 200 ] || echo 'stop: the key or the address is wrong'
-
-psql "$TILL_DATABASE_URL" -At -v app="$app" > customers.txt <<'SQL'
-SELECT customer FROM subscriptions WHERE app = :'app'
-UNION SELECT customer FROM payments WHERE app = :'app'
-UNION SELECT customer FROM stripe_customers WHERE app = :'app'
-UNION SELECT regexp_replace(substr(id, length('credit:' || :'app') + 2), ':[A-Z]+$', '') FROM book_accounts WHERE starts_with(id, 'credit:' || :'app' || ':')
-EXCEPT SELECT customer FROM customer_closures WHERE app = :'app';
-SQL
-
-while read -r id; do
-  case $id in machine_*) kind=machines ;; *) kind=users ;; esac
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/$kind/$id")
-  case $code in 200) ;; 404) echo "$id" >> deleted.txt ;; *) echo "$id: $code, ask again" >&2 ;; esac
-done < customers.txt
-```
-
-Look through `deleted.txt`: a customer whose ID is not from ward is in it, too. Closing cannot be undone. Then close them, which does what the event would have done:
+**When a person has to look.** till may have a subscription, a checkout or a payment as open that Stripe says it does not have. Then till has the key of another Stripe account, or it was removed there. Trying again does not help, and calling it done could have the customer charged once the key is right again. So the customer stays in `GET /closures` with a `reviewTime` and what is missing in `lastError`, an error is logged, and till looks again once a day and whenever it starts. Put the key right and restart till, and the rest goes by itself. If the account is right and nothing there charges the customer, settle them:
 
 ```sh
-xargs sh -c 'till customer close shop "$@" -config till.toml' sh < deleted.txt
+till customer settle shop CUSTOMER... -config till.toml        # why each waits; changes nothing
+till customer settle shop CUSTOMER... -yes -config till.toml
 ```
 
-`POST /closures` on the internal listener does the same for one, with `{"app":"shop","customer":"…"}` and, if you know it, `deleteTime`. Both say whether that was news, and can be repeated.
+Should Stripe tell of a subscription of theirs that renews after all, till ends it as before.
+
+**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. till finds them by asking ward about all its customers, one app at a time. Do it once after turning either on, and after such an outage. Give it a secret key of the app at ward, which `till customer close` alone uses:
+
+```toml
+[ward]
+secret_keys = { "shop" = "sk_…" }  # by the app's ID
+```
+
+```sh
+till customer close shop -config till.toml        # who was deleted, and what each still has; changes nothing
+till customer close shop -yes -config till.toml   # asks again, and closes them, for good
+```
+
+IDs after the app limit it to these. It does what the event would have done, the tills that serve end the rest within half a minute, and it can be repeated. Nothing opens a closed customer again.
+
+It takes nobody for deleted whom ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/leavers):
+
+- ward has to confirm that the key is this app's. till asks at `ward.origin`, or else `auth.issuer`.
+- Only an ID as ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others, such as an app's own `guest-7`, are left alone.
+- Only ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
+- When ward knows not a single one of the app's customers, it stops, since then more likely something else is wrong.
+- An ID that till has nothing of is skipped, and an app that it does not serve is refused.
+
+`POST /closures` on the internal listener closes one customer without asking ward, for a program that knows of the deletion: `{"app":"shop","customer":"…"}` as `application/json`, with a `deleteTime` that is not in the future if you know it. It says whether that was news, and answers 404 for a customer till has nothing of.
 
 **The App Store.** Apple lets nobody but the customer cancel, so tell them before they delete their account:
 
@@ -500,6 +503,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 | `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
 | `ward.events.enabled`, `nats.url`, `stream`, `subject_prefix`, `group` | off, `nats://127.0.0.1:4222`, `WARD_EVENTS`, `ward.events`, `till` | Hear of [deleted customers](#deleted-customers) over NATS: ward's stream and its `nats.subject_prefix`, and the durable consumer that till's replicas share. NATS and the stream may come after till. |
+| `ward.secret_keys`, `ward.origin` | , `auth.issuer` | The apps' `sk_` secret keys at ward, by app ID, and ward's HTTP address, for [`till customer close`](#deleted-customers) alone. |
 | `ward.webhook.path`, `secrets`, `app_secrets` | `/hooks/ward`, , | Hear of them by ward's webhook, on the internal listener: the `whsec_` secrets of webhooks that take the events of every app, and those of each app's own, by its ID. Without a secret the path is not served. Subscribe it to `user.deleted` and `machine.deleted`. |
 | `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. Leave `[stripe]` out for a till without Stripe. |
 | `stripe.webhook_path` | `/stripe/webhook` | Where Stripe posts, on the HTTP listener. |

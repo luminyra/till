@@ -34,7 +34,7 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 		{&out.events, "till.stripe.events", "{event}", "Stripe events received, by type and outcome."},
 		{&out.notifications, "till.provider.notifications", "{notification}", "Notifications of Alipay, WeChat Pay and the App Store received, by provider and outcome."},
 		{&out.reconciled, "till.reconciliations", "{day}", "Days reconciled, by status."},
-		{&out.closures, "till.closures", "{pass}", "Passes over what could still charge deleted customers, by outcome: settled, waiting or failed."},
+		{&out.closures, "till.closures", "{pass}", "Passes over what could still charge deleted customers, by outcome: settled, waiting, review or failed."},
 	}
 	for _, c := range counters {
 		if *c.dst, err = m.Int64Counter(c.name, metric.WithUnit(c.unit), metric.WithDescription(c.description)); err != nil {

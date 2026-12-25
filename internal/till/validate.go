@@ -63,6 +63,18 @@ func (c *Config) Validate() error {
 			p.Addf("ward.webhook.app_secrets."+app, "names no app in apps")
 		}
 	}
+	for app := range c.Ward.SecretKeys {
+		if !slices.Contains(c.AppIDs(), app) {
+			p.Addf("ward.secret_keys."+app, "names no app in apps")
+		}
+	}
+	if o := c.Ward.Origin; o != "" {
+		if u, err := url.Parse(o); err != nil || !httpURL(o) || strings.Trim(u.Path, "/") != "" {
+			p.Addf("ward.origin", "must be an http or https origin, such as https://auth.example.com")
+		} else if u.Scheme == "http" && !c.Auth.JWKS.AllowHTTP && !veto.Loopback(u.Hostname()) {
+			p.Addf("ward.origin", "must be https, since the secret keys are sent there, or set auth.jwks.allow_http")
+		}
+	}
 	if c.Ward.Webhook.Configured() && c.Internal.Disabled {
 		p.Addf("ward.webhook", "is served on the internal listener, which is disabled")
 	}
@@ -311,6 +323,11 @@ func (w Ward) validate() error {
 		}
 		if e.Group == "" || strings.ContainsAny(e.Group, " .*>") {
 			p.Addf("events.group", "must be a name without spaces, dots and wildcards")
+		}
+	}
+	for app, key := range w.SecretKeys {
+		if !strings.HasPrefix(key, "sk_") {
+			p.Addf("secret_keys."+app, "must be a secret key that ward issued, starting with sk_")
 		}
 	}
 	h := w.Webhook

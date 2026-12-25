@@ -138,7 +138,8 @@ CREATE TABLE IF NOT EXISTS stripe_customers (
 
 -- The customers whom ward deleted. Nothing is sold to them any more, and
 -- until settled_at is set till goes on ending at the providers what could
--- still charge them.
+-- still charge them. review_since is set while that takes a person: Stripe does
+-- not have what till believes to be open there.
 CREATE TABLE IF NOT EXISTS customer_closures (
 	app             TEXT NOT NULL,
 	customer        TEXT NOT NULL,
@@ -147,6 +148,7 @@ CREATE TABLE IF NOT EXISTS customer_closures (
 	attempts        INTEGER NOT NULL DEFAULT 0,
 	next_attempt_at TIMESTAMPTZ NOT NULL,
 	last_error      TEXT NOT NULL DEFAULT '',
+	review_since    TIMESTAMPTZ NULL,
 	settled_at      TIMESTAMPTZ NULL,
 	PRIMARY KEY (app, customer)
 );

@@ -22,12 +22,13 @@ CREATE TABLE customer_closures (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at TIMESTAMPTZ NOT NULL,
   last_error      TEXT NOT NULL DEFAULT '',
+  review_since    TIMESTAMPTZ NULL,
   settled_at      TIMESTAMPTZ NULL,
   PRIMARY KEY (app, customer)
 );
 CREATE INDEX customer_closures_due ON customer_closures (next_attempt_at) WHERE settled_at IS NULL;
 
-UPDATE cask_migrations SET checksum = '9a8c9fbed71f08c5ec9f1b6daca88acedbdc7af8545f6826b914d8df62e72d25' WHERE version = 1;
+UPDATE cask_migrations SET checksum = 'ee825ee5b08ed8f486a49141852a5bd4b5de47ad2ca461b2918a32a88ea9ef9a' WHERE version = 1;
 
 COMMIT;
 ```
@@ -40,14 +41,14 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 0.13.0 knows nothing of deleted customers: it sells to them again, and what `GET /closures` still listed is not ended. Subscriptions that already end with their period at Stripe do so all the same. Events go out with the old body again, so go back with their receivers. To return to this version, set its checksum again, and [catch up](README.md#deleted-customers) with the deletions since.
 
-**After the upgrade**, turn on `ward.events` or `ward.webhook`, then compare till's customers with ward's once and close those whom ward deleted before: [how](README.md#deleted-customers).
+**After the upgrade**, turn on `ward.events` or `ward.webhook`, then find those whom ward deleted before with `till customer close APP`, look through the list, and close them with `-yes`: [how](README.md#deleted-customers). It takes a secret key of the app at ward, in `ward.secret_keys`.
 
 ### Added
 
 - till stops charging the users and machines that ward deletes: see [Deleted customers](README.md#deleted-customers). Subscriptions at Stripe end with the period that was paid, without a refund, unpaid ones at once; payments that are not paid are canceled, also at Alipay and WeChat Pay; held credit is released; the ledger and the payments stay. A provider that is away is asked again until it answers. Nothing new is sold to them: requests fail with `TILL_CUSTOMER_DELETED`. Turn on `ward.events`, over NATS, or `ward.webhook`, on the internal listener; it needs a ward whose events are on their app's subject. No credit is granted to them either, also not from the console. A subscription whose period is paid keeps it, also when another invoice of the period is open.
 - The event `subscription.cancellation_needed` tells of a deleted customer's subscription in the App Store, which only they can cancel.
-- `till customer close APP ID...` and `POST /closures` on the internal listener close customers whose deletion till never heard of.
-- `GET /closures` on the internal listener and the metric `till.closures` show what is still to be ended.
+- `till customer close APP [ID...]` finds the customers whose deletion till never heard of: it asks ward, lists what each would lose, and closes them with `-yes`. `POST /closures` on the internal listener closes one.
+- `GET /closures` on the internal listener and the metric `till.closures` show what is still to be ended. One that Stripe does not have, such as with the key of another account, waits there for a person, who settles it with `till customer settle`.
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
 
 ### Changed

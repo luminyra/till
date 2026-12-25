@@ -529,7 +529,7 @@ func TestDeletedAndResumed(t *testing.T) {
 	if _, err := e.store.ReopenClosure(e.ctx, "mall", "alice", e.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.store.FinishClosure(e.ctx, c, true, e.clock.Now(), e.clock.Now(), ""); err != nil {
+	if err := e.store.FinishClosure(e.ctx, c, store.ClosureOutcome{Settled: true, Next: e.clock.Now()}, e.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	want(t, "still open", len(e.open()), 1)
@@ -591,15 +591,99 @@ func TestDeletedPaidPeriodWithOpenInvoice(t *testing.T) {
 }
 
 // TestDeletedCustomerUnknownToStripe has till's Stripe account be another one
-// than the customer was made in.
+// than the customer was made in, until its key is right again.
 func TestDeletedCustomerUnknownToStripe(t *testing.T) {
 	e := newEnv(t)
-	e.active("s1", "pro")
+	sub := e.active("s1", "pro")
 	order := e.order(backend, "o1", 1000)
+	remember := e.fake.ForgetCustomers()
+	e.deleted("shop", "alice")
+	want(t, "passes", e.pass(), 1)
+	e.waitsFor(sub.StripeSubscription)
+	found := e.open()[0].ReviewSince
+	if found == nil {
+		t.Fatalf("waits for nobody: %+v", e.open())
+	}
+	want(t, "the rest is done", e.payment(order.ID()).Status, domain.Canceled)
+	e.clock.Add(23 * time.Hour)
+	want(t, "passes within a day", e.pass(), 0)
+	e.clock.Add(2 * time.Hour)
+	want(t, "passes after a day", e.pass(), 1)
+	if again := e.open()[0].ReviewSince; again == nil || !again.Equal(*found) {
+		t.Fatalf("waits since %v, then %v", found, again)
+	}
+
+	// The key is right again, which a start of till finds at once.
+	remember()
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan error, 1)
+	go func() { done <- e.svc.RunClosures(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !e.subscription(sub.ID()).CancelAtPeriodEnd && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	status, ends := e.stripeStatus(sub)
+	want(t, "at Stripe", status, stripe.SubActive)
+	want(t, "ends", ends, true)
+	want(t, "open", len(e.open()), 0)
+}
+
+// TestSettleCustomer has a person settle a customer whom Stripe does not have.
+func TestSettleCustomer(t *testing.T) {
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	wantErr(t, "not deleted", e.svc.SettleCustomer(e.ctx, "shop", "alice"), domain.ErrNotFound)
+	remember := e.fake.ForgetCustomers()
+	e.deleted("shop", "alice")
+	wantErr(t, "not looked at yet", e.svc.SettleCustomer(e.ctx, "shop", "alice"), domain.ErrNotFound)
+	e.pass()
+	wantErr(t, "of another app", e.svc.SettleCustomer(e.ctx, "mall", "alice"), domain.ErrNotFound)
+	if err := e.svc.SettleCustomer(e.ctx, "shop", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "open", len(e.open()), 0)
+	e.clock.Add(48 * time.Hour)
+	want(t, "passes", e.pass(), 0)
+	wantErr(t, "again", e.svc.SettleCustomer(e.ctx, "shop", "alice"), domain.ErrNotFound)
+
+	// Should Stripe tell of the subscription after all, it is ended.
+	remember()
+	e.clock.Set(sub.CurrentPeriodEnd)
+	e.deliver("invoice.paid", e.fake.Renew(sub.StripeSubscription, ""))
+	e.settles()
+	_, ends := e.stripeStatus(sub)
+	want(t, "ends", ends, true)
+}
+
+// TestDeletedCustomerWithoutAnythingAtStripe has till know a customer of
+// Stripe's who is gone there, with nothing open.
+func TestDeletedCustomerWithoutAnythingAtStripe(t *testing.T) {
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	e.fake.ExpireSubscription(sub.StripeSubscription)
+	e.deliver("customer.subscription.deleted", sub.StripeSubscription)
+	want(t, "ended", e.subscription(sub.ID()).Status.Final(), true)
 	e.fake.ForgetCustomers()
 	e.deleted("shop", "alice")
 	e.settles()
-	want(t, "the rest is done", e.payment(order.ID()).Status, domain.Canceled)
+}
+
+// TestDeletedCustomerPutInTrial has a paid subscription be given a trial that
+// no invoice tells of.
+func TestDeletedCustomerPutInTrial(t *testing.T) {
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	e.clock.Add(24 * time.Hour)
+	e.fake.PutInTrial(sub.StripeSubscription, e.clock.Now().Add(60*24*time.Hour).Unix())
+	e.deleted("shop", "alice")
+	e.settles()
+	status, ends := e.stripeStatus(sub)
+	want(t, "at Stripe", status, stripe.SubTrialing)
+	want(t, "ends", ends, true)
 }
 
 // TestClosureErrorText has Stripe answer with more text than is kept, cut
@@ -677,6 +761,11 @@ func TestCloseCustomer(t *testing.T) {
 	wantErr(t, "app", err, domain.ErrInvalid)
 	_, err = e.svc.CloseCustomer(e.ctx, "shop", "", e.clock.Now())
 	wantErr(t, "customer", err, domain.ErrInvalid)
+	for app, customer := range map[string]string{"shop": "alicf", "mall": "alice"} {
+		_, err = e.svc.CloseCustomer(e.ctx, app, customer, e.clock.Now())
+		wantErr(t, "unknown "+customer, err, domain.ErrNotFound)
+	}
+	want(t, "nothing was written of them", len(e.open()), 0)
 }
 
 func TestRunClosures(t *testing.T) {

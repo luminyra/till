@@ -5,9 +5,13 @@
 //	till check -config till.toml  validate the configuration, the plans'
 //	                              prices at Stripe and the key of the App
 //	                              Store when they answer, and exit
-//	till customer close APP ID... -config till.toml
-//	                              stop charging users and machines whom ward
-//	                              deleted without till hearing of it, for good
+//	till customer close APP [ID...] [-yes] -config till.toml
+//	                              list the customers whom ward deleted without
+//	                              till hearing of it, and with -yes stop
+//	                              charging them, for good
+//	till customer settle APP ID... [-yes] -config till.toml
+//	                              settle deleted customers who wait for a
+//	                              person in GET /closures
 //	till key                      print a new till key for an app's backend
 //	till version                  print the version
 package main
@@ -20,12 +24,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/luminyra/srv"
 	"github.com/luminyra/till/internal/rpc"
 	"github.com/luminyra/till/internal/till"
+	"github.com/luminyra/ward/sdk/leavers"
 )
 
 func main() {
@@ -41,7 +44,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	case "check":
 		return check(ctx, args[1:], stdout, lookup)
 	case "customer":
-		return closeCustomers(ctx, args[1:], stdout, lookup)
+		return customers(ctx, args[1:], stdout, lookup)
 	case "key":
 		_, err := fmt.Fprintln(stdout, newKey())
 		return err
@@ -70,20 +73,25 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 	return err
 }
 
-// closeCustomers takes "close APP ID..." and the flags after them.
-func closeCustomers(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
-	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
-	if n < 0 {
-		n = len(args)
+// customers takes "close APP [ID...]" or "settle APP ID...", and the flags
+// after them.
+func customers(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+	usage := srv.UsageError(errors.New("usage: till customer close APP [ID...] [-yes] [flags]\n       till customer settle APP ID... [-yes] [flags]"))
+	if len(args) == 0 || args[0] != "close" && args[0] != "settle" {
+		return usage
 	}
-	if n < 3 || args[0] != "close" {
-		return srv.UsageError(errors.New("usage: till customer close APP ID... [flags]"))
+	app, ids, yes, flags, err := leavers.Args(args[1:])
+	if err != nil || args[0] == "settle" && len(ids) == 0 {
+		return usage
 	}
-	cfg, err := till.Load(args[n:], lookup, stdout)
+	cfg, err := till.Load(flags, lookup, stdout)
 	if err != nil {
 		return err
 	}
-	return till.CloseCustomers(ctx, cfg, args[1], args[2:n], stdout)
+	if args[0] == "settle" {
+		return till.SettleCustomers(ctx, cfg, app, ids, yes, stdout)
+	}
+	return till.CloseCustomers(ctx, cfg, app, ids, yes, stdout)
 }
 
 // newKey returns a till key: the prefix and 32 random characters.

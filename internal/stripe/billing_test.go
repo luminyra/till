@@ -69,6 +69,7 @@ func TestInvoiceBills(t *testing.T) {
 		"the period":                      {`{"lines":{"data":[{"period":{"start":100,"end":200}}]}}`, true},
 		"after what a change added":       {`{"lines":{"data":[{"period":{"start":50,"end":100},"parent":{"subscription_item_details":{"proration":true}}},{"period":{"start":100,"end":200}}]}}`, true},
 		"a change at the period's start":  {`{"billing_reason":"subscription_update","created":100,"lines":{"data":[{"period":{"start":100,"end":200},"parent":{"subscription_item_details":{"proration":true}}}]}}`, false},
+		"the same as an invoice item":     {`{"lines":{"data":[{"period":{"start":100,"end":200},"parent":{"invoice_item_details":{"proration":true}}}]}}`, false},
 		"the same in the older shape":     {`{"lines":{"data":[{"period":{"start":100,"end":200},"proration":true}]}}`, false},
 		"the period before":               {`{"billing_reason":"subscription_cycle","created":10,"lines":{"data":[{"period":{"start":10,"end":100}}]}}`, false},
 		"a renewal whose line is further": {`{"billing_reason":"subscription_cycle","created":101,"lines":{"data":[{"period":{"start":50,"end":100},"proration":true}]}}`, true},

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/luminyra/till/event"
@@ -67,14 +68,15 @@ func (s *Service) CustomerDeleted(ctx context.Context, app, customer string, at 
 	if _, ok := s.cfg.Apps[app]; !ok || !domain.ValidKey(customer) {
 		return nil
 	}
-	_, err := s.CloseCustomer(ctx, app, customer, at)
+	_, err := s.cmd.closeCustomer.Handle(ctx, CloseCustomer{App: app, Customer: customer, DeletedAt: at})
 	return err
 }
 
 // CloseCustomer does what CustomerDeleted does, for an operator who found
 // that till never heard of a deletion, and reports whether that was news. It
-// fails for an app that till does not serve and an ID that no customer can
-// have. Nothing opens a closed customer again.
+// fails for an app that till does not serve, and with domain.ErrNotFound for
+// an ID that till has nothing of, such as a mistyped one. Nothing opens a
+// closed customer again.
 func (s *Service) CloseCustomer(ctx context.Context, app, customer string, at time.Time) (bool, error) {
 	if _, ok := s.cfg.Apps[app]; !ok {
 		return false, domain.Fail(domain.ErrInvalid, "app must be one that till serves.", "close customer in app %q", app)
@@ -82,7 +84,29 @@ func (s *Service) CloseCustomer(ctx context.Context, app, customer string, at ti
 	if !domain.ValidKey(customer) {
 		return false, domain.Fail(domain.ErrInvalid, "customer must be the ID of a user or machine.", "close customer %q", customer)
 	}
+	known, err := s.store.KnownCustomer(ctx, app, customer)
+	if err != nil {
+		return false, err
+	}
+	if !known {
+		return false, domain.Fail(domain.ErrNotFound, "till knows no such customer.", "close customer %q of %s", customer, app)
+	}
 	return s.cmd.closeCustomer.Handle(ctx, CloseCustomer{App: app, Customer: customer, DeletedAt: at})
+}
+
+// SettleCustomer settles a deleted customer who waits for a person, after
+// one saw to it that nothing at Stripe charges them. It fails with
+// domain.ErrNotFound for any other customer.
+func (s *Service) SettleCustomer(ctx context.Context, app, customer string) error {
+	ok, err := s.store.SettleReviewed(ctx, app, customer, s.now())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return domain.Fail(domain.ErrNotFound, "The customer does not wait for a person.", "settle customer %q of %s", customer, app)
+	}
+	s.log.InfoContext(ctx, "deleted customer settled by an operator", slog.String("app", app), slog.String("customer", customer))
+	return nil
 }
 
 // notClosed fails for a customer whom ward deleted. In a transaction that

@@ -178,6 +178,12 @@ type Ward struct {
 	Events WardEvents `toml:"events" env:"EVENTS"`
 	// Webhook receives ward's webhooks on the internal listener.
 	Webhook WardWebhook `toml:"webhook" env:"WEBHOOK"`
+	// Origin is ward's HTTP address, such as inside the cluster, where
+	// "till customer close" asks who was deleted. Empty means auth.issuer.
+	Origin string `toml:"origin" env:"ORIGIN"`
+	// SecretKeys are the apps' sk_ secret keys at ward, by app ID, which it
+	// asks with. The till that serves does not use them.
+	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
 }
 
 // WardEvents reads user.deleted and machine.deleted from ward's stream.

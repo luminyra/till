@@ -1,6 +1,7 @@
 package stripetest
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -57,12 +58,28 @@ func (s *Server) hasCustomer(w http.ResponseWriter, form url.Values) bool {
 }
 
 // ForgetCustomers has Stripe know none of its customers and subscriptions,
-// like another account.
-func (s *Server) ForgetCustomers() {
+// like another account, until the function it returns is called.
+func (s *Server) ForgetCustomers() (remember func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	customers, subs := maps.Clone(s.customers), maps.Clone(s.subs)
 	clear(s.customers)
 	clear(s.subs)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		maps.Copy(s.customers, customers)
+		maps.Copy(s.subs, subs)
+	}
+}
+
+// PutInTrial makes a subscription a trial until end, as Stripe's dashboard
+// can, without an invoice for it.
+func (s *Server) PutInTrial(subID string, end int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub := s.subs[subID]
+	sub.status, sub.trialEnd, sub.periodStart, sub.periodEnd = stripe.SubTrialing, end, s.Now().Unix(), end
 }
 
 // InvoiceNow bills an amount in the middle of a period, as a change made and

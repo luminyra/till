@@ -4,8 +4,11 @@ package till_test
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/till"
 	wardevent "github.com/luminyra/ward/event"
+	"github.com/luminyra/ward/sdk/leavers"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/grpc/codes"
@@ -162,24 +166,173 @@ func TestWithoutWard(t *testing.T) {
 	start(t, map[string]string{"TILL_WARD_EVENTS_NATS_URL": "nats://127.0.0.1:1"})
 }
 
-// TestCloseByHand closes customers whose deletion till never heard of, from
-// the command line and through the internal listener.
+// The customers of TestCloseByHand, with IDs as ward makes them.
+const (
+	stays      = "0198c0de-0000-7000-8000-000000000001"
+	leaver     = "0198c0de-0000-7000-8000-000000000002"
+	other      = "0198c0de-0000-7000-8000-000000000003"
+	oldMachine = "machine_0198c0de-0000-7000-8000-000000000004"
+	appKey     = "sk_shop"
+)
+
+// fakeWard answers as ward does to who has the app's key: that it has those
+// in there alone, and nothing else about unclear.
+func fakeWard(t *testing.T, unclear string, there ...string) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /oauth2/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_id") != "shop" || r.PostFormValue("client_secret") != appKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":"invalid_client"}`)
+		}
+	})
+	mux.HandleFunc("GET /v1/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, reason := r.PathValue("id"), "USER_NOT_FOUND"
+		if wardevent.IsMachine(id) {
+			reason = "MACHINE_NOT_FOUND"
+		}
+		switch {
+		case r.Header.Get("Authorization") != "Bearer "+appKey || id == unclear:
+			w.WriteHeader(http.StatusForbidden)
+		case slices.Contains(there, id):
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"status":404,"code":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"`+reason+`","domain":"ward.luminyra.dev"}]}`)
+		}
+	})
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+// closures returns what the internal listener lists.
+func (a *app) closures() map[string]bool {
+	a.t.Helper()
+	resp, err := http.Get(a.internal + "/closures")
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Closures []struct {
+			Customer   string
+			ReviewTime *time.Time
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		a.t.Fatal(err)
+	}
+	list := map[string]bool{}
+	for _, c := range out.Closures {
+		list[c.Customer] = c.ReviewTime != nil
+	}
+	return list
+}
+
+// TestCloseByHand closes the customers whose deletion till never heard of,
+// from the command line.
 func TestCloseByHand(t *testing.T) {
 	a := start(t, map[string]string{"TILL_WARD_EVENTS_ENABLED": "false", "TILL_WARD_WEBHOOK_SECRETS": ""})
-	one, two := a.subscribed("user-1"), a.subscribed("user-2")
-	var out strings.Builder
-	if err := till.CloseCustomers(t.Context(), a.cfg, "shop", []string{"user-1", "user-1"}, &out); err != nil {
+	a.subscribed(stays)
+	gone, machine, unsure, guest := a.subscribed(leaver), a.subscribed(oldMachine), a.subscribed(other), a.subscribed("guest-7")
+	run := func(ward *httptest.Server, key string, yes bool, ids ...string) (string, error) {
+		t.Helper()
+		cfg := a.cfg
+		cfg.Ward.Origin, cfg.Ward.SecretKeys = ward.URL, map[string]string{"shop": key}
+		var out strings.Builder
+		err := till.CloseCustomers(t.Context(), cfg, "shop", ids, yes, &out)
+		return out.String(), err
+	}
+	ward := fakeWard(t, other, stays)
+
+	// Nothing is written by a list, with another app's key, or when ward has
+	// nobody.
+	out, err := run(ward, appKey, false)
+	if !errors.Is(err, leavers.ErrIncomplete) || !strings.Contains(out, leaver) || !strings.Contains(out, gone.Id) || !strings.Contains(out, "last paid") && !strings.Contains(out, "trialing") {
+		t.Errorf("listed %q, %v", out, err)
+	}
+	if _, err := run(ward, "sk_mall", true); err == nil {
+		t.Error("closed with another app's key")
+	}
+	if _, err := run(fakeWard(t, ""), appKey, true); err == nil {
+		t.Error("closed though ward has nobody")
+	}
+	if out, err := run(ward, appKey, true, "0198c0de-0000-7000-8000-00000000000f", "guest-7", stays); err != nil {
+		t.Errorf("nobody to close: %q, %v", out, err)
+	}
+	if list := a.closures(); len(list) != 0 {
+		t.Fatalf("closed %v", list)
+	}
+
+	if out, err := run(ward, appKey, true); !errors.Is(err, leavers.ErrIncomplete) {
+		t.Errorf("closed %q, %v; want that one is unclear", out, err)
+	}
+	if list := a.closures(); len(list) != 2 || list[leaver] || list[oldMachine] {
+		t.Fatalf("closed %v", list)
+	}
+	// The till that serves looks for them within half a minute, or as soon as
+	// it hears of another.
+	waker := a.subscribed("waker")
+	resp, err := http.Post(a.internal+"/closures", "application/json", strings.NewReader(`{"app":"shop","customer":"waker"}`))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "shop user-1: closed\nshop user-1: closed before\n" {
-		t.Fatalf("%q", out.String())
+	resp.Body.Close()
+	for _, sub := range []*paymentv1.Subscription{waker, gone, machine} {
+		a.ended(sub.Id)
 	}
-	if err := till.CloseCustomers(t.Context(), a.cfg, "elsewhere", []string{"user-1"}, &out); err == nil {
-		t.Fatal("closed in an app that till does not serve")
+	for _, sub := range []*paymentv1.Subscription{unsure, guest} {
+		if got, err := a.subs.GetSubscription(backend(t.Context()), &paymentv1.GetSubscriptionRequest{Id: sub.Id}); err != nil || got.CancelAtPeriodEnd {
+			t.Errorf("%s ends: %v, %v", sub.CustomerId, got, err)
+		}
 	}
-	post := func(body string, status int) string {
+	cfg := a.cfg
+	cfg.Ward.SecretKeys = nil
+	for _, app := range []string{"shop", "elsewhere"} {
+		if err := till.CloseCustomers(t.Context(), cfg, app, nil, true, io.Discard); err == nil {
+			t.Errorf("%s: closed without a key", app)
+		}
+	}
+}
+
+// TestSettleByHand settles, from the command line, a customer whom Stripe
+// does not have.
+func TestSettleByHand(t *testing.T) {
+	a := start(t)
+	sub := a.subscribed(leaver)
+	a.fake.ForgetCustomers()
+	if code := a.wardPosts("e1", wardBody(wardevent.UserDeleted, "shop", leaver), wardSecret); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	for deadline := time.Now().Add(15 * time.Second); !a.closures()[leaver]; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("waits for nobody: %v", a.closures())
+		}
+	}
+	for _, yes := range []bool{false, true} {
+		var out strings.Builder
+		if err := till.SettleCustomers(t.Context(), a.cfg, "shop", []string{leaver}, yes, &out); err != nil || !strings.Contains(out.String(), sub.StripeSubscriptionId) {
+			t.Fatalf("%q, %v", out.String(), err)
+		}
+		if _, open := a.closures()[leaver]; open == yes {
+			t.Fatalf("with yes %v: %v", yes, a.closures())
+		}
+	}
+	for app, id := range map[string]string{"shop": leaver, "elsewhere": leaver} {
+		if err := till.SettleCustomers(t.Context(), a.cfg, app, []string{id}, true, io.Discard); err == nil {
+			t.Errorf("settled again in %s", app)
+		}
+	}
+}
+
+// TestPostClosure closes a customer through the internal listener.
+func TestPostClosure(t *testing.T) {
+	a := start(t, map[string]string{"TILL_WARD_EVENTS_ENABLED": "false", "TILL_WARD_WEBHOOK_SECRETS": ""})
+	sub := a.subscribed("user-2")
+	post := func(typ, body string, status int) string {
 		t.Helper()
-		resp, err := http.Post(a.internal+"/closures", "application/json", strings.NewReader(body))
+		resp, err := http.Post(a.internal+"/closures", typ, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,16 +343,24 @@ func TestCloseByHand(t *testing.T) {
 		}
 		return string(text)
 	}
+	const json, good = "application/json", `{"app":"shop","customer":"user-2","deleteTime":"2026-12-01T00:00:00Z"}`
+	for _, typ := range []string{"", "text/plain", "application/x-www-form-urlencoded", "text/plain; application/json"} {
+		post(typ, good, http.StatusUnsupportedMediaType)
+	}
+	for _, body := range []string{
+		"", "[]", `{"app":"shop"}`, `{"app":"elsewhere","customer":"user-2"}`, `{"app":"shop","customer":"user-2","reopen":true}`,
+		`{"app":"shop","customer":"user-2","deleteTime":"2999-01-01T00:00:00Z"}`,
+	} {
+		post(json, body, http.StatusBadRequest)
+	}
+	post(json, `{"app":"shop","customer":"user-3"}`, http.StatusNotFound)
+	if list := a.closures(); len(list) != 0 {
+		t.Fatalf("closed %v", list)
+	}
 	for _, news := range []string{"true", "false"} {
-		if got := post(`{"app":"shop","customer":"user-2","deleteTime":"2026-12-01T00:00:00Z"}`, http.StatusOK); !strings.Contains(got, `"news":`+news) {
+		if got := post(json+"; charset=utf-8", good, http.StatusOK); !strings.Contains(got, `"news":`+news) {
 			t.Fatal(got)
 		}
 	}
-	for _, body := range []string{"", "[]", `{"app":"shop"}`, `{"app":"elsewhere","customer":"user-2"}`, `{"app":"shop","customer":"user-2","reopen":true}`} {
-		post(body, http.StatusBadRequest)
-	}
-	a.ended(two.Id)
-	// The till that serves looks for what the command left every 30 seconds,
-	// and right after the request here.
-	a.ended(one.Id)
+	a.ended(sub.Id)
 }
