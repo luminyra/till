@@ -18,7 +18,7 @@ import { build, preview, type PreviewServer } from "vite";
 const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const payment = "pay_01kd4x7m0001q8r2v5w9z3";
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "nowhere"];
+const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "apps", "apps/01a2a202-8d43-7a49-bd6d-8588e016ad4d", "apps/01a2a202-8d51-76f5-a2d8-edf9261bb394", "providers", "providers/stripe", "providers/wechatpay", "providers/appstore", "nowhere"];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -92,7 +92,7 @@ for (const look of looks) {
     }
     for (const state of ["empty", "error", "slow", "denied"]) {
       test(`when the API is ${state}`, async () => {
-        for (const address of state === "denied" ? [""] : ["", "payments", `payments/${payment}`, "ledger"]) {
+        for (const address of state === "denied" ? [""] : ["", "payments", `payments/${payment}`, "ledger", "apps", "providers"]) {
           const opened = await open(address, look, state);
           if (state !== "slow") await opened.page.waitForLoadState("networkidle");
           await sound(opened);
@@ -106,7 +106,7 @@ for (const look of looks) {
 describe("what the overview says", { concurrency: 3 }, () => {
   test("which providers take no real money, on every page", async () => {
     const { page, close } = await open("payments", { locale: "zh-CN" });
-    await page.getByRole("complementary", { name: "模拟收款" }).getByText("支付宝和微信支付是沙箱或模拟渠道，不会有资金往来。").waitFor();
+    await page.getByRole("complementary", { name: "模拟收款" }).getByText("支付宝、Stripe和微信支付是沙箱或模拟渠道，不会有资金往来。").waitFor();
     await close();
   });
 

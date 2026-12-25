@@ -5,7 +5,7 @@ import { PageHeader } from "@luminyra/console/page-header";
 import { Card } from "@luminyra/console/ui/card";
 import { Hint, When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { CalendarCheck, CalendarX2, Gift, History, type LucideIcon, Repeat, Undo2 } from "lucide-react";
+import { Blocks, CalendarCheck, CalendarX2, Gift, History, KeyRound, Landmark, type LucideIcon, Package, Repeat, Tag, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
@@ -96,9 +96,11 @@ export function Audit() {
 }
 
 const marks: Record<string, LucideIcon> = { "payment.refund": Undo2, "credit.grant": Gift, "subscription.cancel": CalendarX2, "subscription.resume": Repeat, "reconciliation.run": CalendarCheck };
+// What was set up has the mark of its kind.
+const kinds: Record<string, LucideIcon> = { provider: Landmark, app: Blocks, key: KeyRound, plan: Tag, pack: Package };
 
 function ActionTile({ action }: { action: string }) {
-  const Icon = marks[action] ?? History;
+  const Icon = marks[action] ?? kinds[action.split(".")[0]] ?? History;
   return <EntityIcon kind="payment" mark={<Icon />} />;
 }
 
@@ -109,6 +111,8 @@ function Resource({ event: e }: { event: AuditEvent }) {
   if (e.resource_type === "payment") return <Link to="/payments/$payment" params={{ payment: id }} className={className}>{id}</Link>;
   if (e.resource_type === "subscription") return <Link to="/subscriptions/$subscription" params={{ subscription: id }} className={className}>{id}</Link>;
   if (e.resource_type === "reconciliation") return <Link to="/reconciliation/$day" params={{ day: id }} className={className}>{id}</Link>;
+  if (e.resource_type === "provider") return <Link to="/providers/$provider" params={{ provider: id }} className={className}>{id}</Link>;
+  if (e.app && ["app", "key", "plan", "pack"].includes(e.resource_type)) return <Link to="/apps/$id" params={{ id: e.app }} className={className}>{id}</Link>;
   // A customer's credit is app/customer/currency, and the customer's own ID
   // may have a slash.
   const m = e.resource_type === "credit" && /^([^/]+)\/(.+)\/([^/]+)$/.exec(id);

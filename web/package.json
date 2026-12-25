@@ -17,6 +17,7 @@
   "files": [
     "embed.d.ts",
     "look/mock.ts",
+    "look/settings.ts",
     "src"
   ],
   "sideEffects": [

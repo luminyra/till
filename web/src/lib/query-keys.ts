@@ -23,5 +23,10 @@ export const qk = {
   reconciliation: (day: string) => ["reconciliation", day] as const,
   ledgerAccounts: () => ["ledger-accounts"] as const,
   ledgerEntries: (account: string) => ["ledger-entries", account] as const,
+  providers: () => ["providers"] as const,
+  providerVersions: (provider: string) => ["provider-versions", provider] as const,
+  apps: () => ["apps"] as const,
+  appSettings: (app: string) => ["app-settings", app] as const,
+  priceChecks: (app: string) => ["price-checks", app] as const,
   audit: (filter: Filter) => ["audit", filter] as const,
 };

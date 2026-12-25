@@ -1,40 +1,17 @@
-# An example configuration. Secrets may come from TILL_ variables instead,
-# such as TILL_STRIPE_SECRET_KEY and TILL_DATABASE_PASSWORD.
+# An example configuration: what till needs to start. The payment providers, the
+# apps, and the plans and packs they sell are set up in the web console, so keep
+# [admin]. Secrets may come from TILL_ variables instead, such as
+# TILL_SECRETS_KEY and TILL_DATABASE_PASSWORD.
 
-[[apps]]
-id = "shop"  # the app's ID in ward
-keys = ["till_sk_replace_with_the_output_of_till_key"]
-top_up = { currencies = ["usd"], min = 500, max = 50000 }
+# Seals the providers' keys and the apps' secrets in the database. Without it
+# they have to be entered again: keep a copy apart from the database's backups.
+[secrets]
+key = "replace_with_the_output_of_till_keygen"  # or key_file
 
-[apps.webhook]
-enabled = true  # off, nothing is sent and the rest is not checked
-url = "https://shop.example.com/hooks/till"
-secrets = ["whsec_replace_with_a_base64_secret"]  # at least 16 bytes: whsec_$(openssl rand -base64 32)
-types = ["payment.*", "refund.*", "subscription.*", "invoice.*"]
-
-# Plans: a recurring Stripe Price each, priced from Stripe.
-[[apps.plans]]
-id = "pro-monthly"
-name = "Pro"
-stripe_price = "price_replace_with_the_pro_price"
-trial_days = 14
-user_selectable = true  # users may subscribe themselves
-
-[[apps.plans]]
-id = "team-monthly"
-name = "Team"
-stripe_price = "price_replace_with_the_team_price"  # only the backend subscribes customers to it
-
-# Packs: a fixed price for a fixed amount of credit, in the price's
-# currency or the app's own, such as points.
-[[apps.packs]]
-id = "points-100"
-name = "100 points"
-amount = 900
-currency = "usd"
-credit = 100
-credit_currency = "pts"
-user_selectable = true  # users may buy it themselves
+# Providers and webhooks at internal addresses are refused but for these
+# networks, such as that of the fakes:
+#   [channels]
+#   allow_networks = ["10.1.2.3/32"]
 
 [auth]
 issuer = "https://auth.example.com"  # ward; leave out to serve backends only
@@ -49,72 +26,20 @@ nats = { url = "nats://localhost:4222" }
 #   [ward.webhook]
 #   secrets = ["whsec_..."]
 
-# "till customer close" asks ward which customers were deleted without till
-# hearing of it, with a secret key of each app. Nothing else uses the keys.
-#   [ward]
-#   secret_keys = { shop = "sk_..." }
-
 # The API of the web console in web/, for operators who sign in at ward with
 # an app of its own. Without console_app it is off.
-#   [admin]
-#   console_app = "pay-console"  # the console's app ID in ward, not one of the apps above
-#   admin_roles = ["till.admin"]  # may change things: refund, grant, cancel
-#   viewer_roles = ["till.viewer"]  # may only read
-#   addr = ":8081"
-#   cors_origins = ["https://pay-console.example.com"]
+[admin]
+console_app = "pay-console"  # the console's app ID in ward, not one that till serves
+admin_roles = ["till.admin"]  # may refund, grant credit and cancel
+settings_roles = ["till.settings"]  # may change the providers, the apps and what they sell
+viewer_roles = ["till.viewer"]  # may only read
+addr = ":8081"
+cors_origins = ["https://pay-console.example.com"]
 
-# Each provider is optional; configure one or more. A till for China may
-# leave [stripe], and the plans with a stripe_price, out.
-[stripe]
-secret_key = "sk_test_..."
-webhook_secrets = ["whsec_..."]  # of the endpoint https://pay.example.com/stripe/webhook
-api_version = "2026-11-17.clover"
-
-# For development and tests, cmd/china-fake writes [alipay] and
-# [wechatpay] sections that point at it; see the README.
-#
-# Alipay: the cashiers for computers and phones, in CNY. Public-key mode;
-# for certificate mode set app_cert_file, alipay_cert_file and
-# root_cert_file instead of public_key_file.
-#   [alipay]
-#   app_id = "2021..."
-#   seller_id = "2088..."
-#   private_key_file = "/etc/till/alipay/app_private_key.pem"  # or TILL_ALIPAY_PRIVATE_KEY
-#   public_key_file = "/etc/till/alipay/alipay_public_key.pem"
-#   notify_url = "https://pay.example.cn/alipay/notify"
-#   return_url = "https://shop.example.cn/paid"
-#   flows = ["alipay_page", "alipay_wap"]  # and "alipay_app", for mobile apps
-#   bills = { enabled = true }  # read the daily bills: fees and withdrawals; off by default
-
-# WeChat Pay API v3: Native, H5 and JSAPI, and Mini Program and app
-# payments once their app IDs are set, in CNY.
-#   [wechatpay]
-#   mch_id = "1900000001"
-#   app_id = "wx..."
-#   jsapi_app_id = "wx..."  # the official account's, for JSAPI
-#   mini_program_app_id = "wx..."  # turns wechat_mini_program on
-#   mobile_app_id = "wx..."  # the mobile app's on the open platform; turns wechat_app on
-#   merchant_serial = "5157F09EFDC096DE15EBE81A47057A7232F1B8E1"
-#   private_key_file = "/etc/till/wechatpay/apiclient_key.pem"
-#   apiv3_key = "..."  # or TILL_WECHATPAY_APIV3_KEY
-#   public_key_id = "PUB_KEY_ID_..."
-#   public_key_file = "/etc/till/wechatpay/pub_key.pem"  # or platform_cert_file
-#   notify_url = "https://pay.example.cn/wechatpay/notify"
-#   bills = { enabled = true }  # read the daily bills: fees and withdrawals; off by default
-
-# Apple's App Store: what customers buy inside the iOS and macOS apps, with an
-# In-App Purchase key of App Store Connect. The app needs its own line in
-# [[apps]], and its packs and plans the products that sell them:
-#
-#   appstore = { bundle_id = "com.example.shop", apple_id = 1234567890, subscription_group = "20990001" }
-#   appstore_products = ["points.100"]  # in a pack or a plan
-#
-#   [appstore]
-#   issuer_id = "57246542-96fe-1a63-e053-0824d011072a"
-#   key_id = "2X9R4HXF34"
-#   private_key_file = "/etc/till/appstore/AuthKey.p8"  # or TILL_APPSTORE_PRIVATE_KEY
-#   environment = "production"  # TestFlight and App Review buy in "sandbox": give them a till of their own
-#   # App Store Connect posts version 2 notifications to https://pay.example.com/appstore/notify
+# till's address on the internet. The providers post under it: /stripe/webhook,
+# /alipay/notify, /wechatpay/notify and /appstore/notify.
+[http]
+public_url = "https://pay.example.com"
 
 [payments]
 currencies = ["usd", "eur"]  # add "cny" with Alipay or WeChat Pay

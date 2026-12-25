@@ -6,7 +6,7 @@ export const paymentStatuses = ["pending", "requires_payment", "requires_action"
 export const subscriptionStatuses = ["pending", "incomplete", "trialing", "active", "past_due", "unpaid", "canceled", "incomplete_expired"];
 export const providers = ["stripe", "alipay", "wechatpay"];
 export const outcomes = ["success", "failed", "pending"];
-export const actions = ["payment.refund", "credit.grant", "subscription.cancel", "subscription.resume", "reconciliation.run"];
+export const actions = ["payment.refund", "credit.grant", "subscription.cancel", "subscription.resume", "reconciliation.run", "provider.update", "provider.switch", "provider.rollback", "provider.delete", "app.create", "app.update", "app.delete", "app.ward_key", "app.webhook_secret", "key.create", "key.revoke", "plan.update", "plan.delete", "pack.update", "pack.delete", "test_data.delete"];
 
 // useOptions turns till's words, apps and currencies into what a filter
 // offers.

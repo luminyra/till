@@ -15,6 +15,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly detail = "",
+    // field is the setting at fault, by its name in the API.
+    readonly field = "",
   ) {
     super(message);
   }
@@ -91,20 +93,24 @@ async function reach(url: URL, init: RequestInit): Promise<Response> {
 function refusal(status: number, text: string): ApiError {
   let code = "";
   let detail = text.trim() || String(status);
+  let field = "";
   try {
-    const v = JSON.parse(text) as { code?: unknown; message?: unknown };
+    const v = JSON.parse(text) as { code?: unknown; message?: unknown; field?: unknown };
+    field = String(v?.field ?? "");
     code = String(v?.code ?? "");
     detail = String(v?.message ?? detail);
   } catch {
     // Not till's own answer, such as a proxy's.
   }
   const known = code && i18n.exists(`errors.${code}`) ? `errors.${code}` : i18n.language?.startsWith("zh") ? (status >= 500 ? "errors.server" : status === 429 ? "errors.busy" : "errors.request") : "";
-  return new ApiError(status, code, known ? i18n.t(known as "errors.TILL_INTERNAL") : detail, detail);
+  return new ApiError(status, code, known ? i18n.t(known as "errors.TILL_INTERNAL") : detail, detail, field);
 }
 
 export const api = {
   get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
   post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, { body }),
+  put: <T>(path: string, body: unknown) => request<T>("PUT", path, { body }),
+  del: <T>(path: string) => request<T>("DELETE", path),
 };
 
 export const enc = encodeURIComponent;
@@ -122,6 +128,9 @@ export interface Me {
   id: string;
   name: string;
   role: Role;
+  // settings says that they may change the providers, the apps and what the apps
+  // sell, which the role does not tell.
+  settings?: boolean;
   apps: string[];
   currencies: string[];
   // The providers that take no real money: sandboxes and fakes. A till older
@@ -392,3 +401,146 @@ export interface AuditEvent {
   client_ip?: string;
   details: Record<string, unknown>;
 }
+
+// --- what operators set up ---
+
+export type ProviderName = "stripe" | "alipay" | "wechatpay" | "appstore";
+
+// Open is how much goes on that a change of the settings concerns.
+export interface Open {
+  payments: number;
+  refunds: number;
+  subscriptions: number;
+}
+
+export interface Provider {
+  provider: ProviderName;
+  set_up: boolean;
+  enabled: boolean;
+  revision: number;
+  version: number;
+  account?: { id: string; name: string; live: boolean; simulated: boolean; used: boolean };
+  settings: Record<string, string>;
+  // secrets are what may be shown of each secret, such as how it ends.
+  secrets: Record<string, string>;
+  problem?: "sealed" | "invalid";
+  in_use?: number;
+  update_time?: string;
+  updated_by?: string;
+  callback_url: string;
+  callback_path: string;
+  names: { name: string; secret: boolean }[];
+  open?: Open;
+}
+
+export interface ProviderVersion {
+  version: number;
+  settings: Record<string, string>;
+  secrets: Record<string, string>;
+  create_time: string;
+  created_by: string;
+}
+
+export interface AppRow {
+  id: string;
+  enabled: boolean;
+  keys: number;
+  plans: number;
+  packs: number;
+  webhook: boolean;
+  problem?: string;
+}
+
+// AppChoices are what an app is saved with, all at once.
+export interface AppChoices {
+  providers: ProviderName[];
+  top_up_currencies: string[];
+  top_up_min: number;
+  top_up_max: number;
+  bundle_id: string;
+  apple_id: number;
+  subscription_group: string;
+  webhook_enabled: boolean;
+  webhook_url: string;
+  webhook_types: string[];
+}
+
+export interface AppKey {
+  id: string;
+  name: string;
+  hint: string;
+  create_time: string;
+  created_by: string;
+}
+
+export interface PlanPrice {
+  version: number;
+  stripe_price: string;
+  amount: number;
+  currency: string;
+  interval: string;
+  interval_count: number;
+  app_store_products: string[];
+  create_time: string;
+  created_by: string;
+  subscriptions: number;
+}
+
+interface Offer {
+  id: string;
+  name: string;
+  user_selectable: boolean;
+  on_sale: boolean;
+  revision: number;
+}
+
+// The first price of a plan or a pack is the one in force.
+export interface Plan extends Offer {
+  trial_days: number;
+  prices: PlanPrice[];
+}
+
+export interface PackPrice {
+  version: number;
+  amount: number;
+  currency: string;
+  credit: number;
+  credit_currency: string;
+  app_store_products: string[];
+  create_time: string;
+  created_by: string;
+}
+
+export interface Pack extends Offer {
+  prices: PackPrice[];
+}
+
+export interface AppSettings extends AppChoices {
+  id: string;
+  enabled: boolean;
+  revision: number;
+  ward_key_hint: string;
+  webhook_secret_hint: string;
+  webhook_old_until?: string;
+  problem?: string;
+  keys: AppKey[];
+  plans: Plan[];
+  packs: Pack[];
+  create_time: string;
+  update_time: string;
+  open?: Open;
+}
+
+// PriceCheck is what Stripe says of the price of a plan now.
+export interface PriceCheck {
+  plan: string;
+  stripe_price: string;
+  state: "ok" | "missing" | "archived" | "differs" | "unknown";
+  amount: number;
+  currency: string;
+  interval: string;
+  interval_count: number;
+}
+
+export const providerPath = (p: string, rest = "") => `/v1/providers/${enc(p)}${rest}`;
+export const appPath = (app: string, rest = "") => `/v1/apps/${enc(app)}${rest}`;

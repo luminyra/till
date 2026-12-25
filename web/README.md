@@ -2,7 +2,7 @@
 
 The web console of [till](../README.md#the-web-console): a single-page application that calls till's admin API as an operator who signed in at [ward](https://github.com/luminyra/ward). It is a static site, built and deployed apart from till.
 
-It shows what was paid and refunded by currency and provider, finds payments by any of their IDs, and follows one through its timeline, refunds, disputes and ledger entries. It lists customers' credit, subscriptions, disputes, the daily reconciliation with its problems, the ledger's accounts and the audit log. An administrator also refunds, grants credit, cancels and resumes subscriptions and runs a day's reconciliation again; everyone else reads.
+It shows what was paid and refunded by currency and provider, finds payments by any of their IDs, and follows one through its timeline, refunds, disputes and ledger entries. It lists customers' credit, subscriptions, disputes, the daily reconciliation with its problems, the ledger's accounts and the audit log. An administrator also refunds, grants credit, cancels and resumes subscriptions and runs a day's reconciliation again; someone with the role for settings sets up the payment providers, the apps, and their plans and packs; everyone else reads.
 
 ## Build
 
@@ -49,7 +49,7 @@ The app in ward is one of its own, with nobody but operators, and needs:
 - the console's address, such as `https://pay-console.example.com/`, as a redirect URI and a post-logout redirect URI;
 - the console's origin among its allowed origins, for the token endpoint;
 - no sign-up, so that nobody makes themselves an account;
-- users with the role `till.admin`, who may change things, or `till.viewer`, who may only read.
+- users with the role `till.admin`, who may refund, grant credit and cancel, `till.settings`, who may change the providers, the apps and what they sell, or `till.viewer`, who may only read. Neither of the first two includes the other.
 
 The console has no sign-in form: without a session it goes straight to ward's login page, and comes back to the page that was asked for. A page of its own shows only when that failed. It is an OpenID Connect public client: the authorization code flow with PKCE (`S256`), `state` and `nonce` (`src/lib/ward.ts` sets it up; the flow is `lib/ward` and `lib/oidc` of `@luminyra/console`). The tokens stay in the tab's sessionStorage, the access token is renewed a minute before it expires, and signing out goes through ward's logout. No secret of ward's or till's is in the console. What an operator may do is decided by till at every call; the console only leaves out the buttons.
 
