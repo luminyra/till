@@ -13,17 +13,28 @@ import (
 // with its latest invoice and, for a paid one, the PaymentIntent that paid
 // it: the invoice's payment is recorded and posted as an order's.
 //
-// It changes nothing, and returns till's subscription, whose StripeSubscription is
-// another then, for a second one that was made for it; and, unless Known, for one
-// that ended before till knew which was made.
+// It changes nothing, and returns till's subscription as it is, for a second one
+// that was made for it, and for one that is not settled yet, unless Looked allows
+// it: others that were made for it would go on unseen.
 type ApplySubscription struct {
 	Subscription stripe.Subscription
 	Intent       *stripe.PaymentIntent
-	// Known says that it was looked at beside all others that were made for
-	// till's subscription.
-	Known bool
-	audit *audit
+	Looked       looked
+	audit        *audit
 }
+
+// looked says what is known of others that were made for a subscription.
+type looked int
+
+const (
+	// notLooked is nothing, as when a webhook tells of one.
+	notLooked looked = iota
+	// justMade is the answer to the request that made it: right before it there
+	// was no other. There may be if till has the ID of one meanwhile.
+	justMade
+	// othersEnded is what findSubscription found: the others are canceled.
+	othersEnded
+)
 
 type applySubscription struct{ s *Service }
 
@@ -32,12 +43,13 @@ func (h applySubscription) Handle(ctx context.Context, in ApplySubscription) (do
 	sub, err := s.store.SubscriptionByStripe(ctx, ss.ID, true)
 	if errors.Is(err, domain.ErrNotFound) && ss.Metadata["till_subscription"] != "" {
 		sub, err = s.store.Subscription(ctx, ss.Metadata["till_subscription"], true)
-		if err == nil && (sub.StripeSubscription != "" || !in.Known && sub.Status == domain.SubPending && endedAtStripe(ss)) {
-			return sub, nil
-		}
 	}
-	if err != nil {
+	switch {
+	case err != nil:
 		return domain.Subscription{}, err
+	case sub.StripeSubscription != "" && sub.StripeSubscription != ss.ID,
+		!sub.Settled() && (in.Looked == notLooked || in.Looked == justMade && sub.StripeSubscription != ""):
+		return sub, nil
 	}
 	if err := s.applySubscriptionLocked(ctx, &sub, ss, in.Intent); err != nil {
 		return domain.Subscription{}, err

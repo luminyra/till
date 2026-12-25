@@ -67,15 +67,12 @@ func (s *Service) invoiceIntent(ctx context.Context, inv *stripe.Invoice) (*stri
 // that ended never comes back, and invoices only move forward. The change
 // is recorded in the audit trail when a says that an operator asked for it.
 func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription, a *audit) (domain.Subscription, error) {
-	return s.applyMade(ctx, ss, a, false)
+	return s.applyLooked(ctx, ss, a, notLooked)
 }
 
-// applyKnown is applySubscription for one that findSubscription chose.
-func (s *Service) applyKnown(ctx context.Context, ss stripe.Subscription, a *audit) (domain.Subscription, error) {
-	return s.applyMade(ctx, ss, a, true)
-}
-
-func (s *Service) applyMade(ctx context.Context, ss stripe.Subscription, a *audit, known bool) (domain.Subscription, error) {
+// applyLooked is applySubscription with what is known of others that were made for
+// till's subscription. When there may be some, it looks for them first.
+func (s *Service) applyLooked(ctx context.Context, ss stripe.Subscription, a *audit, l looked) (domain.Subscription, error) {
 	pi, err := s.invoiceIntent(ctx, ss.LatestInvoice)
 	if err != nil {
 		return domain.Subscription{}, err
@@ -85,23 +82,42 @@ func (s *Service) applyMade(ctx context.Context, ss stripe.Subscription, a *audi
 			return domain.Subscription{}, err
 		}
 	}
-	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, Known: known, audit: a})
-	if err == nil && sub.StripeSubscription != ss.ID {
-		if sub.StripeSubscription == "" {
-			// It ended, and there may be another that goes on.
-			if sub, _, err = s.findSubscription(ctx, sub); err != nil || sub.StripeSubscription == "" || sub.StripeSubscription == ss.ID {
-				return sub, err
-			}
+	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, Looked: l, audit: a})
+	if err != nil {
+		return sub, err
+	}
+	if !sub.Settled() && l != othersEnded {
+		if sub, _, err = s.findSubscription(ctx, sub); err != nil {
+			return sub, err
 		}
+		switch sub.StripeSubscription {
+		case ss.ID:
+			return sub, nil
+		case "":
+			// Not among those of the customer, and neither is any other.
+			return s.applyLooked(ctx, ss, a, othersEnded)
+		}
+		// The look canceled it, if it was among them.
+		if ss, err = s.use(ctx).Stripe.Subscription(ctx, ss.ID); err != nil {
+			return sub, err
+		}
+		if pi, err = s.invoiceIntent(ctx, ss.LatestInvoice); err != nil {
+			return sub, err
+		}
+	}
+	if sub.StripeSubscription != ss.ID {
 		return sub, s.applyTwin(ctx, sub, ss, pi)
 	}
-	if err == nil && sub.Status.Final() && ss.Status != stripe.SubCanceled && ss.Status != stripe.SubIncompleteExpired {
-		// Ended here while it was being made at Stripe.
-		if _, cerr := s.use(ctx).Stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
-			s.log.WarnContext(ctx, "Stripe subscription of an ended one not canceled", slog.String("subscription", sub.ID()), slog.Any("error", cerr))
+	if sub.Status.Final() && !endedAtStripe(ss) {
+		// Ended here while it was being made at Stripe. Whoever told of it tells
+		// again when this fails: nothing else looks at one that ended.
+		if _, err := s.use(ctx).Stripe.CancelSubscription(ctx, ss.ID, ""); err != nil {
+			if _, err = s.endedMeanwhile(ctx, ss, err); err != nil {
+				return sub, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s of %s, which ended: %w", ss.ID, sub.ID(), err)
+			}
 		}
 	}
-	return sub, err
+	return sub, nil
 }
 
 // applyTwin ends a second subscription that was made for one of till's, and records
@@ -366,9 +382,24 @@ func (s *Service) handleInvoice(ctx context.Context, id string) error {
 // what Stripe says of its Checkout Session, and of the subscription it made
 // once there is one.
 func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.CheckoutSession) (domain.Subscription, error) {
-	sub, err := s.cmd.applySubSess.Handle(ctx, ApplySubscriptionSession{Session: sessionState(cs), Subscription: cs.ClientReferenceID})
+	return s.applySessionLooked(ctx, cs, false)
+}
+
+// applySessionLooked is applySubscriptionSession; looked says that there is no
+// other session that was made for the subscription, or that findSession chose it.
+func (s *Service) applySessionLooked(ctx context.Context, cs stripe.CheckoutSession, looked bool) (domain.Subscription, error) {
+	sub, err := s.cmd.applySubSess.Handle(ctx, ApplySubscriptionSession{Session: sessionState(cs), Subscription: cs.ClientReferenceID, Looked: looked})
 	if err != nil {
 		return sub, err
+	}
+	if sub.StripeCheckoutSession == "" && !looked {
+		// That this one expired, say, does not end it while another is open.
+		if sub, _, err = s.findSubscription(ctx, sub); err != nil {
+			return sub, err
+		}
+		if sub.StripeCheckoutSession == "" {
+			return s.applySessionLooked(ctx, cs, true)
+		}
 	}
 	if sub.Status.Final() && cs.Status == "open" {
 		if _, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {

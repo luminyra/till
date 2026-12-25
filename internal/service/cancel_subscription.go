@@ -27,7 +27,7 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if err != nil {
 		return sub, err
 	}
-	if sub.Status.Final() {
+	if sub.Status.Final() && (sub.Settled() || sub.StripeSubscription == "") {
 		return sub, nil
 	}
 	if err := s.manages(ctx, sub, "cancel it"); err != nil {
