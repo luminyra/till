@@ -3,7 +3,7 @@ import { ErrorAlert } from "@luminyra/console/error-alert";
 import { outlivesSession } from "@luminyra/console/lib/cache";
 import { callback } from "@luminyra/console/lib/ward";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
+import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -13,7 +13,9 @@ import { NoAccess } from "@/features/auth/no-access";
 import { ApiError, config as loadConfig, me as whoami } from "@/lib/api";
 import { qk } from "@/lib/query-keys";
 import { ward } from "@/lib/ward";
-import { router } from "@/router";
+import { makeRouter } from "@/router";
+
+const router = makeRouter({ history: createHashHistory() });
 
 // expire ends a session that till no longer accepts; App sets it while
 // someone is signed in.

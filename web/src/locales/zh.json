@@ -129,7 +129,7 @@
     "totalsHint": "不同币种分开统计，按 UTC 日期。"
   },
   "payments": {
-    "description": "所有应用的支付，最新的在前。",
+    "description": "客户的支付，最新的在前。",
     "payment": "支付",
     "empty": "还没有支付。",
     "searchHint": "支付、退款、业务单号或服务商单号",
@@ -675,5 +675,10 @@
       "why": "其他原因",
       "fix": "详见原始信息。"
     }
+  },
+  "embedded": {
+    "allPayments": "全部支付",
+    "noPayments": "这位客户还没有付过款。",
+    "noSubscriptions": "这位客户没有订阅。"
   }
 }

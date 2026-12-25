@@ -1,8 +1,9 @@
 import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
 import { SessionOver, type WardProvider } from "@luminyra/console/lib/ward";
-import i18next from "i18next";
+import type { Connection } from "@luminyra/console/embed";
 
+import { i18n } from "./text";
 import { ward } from "./ward";
 
 // ApiError is a refusal of till's: its HTTP status, its code, such as
@@ -28,6 +29,17 @@ export interface ConsoleConfig extends WardProvider {
 }
 
 let settings: ConsoleConfig = { issuer: "", client_id: "", server: "" };
+let bearer = ward.bearer;
+
+// settled is the configuration in force.
+export const settled = () => settings;
+
+// connect takes the place of config.json and of signing in at ward, in a page
+// that this console is embedded in.
+export function connect(to: Connection) {
+  settings = { ...to.ward, server: to.server };
+  bearer = to.bearer;
+}
 
 export async function config(): Promise<ConsoleConfig> {
   const res = await fetch(new URL("config.json", document.baseURI), { cache: "no-store" });
@@ -37,7 +49,7 @@ export async function config(): Promise<ConsoleConfig> {
   if (!res.ok && res.status !== 404) throw new ApiError(res.status, "", res.statusText);
   const cfg: Partial<ConsoleConfig & { look_domain: string }> = res.ok && json ? await res.json() : {};
   shareLook(cfg.look_domain);
-  if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18next.t("login.unconfigured"));
+  if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18n.t("login.unconfigured"));
   settings = { issuer: cfg.issuer, client_id: cfg.client_id, server: serverURL(cfg.server, window.location.href).href };
   return settings;
 }
@@ -48,7 +60,7 @@ export type Query = Record<string, string | number | undefined>;
 async function request<T>(method: string, path: string, { body, query }: { body?: unknown; query?: Query } = {}): Promise<T> {
   let token: string;
   try {
-    token = await ward.bearer();
+    token = await bearer();
   } catch (e) {
     throw e instanceof SessionOver ? new ApiError(401, "", e.message) : e;
   }
@@ -69,7 +81,7 @@ async function reach(url: URL, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init);
   } catch (e) {
-    throw new Error(i18next.t("errors.unreachable"), { cause: e });
+    throw new Error(i18n.t("errors.unreachable"), { cause: e });
   }
 }
 
@@ -86,8 +98,8 @@ function refusal(status: number, text: string): ApiError {
   } catch {
     // Not till's own answer, such as a proxy's.
   }
-  const known = code && i18next.exists(`errors.${code}`) ? `errors.${code}` : i18next.language?.startsWith("zh") ? (status >= 500 ? "errors.server" : status === 429 ? "errors.busy" : "errors.request") : "";
-  return new ApiError(status, code, known ? i18next.t(known as "errors.TILL_INTERNAL") : detail, detail);
+  const known = code && i18n.exists(`errors.${code}`) ? `errors.${code}` : i18n.language?.startsWith("zh") ? (status >= 500 ? "errors.server" : status === 429 ? "errors.busy" : "errors.request") : "";
+  return new ApiError(status, code, known ? i18n.t(known as "errors.TILL_INTERNAL") : detail, detail);
 }
 
 export const api = {

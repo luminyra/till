@@ -22,6 +22,12 @@ export function between(from: string, to: string): string[] {
   return out;
 }
 
+// daysLeft is how many whole days there are until a moment: none on the last
+// day, and fewer once it has passed.
+export function daysLeft(until: string, now = Date.now()): number {
+  return Math.floor((Date.parse(until) - now) / 86_400_000);
+}
+
 // yesterday is the last day in UTC that is over, which is the latest that
 // can be reconciled.
 export function yesterday(now = Date.now()): string {

@@ -1,9 +1,28 @@
 {
   "name": "till-console",
+  "version": "0.0.0",
   "private": true,
   "description": "till's web console, a static site deployed apart from till.",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./embed": {
+      "types": "./embed.d.ts",
+      "default": "./src/embed.tsx"
+    },
+    "./embed.css": "./src/embed.css",
+    "./look": "./look/mock.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "embed.d.ts",
+    "look/mock.ts",
+    "src"
+  ],
+  "sideEffects": [
+    "*.css",
+    "./src/zod.ts"
+  ],
   "scripts": {
     "dev": "vite",
     "look": "vite --config look/vite.config.ts",
@@ -13,11 +32,13 @@
     "test": "node --test 'src/**/*.test.ts'",
     "test:browser": "node --test 'test/*.browser.ts'"
   },
+  "peerDependencies": {
+    "@luminyra/console": "*"
+  },
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/ibm-plex-sans": "5.3.1",
     "@hookform/resolvers": "7.0.18",
-    "@luminyra/console": "github:luminyra/theme#11cd90ac4cdc4d62a9ec91778dc655e7a88d2566&path:/console",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-table": "9.3.1",
@@ -39,7 +60,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/theme": "github:luminyra/theme#11cd90ac4cdc4d62a9ec91778dc655e7a88d2566",
+    "@luminyra/console": "github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573&path:/console",
+    "@luminyra/theme": "github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",

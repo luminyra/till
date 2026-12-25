@@ -1,7 +1,7 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
-import { type StatePart, StateBar } from "@luminyra/console/charts/state-bar";
+import { StateBar } from "@luminyra/console/charts/state-bar";
 import { EntityIcon } from "@luminyra/console/entity-icon";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
@@ -11,6 +11,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Repeat } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { AppFilter } from "@/components/app-filter";
 import { AppName } from "@/components/app-name";
 import { Id, TitleCell } from "@/components/cells";
 import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
@@ -63,7 +64,7 @@ export function Subscriptions() {
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("subscriptions.searchHint")} value={search.q} onChange={set("q")} />}>
           <PickFilter label={t("common.status")} value={search.status} items={options.words("subscriptions.statuses", subscriptionStatuses)} onChange={set("status")} />
-          <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
+          <AppFilter value={search.app} onChange={set("app")} />
           <TextFilter label={t("subscriptions.plan")} value={search.plan} onChange={set("plan")} />
         </Filters>
         <DataTable error={list.error} key={key} columns={cols} rowId={(s) => s.id} loading={list.loading} empty={active ? t("common.noMatches") : t("subscriptions.empty")} pageSize={pageSize} cursor={list.cursor} />
@@ -82,7 +83,7 @@ function States({ app, onPick }: { app?: string; onPick: (status: string) => voi
   const n = (status: string) => data.items.filter((s) => s.status === status).length;
   return (
     <div className="mb-5 rounded-xl border bg-card px-4 py-4 sm:px-5">
-      <StateBar label={t("subscriptions.states")} parts={subscriptionStatuses.map((key) => ({ key, label: label("subscriptions.statuses", key), count: n(key), tone: key === "trialing" ? "ok" : (toneOf(key) as StatePart["tone"]), onOpen: () => onPick(key) }))}>
+      <StateBar label={t("subscriptions.states")} parts={subscriptionStatuses.map((key) => ({ key, label: label("subscriptions.statuses", key), count: n(key), tone: toneOf(key), onOpen: () => onPick(key) }))}>
         <p className="text-sm text-muted-foreground">{t(data.more ? "subscriptions.newest" : "subscriptions.whole", { count: data.items.length })}</p>
       </StateBar>
     </div>

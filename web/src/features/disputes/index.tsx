@@ -11,6 +11,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Clock, MessageSquareWarning, Scale } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { AppFilter } from "@/components/app-filter";
 import { AppName } from "@/components/app-name";
 import { Id } from "@/components/cells";
 import { Filters, PickFilter } from "@luminyra/console/filters";
@@ -20,6 +21,7 @@ import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { useOptions } from "@/hooks/use-options";
 import type { Dispute } from "@/lib/api";
+import { daysLeft } from "@/lib/days";
 import { disputesQuery, pageSize, usePages } from "@/lib/queries";
 
 const route = getRouteApi("/disputes");
@@ -59,7 +61,7 @@ export function Disputes() {
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("common.status")} value={search.state} items={options.words("disputes.states", ["open", "closed"])} onChange={set("state")} />
-          <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
+          <AppFilter value={search.app} onChange={set("app")} />
         </Filters>
         <DataTable error={list.error} key={key} columns={cols} rowId={(d) => d.id} loading={list.loading} empty={active ? t("common.noMatches") : t("disputes.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
@@ -81,21 +83,26 @@ function Standing({ app }: { app?: string }) {
     <Figures columns={3} className="mb-5">
       <Figure icon={Scale} label={t("disputes.figures.open")} loading={q.isPending} value={written(open.length)} sub={app && <AppName app={app} />} />
       <Figure icon={MessageSquareWarning} label={t("disputes.figures.asked")} loading={q.isPending} value={written(asked.length)} tone={asked.length ? "alert" : undefined} sub={t(asked.length ? "disputes.answerAtStripe" : "disputes.figures.noneAsked")} />
-      <Figure icon={Clock} label={t("disputes.figures.next")} loading={q.isPending} value={next ? <When value={next} ago /> : "—"} sub={next && <When value={next} />} />
+      <Figure icon={Clock} label={t("disputes.figures.next")} loading={q.isPending} value={next ? <Left until={next} /> : "—"} sub={next && <When value={next} />} />
     </Figures>
   );
+}
+
+// Left is how many days there are to answer in, the same wherever it stands.
+function Left({ until }: { until: string }) {
+  const { t } = useTranslation();
+  const left = daysLeft(until);
+  return left < 0 ? t("disputes.late") : left === 0 ? t("disputes.today") : t("disputes.left", { count: left });
 }
 
 // Due is when an open dispute must be answered by, and how many days are left
 // while it waits for an answer: one that is answered late is lost.
 function Due({ dispute: d }: { dispute: Dispute }) {
-  const { t } = useTranslation();
   if (!d.open || !d.due_time) return <When value={undefined} />;
-  const left = Math.floor((Date.parse(d.due_time) - Date.now()) / 86_400_000);
   return (
     <span className="flex flex-wrap items-center gap-2 max-sm:justify-end">
       <When value={d.due_time} />
-      {d.status.endsWith("needs_response") && <Badge variant={left < 3 ? "destructive" : "warning"}>{left < 0 ? t("disputes.late") : left === 0 ? t("disputes.today") : t("disputes.left", { count: left })}</Badge>}
+      {d.status.endsWith("needs_response") && <Badge variant={daysLeft(d.due_time) < 3 ? "destructive" : "warning"}><Left until={d.due_time} /></Badge>}
     </span>
   );
 }

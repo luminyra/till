@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useHost } from "@luminyra/console/embed";
 import { DatePicker } from "@luminyra/console/date-picker";
 import { FormField } from "@luminyra/console/form-field";
 import { toDay } from "@luminyra/console/lib/days";
@@ -38,12 +39,13 @@ const schema = z
 export function GrantDialog({ app, customer: of, currencies = [] }: { app?: string; customer?: string; currencies?: string[] }) {
   const { t, i18n } = useTranslation();
   const { me } = useSession();
+  const host = useHost();
   const [open, setOpen] = useState(false);
   const once = useOnce();
   const options = useOptions();
   const known = useId();
   const offered = [...new Set([...currencies, ...me.currencies])];
-  const blank = { app: app ?? me.apps[0] ?? "", customer_id: of ?? "", currency: offered[0] ?? "", amount: "", expires: "", reason: "" };
+  const blank = { app: app ?? me.apps.find((a) => a === host?.app) ?? me.apps[0] ?? "", customer_id: of ?? "", currency: offered[0] ?? "", amount: "", expires: "", reason: "" };
   const form = useForm({ resolver: zodResolver(schema), defaultValues: blank });
   const unit = useWatch({ control: form.control, name: "currency" }).trim().toUpperCase();
   return (
