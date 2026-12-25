@@ -188,7 +188,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		deps.Push = pusher
 	}
 	svc = service.New(deps, serviceConfig(cfg))
-	if err := metrics.watch(ins.MeterProvider(), svc.Attention, svc.Refusals); err != nil {
+	if err := metrics.watch(ins.MeterProvider(), logger, svc.Attention, svc.Refusals); err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
 

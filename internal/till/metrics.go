@@ -3,6 +3,7 @@ package till
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/luminyra/till/internal/domain"
@@ -47,9 +48,14 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 	return &out, nil
 }
 
+// gaugeTimeout bounds what a collection asks the database, well below the 10
+// seconds that Prometheus waits for /metrics by default.
+const gaugeTimeout = 2 * time.Second
+
 // watch has the gauges of what waits for a person be read from the database, at
-// each collection.
-func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) (store.Attention, error), refusals func(context.Context) ([]store.Refusal, error)) error {
+// each collection. While the database does not answer, a collection is without
+// them and has all others.
+func (m *metrics) watch(p metric.MeterProvider, logger *slog.Logger, attention func(context.Context) (store.Attention, error), refusals func(context.Context) ([]store.Refusal, error)) error {
 	meter := p.Meter("github.com/luminyra/till")
 	closures, err := meter.Int64ObservableGauge("till.closures.review", metric.WithUnit("{customer}"),
 		metric.WithDescription("Deleted customers who may still be charged and wait for a person."))
@@ -63,16 +69,22 @@ func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) 
 		return err
 	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, gaugeTimeout)
+		defer cancel()
 		a, err := attention(ctx)
 		if err != nil {
-			return err
+			logger.WarnContext(ctx, "the metrics of what waits for a person cannot be read from the database and are left out",
+				slog.Any("metrics", []string{"till.closures.review", "till.disputes.due", "till.refunds.due", "till.provider.key_refused"}), slog.Any("error", err))
+			return nil
 		}
 		o.ObserveInt64(closures, a.Closures)
 		o.ObserveInt64(due, a.DisputesDue)
 		o.ObserveInt64(refunds, a.RefundsDue)
 		list, err := refusals(ctx)
 		if err != nil {
-			return err
+			logger.WarnContext(ctx, "the metric of refused keys cannot be read from the database and is left out",
+				slog.Any("metrics", []string{"till.provider.key_refused"}), slog.Any("error", err))
+			return nil
 		}
 		for _, p := range domain.Providers {
 			seconds := int64(0)
