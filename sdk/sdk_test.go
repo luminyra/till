@@ -107,7 +107,7 @@ func TestClient(t *testing.T) {
 }
 
 func message(t event.Type, data any) []byte {
-	b, _ := json.Marshal(map[string]any{"id": "evt", "type": t, "app": "shop", "time": time.Now(), "data": data})
+	b, _ := json.Marshal(map[string]any{"type": t, "timestamp": time.Now(), "data": data})
 	return b
 }
 
@@ -223,7 +223,7 @@ func TestEvents(t *testing.T) {
 	if r.got[len(r.got)-1] != "succeeded:m1:pay_1" {
 		t.Fatalf("dove %v", r.got)
 	}
-	if till.Subjects("") != "till.events.>" || till.Subjects("x") != "x.>" || till.Subject("", "shop") != "till.events.shop.>" || till.Subject("p", "a") != "p.a.>" {
+	if till.Subjects("", "") != "till.events.>" || till.Subjects("x", "") != "x.>" || till.Subjects("", "shop") != "till.events.shop.>" || till.Subjects("p", "a") != "p.a.>" {
 		t.Fatal("subjects")
 	}
 }
@@ -244,13 +244,13 @@ func TestConsumer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = consumer.Close() })
-	body := message(event.PaymentSucceeded, event.PaymentData{Payment: event.Payment{ID: "pay_9", Amount: 500}})
+	body := message(event.PaymentSucceeded, event.PaymentData{AppID: "shop", UserID: "ada", Payment: event.Payment{ID: "pay_9", Amount: 500}})
 	if err := broker.Publish(t.Context(), dove.Message{ID: "evt_9", Topic: topic, Key: "pay_9", Payload: body}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case m := <-got:
-		if m.ID != "evt_9" || m.Data.Payment.Amount != 500 || m.App != "shop" {
+		if m.ID != "evt_9" || m.Data.Payment.Amount != 500 || m.Data.AppID != "shop" || m.Data.UserID != "ada" {
 			t.Fatalf("message %+v", m)
 		}
 	case <-time.After(5 * time.Second):
