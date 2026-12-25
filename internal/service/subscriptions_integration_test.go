@@ -382,7 +382,9 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	got = e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubCanceled)
 	want(t, "cancel at period end", got.CancelAtPeriodEnd, false)
-	want(t, "last event", e.events("shop")[len(e.events("shop"))-1], "subscription.canceled")
+	// Its last invoice charges what the change of plan added.
+	last := e.events("shop")
+	want(t, "last events", slices.Equal(last[len(last)-2:], []string{"subscription.canceled", "invoice.paid"}), true)
 	_, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID())
 	wantErr(t, "resume an ended one", err, domain.ErrSubscriptionEnded)
 	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "pro", "k3")

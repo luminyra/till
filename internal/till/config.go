@@ -28,6 +28,9 @@ type Config struct {
 	// Auth checks the access tokens of the apps' users. Without an issuer,
 	// only backends, with their till keys, may call.
 	Auth Auth `toml:"auth" env:"AUTH"`
+	// Ward says how till hears of the users and machines that ward deletes,
+	// whom it stops charging.
+	Ward Ward `toml:"ward" env:"WARD"`
 	// Stripe is the one Stripe account that takes the payments of the
 	// flows payment_intent and checkout, and bills the subscriptions. It
 	// may be left out when another provider is configured.
@@ -168,6 +171,50 @@ type Auth struct {
 	GatewaySecrets []string        `toml:"gateway_secrets" env:"GATEWAY_SECRETS" secret:"true"`
 }
 
+// Ward is how till hears of the users and machines that ward deletes. Turn on
+// either way, or both: an event that comes twice is acted on once.
+type Ward struct {
+	// Events are ward's events over NATS JetStream.
+	Events WardEvents `toml:"events" env:"EVENTS"`
+	// Webhook receives ward's webhooks on the internal listener.
+	Webhook WardWebhook `toml:"webhook" env:"WEBHOOK"`
+	// Origin is ward's HTTP address, such as inside the cluster, where
+	// "till customer close" asks who was deleted. Empty means auth.issuer.
+	Origin string `toml:"origin" env:"ORIGIN"`
+	// SecretKeys are the apps' sk_ secret keys at ward, by app ID, which it
+	// asks with. The till that serves does not use them.
+	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
+}
+
+// WardEvents reads user.deleted and machine.deleted from ward's stream.
+type WardEvents struct {
+	Enabled bool `toml:"enabled" env:"ENABLED"`
+	// NATS is ward's NATS. till connects in the background, so that it
+	// starts without it.
+	NATS dovenats.Connection `toml:"nats" env:"NATS"`
+	// Stream is ward's stream, and SubjectPrefix its nats.subject_prefix.
+	Stream        string `toml:"stream" env:"STREAM" default:"WARD_EVENTS"`
+	SubjectPrefix string `toml:"subject_prefix" env:"SUBJECT_PREFIX" default:"ward.events"`
+	// Group names the durable consumer that till's replicas share.
+	Group string `toml:"group" env:"GROUP" default:"till"`
+}
+
+// WardWebhook receives ward's webhooks, for a deployment where till does not
+// reach ward's NATS.
+type WardWebhook struct {
+	// Path is where ward posts, on the internal listener.
+	Path string `toml:"path" env:"PATH" default:"/hooks/ward"`
+	// Secrets are the whsec_ secrets of webhooks that take the events of
+	// every app till serves.
+	Secrets []string `toml:"secrets" env:"SECRETS" secret:"true"`
+	// AppSecrets are the whsec_ secrets of each app's own webhooks, by app
+	// ID.
+	AppSecrets map[string][]string `toml:"app_secrets" secret:"true"`
+}
+
+// Configured reports whether there is a secret.
+func (w WardWebhook) Configured() bool { return len(w.Secrets)+len(w.AppSecrets) > 0 }
+
 // Stripe is the Stripe account.
 type Stripe struct {
 	// SecretKey is the account's secret key, sk_live_ or sk_test_, or a
@@ -293,8 +340,8 @@ type Admin struct {
 // Enabled reports whether the console may call.
 func (a Admin) Enabled() bool { return a.ConsoleApp != "" }
 
-// Internal serves /metrics, /livez, /readyz and /reconciliations, for the
-// cluster alone.
+// Internal serves /metrics, /livez, /readyz, /reconciliations and /closures,
+// and takes ward's webhooks, for the cluster alone.
 type Internal struct {
 	Addr     string `toml:"addr" env:"ADDR" default:":9100"`
 	Disabled bool   `toml:"disabled" env:"DISABLED"`

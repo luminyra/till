@@ -136,6 +136,24 @@ CREATE TABLE IF NOT EXISTS stripe_customers (
 	PRIMARY KEY (app, customer)
 );
 
+-- The customers whom ward deleted. Nothing is sold to them any more, and
+-- until settled_at is set till goes on ending at the providers what could
+-- still charge them. review_since is set while that takes a person: Stripe does
+-- not have what till believes to be open there.
+CREATE TABLE IF NOT EXISTS customer_closures (
+	app             TEXT NOT NULL,
+	customer        TEXT NOT NULL,
+	deleted_at      TIMESTAMPTZ NOT NULL,
+	closed_at       TIMESTAMPTZ NOT NULL,
+	attempts        INTEGER NOT NULL DEFAULT 0,
+	next_attempt_at TIMESTAMPTZ NOT NULL,
+	last_error      TEXT NOT NULL DEFAULT '',
+	review_since    TIMESTAMPTZ NULL,
+	settled_at      TIMESTAMPTZ NULL,
+	PRIMARY KEY (app, customer)
+);
+CREATE INDEX IF NOT EXISTS customer_closures_due ON customer_closures (next_attempt_at) WHERE settled_at IS NULL;
+
 -- The account token of each customer of an app who buys in the App Store:
 -- the UUID that the app gives to a purchase and that Apple's transactions
 -- carry back.

@@ -45,6 +45,7 @@ var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"TILL_INSUFFICIENT_CREDIT":  trans.FailedPrecondition,
 	"TILL_SPEND_CLOSED":         trans.FailedPrecondition,
 	"TILL_SUBSCRIPTION_ENDED":   trans.FailedPrecondition,
+	"TILL_CUSTOMER_DELETED":     trans.FailedPrecondition,
 	"TILL_STRIPE_UNAVAILABLE":   trans.Unavailable,
 	"TILL_STRIPE_REJECTED":      trans.FailedPrecondition,
 	"TILL_PROVIDER_UNAVAILABLE": trans.Unavailable,

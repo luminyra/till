@@ -184,12 +184,32 @@ type Invoice struct {
 	PeriodEnd   int64 `json:"-"`
 	Created     int64 `json:"created"`
 	PaidAt      int64 `json:"-"`
+	// Reason is why it was made, such as subscription_cycle for a period.
+	Reason string `json:"billing_reason"`
+	// lines are the periods that it bills, apart from what changes in the
+	// middle of a period add.
+	lines []period
 	// ClientSecret confirms the PaymentIntent that pays it, when its
 	// confirmation_secret is expanded.
 	ClientSecret string `json:"-"`
 	// PaymentIntent is the PaymentIntent that paid it, or else the latest
 	// one that tried, when its payments are expanded.
 	PaymentIntent string `json:"-"`
+}
+
+type period struct{ start, end int64 }
+
+// Bills reports whether the invoice is for a subscription's period from start
+// to end, rather than for a change within it.
+func (inv Invoice) Bills(start, end int64) bool {
+	for _, l := range inv.lines {
+		if l.start <= start && l.end >= end {
+			return true
+		}
+	}
+	// Stripe lists the first ten lines with an invoice, and those that begin
+	// a period may come after them.
+	return (inv.Reason == "subscription_create" || inv.Reason == "subscription_cycle") && inv.Created >= start && inv.Created < end
 }
 
 // UnmarshalJSON reads an invoice, in the shape of current API versions or
@@ -217,6 +237,15 @@ func (inv *Invoice) UnmarshalJSON(data []byte) error {
 					Start int64 `json:"start"`
 					End   int64 `json:"end"`
 				} `json:"period"`
+				Proration bool `json:"proration"`
+				Parent    *struct {
+					SubscriptionItemDetails *struct {
+						Proration bool `json:"proration"`
+					} `json:"subscription_item_details"`
+					InvoiceItemDetails *struct {
+						Proration bool `json:"proration"`
+					} `json:"invoice_item_details"`
+				} `json:"parent"`
 			} `json:"data"`
 		} `json:"lines"`
 		StatusTransitions struct {
@@ -246,6 +275,16 @@ func (inv *Invoice) UnmarshalJSON(data []byte) error {
 	inv.PeriodStart, inv.PeriodEnd = raw.PeriodStart, raw.PeriodEnd
 	if len(raw.Lines.Data) > 0 && raw.Lines.Data[0].Period.End != 0 {
 		inv.PeriodStart, inv.PeriodEnd = raw.Lines.Data[0].Period.Start, raw.Lines.Data[0].Period.End
+	}
+	for _, l := range raw.Lines.Data {
+		prorated := l.Proration
+		if p := l.Parent; p != nil {
+			prorated = prorated || p.SubscriptionItemDetails != nil && p.SubscriptionItemDetails.Proration ||
+				p.InvoiceItemDetails != nil && p.InvoiceItemDetails.Proration
+		}
+		if !prorated && l.Period.End != 0 {
+			inv.lines = append(inv.lines, period{l.Period.Start, l.Period.End})
+		}
 	}
 	inv.PaidAt = raw.StatusTransitions.PaidAt
 	if raw.ConfirmationSecret != nil {

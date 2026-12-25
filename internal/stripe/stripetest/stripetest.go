@@ -39,6 +39,8 @@ const (
 	// CardEUR pays, settled in another currency than the payment's: its
 	// balance transaction is in EUR.
 	CardEUR = "pm_card_settle_eur"
+	// BankDebit is processed for days, until Settle.
+	BankDebit = "pm_usBankAccount_processing"
 )
 
 // SecretKey is the key the fake takes.
@@ -86,6 +88,7 @@ type Server struct {
 	customers map[string]*customer
 	subs      map[string]*subscription
 	invoices  map[string]*invoice
+	items     []*invoiceItem
 }
 
 // Request is a request the fake received.
@@ -359,6 +362,20 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 		s.updateSubscription(w, parts[2], form)
 	case method == http.MethodDelete && len(parts) == 3 && parts[1] == "subscriptions":
 		s.cancelSubscription(w, parts[2], form["expand[]"])
+	case method == http.MethodGet && path == "/v1/subscriptions":
+		s.listSubscriptions(w, form)
+	case method == http.MethodGet && path == "/v1/checkout/sessions":
+		s.listSessions(w, form)
+	case method == http.MethodGet && path == "/v1/invoices":
+		s.listInvoices(w, form)
+	case method == http.MethodPost && len(parts) == 3 && parts[1] == "invoices":
+		s.updateInvoice(w, parts[2], form)
+	case method == http.MethodPost && len(parts) == 4 && parts[1] == "invoices" && parts[3] == "void":
+		s.voidInvoice(w, parts[2])
+	case method == http.MethodGet && path == "/v1/invoiceitems":
+		s.listInvoiceItems(w, form)
+	case method == http.MethodDelete && len(parts) == 3 && parts[1] == "invoiceitems":
+		s.deleteInvoiceItem(w, parts[2])
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "invoices":
 		s.getInvoice(w, parts[2], form["expand[]"])
 	case method == http.MethodGet && path == "/v1/invoice_payments":
@@ -467,7 +484,7 @@ func (s *Server) cancelIntent(w http.ResponseWriter, piID string) {
 		missing(w, "payment_intent", piID)
 		return
 	}
-	if pi.Status == stripe.Succeeded || pi.Status == stripe.Canceled {
+	if pi.Status == stripe.Succeeded || pi.Status == stripe.Canceled || pi.Status == stripe.Processing {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "payment_intent_unexpected_state",
 			"You cannot cancel this PaymentIntent because it has a status of "+pi.Status+".")
 		return
@@ -506,6 +523,8 @@ func (s *Server) pay(pi *intent, method string) {
 			"message": "Your card was declined."}
 	case CardThreeDS:
 		pi.Status = stripe.RequiresAction
+	case BankDebit:
+		pi.Status = stripe.Processing
 	default:
 		currency := pi.Currency
 		if method == CardEUR {

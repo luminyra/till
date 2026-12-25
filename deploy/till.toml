@@ -39,6 +39,21 @@ user_selectable = true  # users may buy it themselves
 [auth]
 issuer = "https://auth.example.com"  # ward; leave out to serve backends only
 
+# The users and machines that ward deletes, whom till then stops charging: over
+# ward's NATS, by its webhook, or both. With neither, till goes on charging.
+[ward.events]
+enabled = true
+nats = { url = "nats://localhost:4222" }
+
+# ward posts to http://till:9100/hooks/ward, on the internal listener:
+#   [ward.webhook]
+#   secrets = ["whsec_..."]
+
+# "till customer close" asks ward which customers were deleted without till
+# hearing of it, with a secret key of each app. Nothing else uses the keys.
+#   [ward]
+#   secret_keys = { shop = "sk_..." }
+
 # The API of the web console in web/, for operators who sign in at ward with
 # an app of its own. Without console_app it is off.
 #   [admin]

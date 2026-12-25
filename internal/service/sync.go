@@ -61,7 +61,7 @@ func (s *Service) applyIntent(ctx context.Context, pi stripe.PaymentIntent) (dom
 	p, err := s.cmd.applyIntent.Handle(ctx, ApplyIntent{Intent: intentState(pi), Payment: pi.Metadata["till_payment"]})
 	if err == nil && p.Status == domain.Canceled && pi.Status != stripe.Canceled && pi.Status != stripe.Succeeded {
 		// Canceled here while it was being made at Stripe.
-		if _, cerr := s.stripe.CancelPaymentIntent(ctx, pi.ID, stripeKey(p.ID(), "cancel")); cerr != nil {
+		if _, cerr := s.stripe.CancelPaymentIntent(ctx, pi.ID, ""); cerr != nil {
 			s.log.WarnContext(ctx, "intent of a canceled payment not canceled", slog.String("payment", p.ID()), slog.Any("error", cerr))
 		}
 	}
@@ -153,7 +153,7 @@ func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (
 		return p, err
 	}
 	if p.Status == domain.Canceled && cs.Status == "open" {
-		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, stripeKey(p.ID(), "expire")); err != nil {
+		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
 			s.log.WarnContext(ctx, "session of a canceled payment not expired", slog.String("payment", p.ID()), slog.Any("error", err))
 		}
 	}
@@ -299,7 +299,7 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 		case errors.Is(err, domain.ErrUnsupported):
 			// Of a provider no longer configured: nothing to ask.
 			s.log.WarnContext(ctx, "payment of a provider that is not configured", slog.String("payment", p.ID()), slog.String("provider", string(p.Provider)))
-		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrProviderRejected):
+		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrProviderRejected) && !errors.Is(err, domain.ErrCustomerDeleted):
 			errs = append(errs, err)
 		}
 	}
