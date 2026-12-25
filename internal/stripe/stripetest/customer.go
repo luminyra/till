@@ -41,8 +41,21 @@ func (s *Server) collect(sub *subscription) int64 {
 	return sum
 }
 
-func writeList(w http.ResponseWriter, path string, data []any) {
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "url": path, "data": data, "has_more": false})
+// writeList answers with the page of a list that form asks for. data is by ID.
+func writeList(w http.ResponseWriter, path string, form url.Values, data map[string]any) {
+	ids := slices.Sorted(maps.Keys(data))
+	if after := form.Get("starting_after"); after != "" {
+		ids = ids[slices.Index(ids, after)+1:]
+	}
+	limit, err := strconv.Atoi(form.Get("limit"))
+	if err != nil || limit < 1 || limit > 100 {
+		limit = 10
+	}
+	page := []any{}
+	for _, id := range ids[:min(limit, len(ids))] {
+		page = append(page, data[id])
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "url": path, "data": page, "has_more": len(ids) > limit})
 }
 
 // hasCustomer answers a list of the things of a customer whom Stripe does not
@@ -99,26 +112,61 @@ func (s *Server) listSubscriptions(w http.ResponseWriter, form url.Values) {
 	if !s.hasCustomer(w, form) {
 		return
 	}
-	data := []any{}
+	data := map[string]any{}
 	for _, sub := range s.subs {
-		if sub.customer == form.Get("customer") && sub.status != stripe.SubCanceled && sub.status != stripe.SubIncompleteExpired {
-			data = append(data, s.subscriptionView(sub, nil))
+		ended := sub.status == stripe.SubCanceled || sub.status == stripe.SubIncompleteExpired
+		if sub.customer == form.Get("customer") && (!ended || form.Get("status") == "all") {
+			data[sub.id] = s.subscriptionView(sub, nil)
 		}
 	}
-	writeList(w, "/v1/subscriptions", data)
+	writeList(w, "/v1/subscriptions", form, data)
 }
 
 func (s *Server) listSessions(w http.ResponseWriter, form url.Values) {
 	if !s.hasCustomer(w, form) {
 		return
 	}
-	data := []any{}
+	data := map[string]any{}
 	for _, cs := range s.sessions {
-		if cs.customer == form.Get("customer") && cs.Status == form.Get("status") {
-			data = append(data, cs)
+		if cs.customer == form.Get("customer") && (!form.Has("status") || cs.Status == form.Get("status")) {
+			data[cs.ID] = cs
 		}
 	}
-	writeList(w, "/v1/checkout/sessions", data)
+	writeList(w, "/v1/checkout/sessions", form, data)
+}
+
+func (s *Server) listRefunds(w http.ResponseWriter, form url.Values) {
+	data := map[string]any{}
+	for _, rf := range s.refunds {
+		if !form.Has("payment_intent") || rf.PaymentIntent == form.Get("payment_intent") {
+			data[rf.ID] = rf
+		}
+	}
+	writeList(w, "/v1/refunds", form, data)
+}
+
+// Lose has the requests to paths with prefix that change something be done, and
+// their answers be lost, until Recover. It goes on, as Go's transport sends a
+// request with an idempotency key again by itself.
+func (s *Server) Lose(prefix string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lost = append(s.lost, prefix)
+}
+
+// SetRefundStatus sets the status that new refunds take.
+func (s *Server) SetRefundStatus(status string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.RefundStatus = status
+}
+
+// ForgetKeys forgets the idempotency keys, as Stripe may after 24 hours: a
+// request that is sent again is done again.
+func (s *Server) ForgetKeys() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.idempotent)
 }
 
 func (s *Server) listInvoices(w http.ResponseWriter, form url.Values) {
@@ -131,13 +179,13 @@ func (s *Server) listInvoices(w http.ResponseWriter, form url.Values) {
 	for _, e := range form["expand[]"] {
 		nested = append(nested, strings.TrimPrefix(e, "data."))
 	}
-	data := []any{}
+	data := map[string]any{}
 	for _, inv := range s.invoices {
 		if matches("customer", inv.customer) && matches("subscription", inv.subscription) && matches("status", inv.status) && inv.created >= since {
-			data = append(data, s.invoiceView(inv, nested))
+			data[inv.id] = s.invoiceView(inv, nested)
 		}
 	}
-	writeList(w, "/v1/invoices", data)
+	writeList(w, "/v1/invoices", form, data)
 }
 
 func (s *Server) updateInvoice(w http.ResponseWriter, invID string, form url.Values) {
@@ -178,13 +226,13 @@ func (s *Server) listInvoiceItems(w http.ResponseWriter, form url.Values) {
 	if !s.hasCustomer(w, form) {
 		return
 	}
-	data := []any{}
+	data := map[string]any{}
 	for _, i := range s.items {
 		if i.customer == form.Get("customer") {
-			data = append(data, map[string]any{"id": i.id, "object": "invoiceitem", "amount": i.amount, "customer": i.customer, "invoice": nil})
+			data[i.id] = map[string]any{"id": i.id, "object": "invoiceitem", "amount": i.amount, "customer": i.customer, "invoice": nil}
 		}
 	}
-	writeList(w, "/v1/invoiceitems", data)
+	writeList(w, "/v1/invoiceitems", form, data)
 }
 
 func (s *Server) deleteInvoiceItem(w http.ResponseWriter, itemID string) {
@@ -274,5 +322,5 @@ func (s *Server) PendingItems() int {
 func (s *Server) Recover() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.failures = nil
+	s.failures, s.lost = nil, nil
 }

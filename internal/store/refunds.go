@@ -115,12 +115,30 @@ func (s *Store) Refunds(ctx context.Context, paymentID string) ([]domain.Refund,
 	return s.refunds(ctx, `SELECT `+refundColumns+` FROM refunds WHERE payment_id = @p ORDER BY created_at, id`, cask.Args{"p": paymentID})
 }
 
-// RefundsToCheck returns pending refunds whose last look at Stripe is older
-// than checkedBefore.
-func (s *Store) RefundsToCheck(ctx context.Context, checkedBefore time.Time, limit int) ([]domain.Refund, error) {
-	return s.refunds(ctx, `SELECT `+refundColumns+` FROM refunds WHERE status = 'pending'
+// PendingRefund is a refund with the provider of its payment.
+type PendingRefund struct {
+	domain.Refund
+	Provider domain.Provider
+}
+
+// RefundsToCheck returns pending refunds whose last look at their provider is
+// older than checkedBefore, oldest look first.
+func (s *Store) RefundsToCheck(ctx context.Context, checkedBefore time.Time, limit int) ([]PendingRefund, error) {
+	rows, err := s.db.List[struct {
+		refundRow
+		Provider domain.Provider `db:"provider"`
+	}](ctx, `SELECT `+refundColumns+`, (SELECT provider FROM payments p WHERE p.id = refunds.payment_id) AS provider
+		FROM refunds WHERE status = 'pending'
 		AND COALESCE(checked_at, created_at) < @checked ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
 		cask.Args{"checked": checkedBefore, "limit": limit})
+	if err != nil {
+		return nil, errs.Wrap(err, "till: list refunds")
+	}
+	out := make([]PendingRefund, len(rows))
+	for i, r := range rows {
+		out[i] = PendingRefund{Refund: r.refund(), Provider: r.Provider}
+	}
+	return out, nil
 }
 
 // RecordEvent notes a provider's event, or notification, as received and

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/luminyra/conf/stored"
+	"github.com/luminyra/till/internal/alipay"
 	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
@@ -95,7 +96,7 @@ func (s *Service) SaveChannel(ctx context.Context, op Operator, c SaveChannel) e
 			if !exists {
 				ch = Channel{Provider: c.Provider, CreateTime: s.now()}
 			}
-			return s.write(ctx, op, ch, c.Enabled, next, account)
+			return s.write(ctx, op, ch, c.Enabled, next, account, ActionSaveProvider, nil)
 		}, nil
 	})
 }
@@ -161,6 +162,10 @@ func (s *Service) verify(ctx context.Context, of domain.Provider, values map[str
 	}
 	a, err := o.Verify(ctx)
 	if err == nil {
+		if _, set := all.Find(of); !set {
+			// Payments may be older than the settings in the database.
+			return a, s.holds(ctx, o, a, all)
+		}
 		return a, nil
 	}
 	name := Names[of]
@@ -176,10 +181,50 @@ func (s *Service) verify(ctx context.Context, of domain.Provider, values map[str
 		return a, domain.InvalidField("secret_key", "Stripe says that this key is of the other mode, test or live, than it looks.")
 	case refused && of == domain.Stripe:
 		return a, domain.InvalidField("secret_key", "Stripe does not take this key. A restricted key needs to read the account and the balance.")
+	case refused && of == domain.Alipay:
+		return a, domain.InvalidField("private_key", "Alipay does not take what is signed with this key. Check that the application ID is right, and that Alipay has the public key of this private key.")
+	case refused && of == domain.WeChatPay:
+		return a, domain.InvalidField("private_key", "WeChat Pay does not take what is signed with this key. Check the merchant ID and that the serial number is that of this key's certificate.")
+	case errors.Is(err, alipay.ErrUnsigned):
+		return a, domain.InvalidField("public_key", "The answer is not signed with this key of Alipay's. Enter Alipay's public key, not the application's.")
 	case refused || final:
 		return a, domain.Fail(domain.ErrInvalid, name+" does not take these settings. Check the IDs and the keys.", "%s refused: %v", of, err)
 	}
 	return a, domain.Fail(domain.ErrProviderUnavailable, name+" could not be asked, or its answer could not be trusted, so nothing was saved. Check the address and the keys, or try again.", "%s: %v", of, err)
+}
+
+// holds fails when a provider does not know what is recorded with it under the
+// account that it is about to be set up with: that is another one's then, and
+// would be taken for test data, or for real.
+func (s *Service) holds(ctx context.Context, o providers.Opened, a providers.Account, all Everything) error {
+	samples, err := s.Store.Samples(ctx, o.Provider)
+	if err != nil {
+		return err
+	}
+	for _, x := range samples {
+		app, _ := all.App(x.App)
+		var ok bool
+		switch {
+		case o.Provider == domain.AppStore && app.BundleID == "":
+			continue // nothing to ask with.
+		case x.StripeSubscription != "":
+			ok, err = o.HasSubscription(ctx, x.StripeSubscription)
+		case o.Provider == domain.Stripe:
+			ok, err = o.HasPayment(ctx, "", x.StripePaymentIntent)
+		case o.Provider == domain.AppStore:
+			ok, err = o.HasPayment(ctx, app.BundleID, x.Trade)
+		default:
+			ok, err = o.HasPayment(ctx, "", x.ID)
+		}
+		if err != nil {
+			return domain.Fail(domain.ErrProviderUnavailable, Names[o.Provider]+" could not be asked for a payment that till has, so nothing was saved. Try again.", "%s: %s: %v", o.Provider, x.ID, err)
+		}
+		if !ok {
+			return domain.Fail(domain.ErrAccountInUse, "till has payments that "+describe(a)+" does not know, such as "+x.ID+
+				". They were made at another account, or in the other mode, test or live. Use the key that they were made with.", "%s does not have %s", o.Provider, x.ID)
+		}
+	}
+	return nil
 }
 
 // Names are what the providers are called.
@@ -189,11 +234,12 @@ var Names = map[domain.Provider]string{
 
 // write stores settings that were verified as the next version of ch, in the
 // transaction of ctx.
-func (s *Service) write(ctx context.Context, op Operator, ch Channel, enabled bool, next stored.Applied, account providers.Account) error {
+func (s *Service) write(ctx context.Context, op Operator, ch Channel, enabled bool, next stored.Applied, account providers.Account, action string, more map[string]any) error {
 	if err := s.bind(ctx, ch.Provider, account); err != nil {
 		return err
 	}
 	attrs := map[string]any{"fields": strings.Join(next.Changed, ", "), "account": account.ID, "live": account.Live}
+	maps.Copy(attrs, more)
 	if ch.Enabled != enabled {
 		attrs["enabled"] = enabled
 	}
@@ -215,7 +261,7 @@ func (s *Service) write(ctx context.Context, op Operator, ch Channel, enabled bo
 	if err := s.Store.PruneChannelVersions(ctx, ch.Provider, KeepVersions); err != nil {
 		return err
 	}
-	return s.record(ctx, op, Stream, ActionSaveProvider, ResourceProvider, string(ch.Provider), attrs)
+	return s.record(ctx, op, Stream, action, ResourceProvider, string(ch.Provider), attrs)
 }
 
 // bind notes the account that a provider is set up with. An account that is
@@ -305,8 +351,31 @@ func (s *Service) SwitchChannel(ctx context.Context, op Operator, p domain.Provi
 	})
 }
 
+// restoredOverlap is how long Stripe's signing secret of now is still taken after
+// an earlier version with another one was restored.
+const restoredOverlap = 24 * time.Hour
+
+// restored returns the settings of an earlier version with Stripe's signing
+// secret of now as the one before it, so that the events that Stripe goes on
+// signing with it are taken for a while. ok is false for a version that signs
+// alike, or goes to another server.
+func (s *Service) restored(now Configured, v Version) (next stored.Applied, ok bool) {
+	if now.Provider != domain.Stripe || now.Version.Plain["base_url"] != v.Plain["base_url"] {
+		return next, false
+	}
+	have, err := now.Version.Secrets(s.Secrets, now.Version.Binding())
+	then, err2 := v.Secrets(s.Secrets, v.Binding())
+	if err != nil || err2 != nil || v.Plain == nil || have[signing] == "" || have[signing] == then[signing] {
+		return next, false
+	}
+	next = stored.Applied{Plain: maps.Clone(v.Plain), Secrets: then, Changed: []string{signing}}
+	next.Plain[signingUntil], next.Secrets[signingOld] = s.now().Add(restoredOverlap).Format(time.RFC3339), have[signing]
+	return next, true
+}
+
 // RollbackChannel makes an earlier version of a provider's settings live again,
-// if the provider still takes it.
+// if the provider still takes it. When that changes Stripe's signing secret, the
+// one of now is taken for another day, with a new version that has both.
 func (s *Service) RollbackChannel(ctx context.Context, op Operator, p domain.Provider, version int) error {
 	return s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
 		now, ok := all.Find(p)
@@ -327,6 +396,11 @@ func (s *Service) RollbackChannel(ctx context.Context, op Operator, p domain.Pro
 		account, err := s.verify(ctx, p, values, all)
 		if err != nil {
 			return nil, err
+		}
+		if next, ok := s.restored(now, v); ok {
+			return func(ctx context.Context) error {
+				return s.write(ctx, op, now.Channel, now.Enabled, next, account, ActionRollbackProvider, map[string]any{"restored": version, "previous": now.Live})
+			}, nil
 		}
 		return func(ctx context.Context) error {
 			if err := s.bind(ctx, p, account); err != nil {

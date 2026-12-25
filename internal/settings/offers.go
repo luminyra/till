@@ -120,7 +120,7 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 	if exists {
 		last = now.Prices[0]
 	}
-	repriced := !exists || last.StripePrice != c.StripePrice || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts)
+	repriced := !exists || last.Err != nil || last.StripePrice != c.StripePrice || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts)
 	next := PlanPrice{Version: last.Version + 1, StripePrice: c.StripePrice, AppStoreProducts: c.AppStoreProducts, CreateTime: s.now(), CreatedBy: op.Name}
 	if repriced && c.StripePrice != "" {
 		for _, p := range all.Plans {
@@ -138,7 +138,7 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 	fields := differs(map[string]bool{
 		"name": now.Name != c.Name, "trial_days": now.TrialDays != c.TrialDays, "user_selectable": now.UserSelectable != c.UserSelectable,
 		"on_sale": now.OnSale != c.OnSale, "stripe_price": last.StripePrice != c.StripePrice,
-		"app_store_products": !slices.Equal(last.AppStoreProducts, c.AppStoreProducts),
+		"app_store_products": last.Err != nil || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts),
 	})
 	if exists && len(fields) == 0 {
 		return nil, nil
@@ -319,7 +319,7 @@ func (s *Service) planPack(op Operator, c SavePack, all Everything) (func(contex
 		AppStoreProducts: c.AppStoreProducts, CreateTime: s.now(), CreatedBy: op.Name}
 	priced := map[string]bool{
 		"amount": last.Amount != c.Amount, "currency": last.Currency != c.Currency, "credit": last.Credit != c.Credit,
-		"credit_currency": last.CreditCurrency != c.CreditCurrency, "app_store_products": !slices.Equal(last.AppStoreProducts, c.AppStoreProducts),
+		"credit_currency": last.CreditCurrency != c.CreditCurrency, "app_store_products": last.Err != nil || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts),
 	}
 	fields := differs(priced)
 	repriced := !exists || len(fields) > 0

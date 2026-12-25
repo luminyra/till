@@ -36,7 +36,7 @@ COMMIT;
 From a till of `main` that has `customer_closures` already, or after the SQL above, move the providers and apps into the database. **till no longer takes `[[apps]]`, `[stripe]`, `[alipay]`, `[wechatpay]`, `[appstore]`, `ward.secret_keys` and `webhooks.allow_private_networks`.**
 
 1. Stop till, and back up the database and `till.toml`.
-2. Run the SQL below. It only adds tables.
+2. Run the SQL below. It adds tables and a column.
 3. Keep the old file as `old.toml`. In the new `till.toml`, leave those settings out, and set `secrets.key` or `secrets.key_file` with what `till keygen` prints, `http.public_url`, and, for fakes or internal webhooks, `channels.allow_networks`.
 4. `till import old.toml -config till.toml` asks the providers whose accounts the keys are of, and says what it would move. The providers, also fakes, have to be up. Run it again with `-yes`. It moves all or nothing, once.
 5. Start till. Backends keep their `till_sk_` keys.
@@ -95,7 +95,10 @@ CREATE TABLE provider_accounts (
   simulated BOOLEAN NOT NULL,
   name      TEXT NOT NULL DEFAULT '',
   used      BOOLEAN NOT NULL DEFAULT false,
-  bound_at  TIMESTAMPTZ NOT NULL
+  bound_at  TIMESTAMPTZ NOT NULL,
+  refused_since   TIMESTAMPTZ NULL,
+  refused_at      TIMESTAMPTZ NULL,
+  refused_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE plans (
@@ -160,7 +163,9 @@ CREATE TABLE settings_revision (
 );
 INSERT INTO settings_revision (revision) VALUES (1);
 
-UPDATE cask_migrations SET checksum = 'ade158820d61285e08e76baed2bc8dc1af92abe8ade928b37cc4f284959d089f' WHERE version = 1;
+ALTER TABLE subscription_changes ADD COLUMN applied_at TIMESTAMPTZ NULL;
+
+UPDATE cask_migrations SET checksum = 'b7c3363d751a9a42352c9083af47936de91656d18e5c6d7f848b7638220c83d6' WHERE version = 1;
 
 COMMIT;
 ```
@@ -182,6 +187,8 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 - The console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages, a card for bridge's first page, and what till knows of one customer. By itself it works as before.
 - **The payment providers, the apps, their plans and packs are set up in the console,** and kept in the database: see [Setting till up](README.md#setting-till-up). A change holds for every replica within about a second, without a restart. Provider secrets are sealed with the key of `[secrets]` and never shown again. till asks a provider whose account a key is of, and whether money moves, before it saves it. A provider stays with the account that payments are recorded at, and test accounts are never mixed with live ones. Every save is a version that can be restored.
 - Another price of a plan or a pack is a new version: subscriptions keep the price they have, and what was paid for in the App Store credits what it did at the time. Plans and packs can be taken off sale. The console compares the plans with their prices at Stripe.
+- The console and the log say when a provider refuses till's key, since when, and how much waits for another; after an hour the log has it as an error. The metric `till.provider.key_refused` has it in seconds, by provider.
+- The console's overview shows the deleted customers who may still be charged and wait for a person, and the disputes whose evidence is due within three days, with what to do. The metrics `till.closures.review` and `till.disputes.due` count them.
 - The role `till.settings`, `admin.settings_roles`, may change these settings. It is apart from `till.admin`, which refunds and grants credit.
 - `till import` moves the settings of an old configuration file into the database, `till keygen` makes a key for `[secrets]`, and `till test-data delete` empties a till that took no real money before it goes live.
 - The console says on every page which providers take no real money: those with a test key, a sandbox or a fake. `GET /v1/me` of the admin API lists them as `test_providers`, and till warns of them when it starts.
@@ -198,6 +205,9 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Changed
 
+- The poller looks at what a provider did not answer for in turn, so that however many payments and refunds wait for one provider, those of the others get theirs. A payment or a subscription that is given up after `payments.abandon_after` waits for a look at the provider first.
+- A day is no longer reconciled as `ok` while the settings of a provider that is set up cannot be used: it has the problem `provider_unusable`, and is run again by itself for 85 days.
+- `till test-data delete -yes` refuses while a till serves with the database.
 - The callbacks are at `/stripe/webhook`, `/alipay/notify`, `/wechatpay/notify` and `/appstore/notify`, and can no longer be moved. Alipay and WeChat Pay are told to post there under `http.public_url`.
 - Providers and webhooks at internal addresses are refused but for the networks in `channels.allow_networks`.
 - `till check` asks the providers and Stripe about what is in the database. `till key` is gone: the console makes the keys of backends.
@@ -210,6 +220,9 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 ### Fixed
 
 - till starts while NATS is down, and connects in the background. Its payment API no longer waits for NATS, and its events stay in the outbox until they are published.
+- A refund or a subscription that Stripe did not answer for is looked for at Stripe before it is asked for again. Stripe forgets idempotency keys after a day, and a request sent again after that, as once a refused key was replaced, refunded or subscribed twice.
+- A change of plan that is asked for again with its idempotency key goes through also when the plan has been taken off sale since, and does not undo a later change.
+- A deleted customer is not settled while the settings of Stripe cannot be used.
 - The console counts the days until a dispute is due the same way over the list as in it, and shows subscriptions on trial in the same color in both places.
 - A request that is sent again with its idempotency key returns what it made, also when the plan, the pack or the flow is no longer offered. A subscription that Stripe did not answer for is asked for again with the price and the trial that it was first asked for with.
 - A payment, refund or subscription is no longer given up when Stripe, WeChat Pay or the App Store does not take the key, as after it was rolled: it waits, and goes through with the next key.

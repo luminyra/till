@@ -2,6 +2,7 @@ package stripe
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 )
@@ -9,20 +10,25 @@ import (
 // What a customer still has at Stripe: what may yet charge them, for till to
 // stop when they are deleted.
 
-// list reads every page of a list.
+// list reads every page of a list, or fails: a part of it is never returned.
 func list[T any](ctx context.Context, c *Client, path string, params func() Params, id func(T) string) ([]T, error) {
 	var out []T
 	after := ""
 	for {
 		var page struct {
-			Data    []T  `json:"data"`
-			HasMore bool `json:"has_more"`
+			Object  string `json:"object"`
+			Data    []T    `json:"data"`
+			HasMore bool   `json:"has_more"`
 		}
 		if err := c.do(ctx, http.MethodGet, path, params().Int("limit", 100).Set("starting_after", after), "", &page); err != nil {
 			return nil, err
 		}
+		if page.Object != "list" || page.HasMore && len(page.Data) == 0 {
+			// Not the whole list: what is missing may be what is looked for.
+			return nil, fmt.Errorf("stripe: GET %s: the answer is no complete list", path)
+		}
 		out = append(out, page.Data...)
-		if !page.HasMore || len(page.Data) == 0 {
+		if !page.HasMore {
 			return out, nil
 		}
 		after = id(page.Data[len(page.Data)-1])
@@ -34,6 +40,27 @@ func list[T any](ctx context.Context, c *Client, path string, params func() Para
 func (c *Client) LiveSubscriptions(ctx context.Context, customer string) ([]Subscription, error) {
 	return list(ctx, c, "/v1/subscriptions", func() Params { return NewParams().Set("customer", customer) },
 		func(s Subscription) string { return s.ID })
+}
+
+// Subscriptions lists all subscriptions of a customer, those that ended too,
+// their latest invoices by ID alone.
+func (c *Client) Subscriptions(ctx context.Context, customer string) ([]Subscription, error) {
+	return list(ctx, c, "/v1/subscriptions", func() Params { return NewParams().Set("customer", customer).Set("status", "all") },
+		func(s Subscription) string { return s.ID })
+}
+
+// Refunds lists all refunds of a PaymentIntent, those that failed or were
+// canceled too.
+func (c *Client) Refunds(ctx context.Context, paymentIntent string) ([]Refund, error) {
+	return list(ctx, c, "/v1/refunds", func() Params { return NewParams().Set("payment_intent", paymentIntent) },
+		func(r Refund) string { return r.ID })
+}
+
+// CheckoutSessions lists all Checkout Sessions of a customer, those that
+// expired too.
+func (c *Client) CheckoutSessions(ctx context.Context, customer string) ([]CheckoutSession, error) {
+	return list(ctx, c, "/v1/checkout/sessions", func() Params { return NewParams().Set("customer", customer) },
+		func(s CheckoutSession) string { return s.ID })
 }
 
 // OpenCheckoutSessions lists the Checkout Sessions that a customer may still

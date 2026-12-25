@@ -52,6 +52,11 @@ func (s *Service) reconcile(ctx context.Context, day time.Time, a *audit) (store
 		}
 	}
 	for _, p := range domain.Providers {
+		if s.use(ctx).Unusable[p] {
+			// Not a day in order: nobody was asked.
+			r.Problems = append(r.Problems, store.Problem{Kind: providerUnusable, Object: string(p),
+				Detail: "the settings of " + string(p) + " cannot be used, so that nothing of the day was compared with it"})
+		}
 		if s.use(ctx).Channels[p] == nil {
 			continue
 		}

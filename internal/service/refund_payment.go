@@ -57,7 +57,7 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 			return domain.Refund{}, domain.Fail(domain.ErrConflict, "", "refund %s under key %s", existing.ID, r.IdempotencyKey)
 		}
 		if existing.Status == domain.RefundPending && existing.ProviderID() == "" {
-			return s.submitRefund(ctx, existing)
+			return s.submitRefund(ctx, existing, true)
 		}
 		return existing, nil
 	} else if !errors.Is(err, domain.ErrNotFound) {
@@ -74,5 +74,5 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 	if err != nil {
 		return domain.Refund{}, err
 	}
-	return s.submitRefund(ctx, rf)
+	return s.submitRefund(ctx, rf, false)
 }

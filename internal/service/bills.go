@@ -26,6 +26,8 @@ const (
 	billUnavailable = "bill_unavailable"
 	billInvalid     = "bill_invalid"
 	refundUnsettled = "refund_unsettled"
+	// providerUnusable is a day that a provider could not be asked about.
+	providerUnusable = "provider_unusable"
 )
 
 const (
@@ -355,9 +357,5 @@ func (s *Service) paymentOfReference(ctx context.Context, from domain.Provider, 
 // a provider out of reach for longer than reconciliation.days: they are
 // worth reconciling again for as long as the providers keep the bills.
 func (s *Service) LateDays(ctx context.Context, before time.Time) ([]time.Time, error) {
-	ctx = s.pin(ctx)
-	if bills := s.use(ctx).Bills; !bills[domain.Alipay] && !bills[domain.WeChatPay] {
-		return nil, nil
-	}
-	return s.store.DaysToRepeat(ctx, s.now().Add(-billsKept), before, billUnavailable, billInvalid, refundUnsettled)
+	return s.store.DaysToRepeat(ctx, s.now().Add(-billsKept), before, billUnavailable, billInvalid, refundUnsettled, providerUnusable)
 }

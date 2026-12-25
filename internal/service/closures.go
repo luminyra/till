@@ -317,8 +317,9 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 	}
 	if s.use(ctx).Stripe == nil {
 		// One that was at Stripe before the configuration changed goes on
-		// charging there.
-		if len(known) > 0 {
+		// charging there. While till has settings for Stripe that cannot be
+		// used, there may be one that till has not heard of.
+		if len(known) > 0 || s.use(ctx).Unusable[domain.Stripe] {
 			c.fail("subscriptions", s.billing(ctx))
 		}
 		return

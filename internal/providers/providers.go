@@ -228,6 +228,37 @@ func (o Opened) Verify(ctx context.Context) (Account, error) {
 	return a, nil
 }
 
+// HasPayment reports whether the provider has a payment: a PaymentIntent of
+// Stripe, an order of Alipay or WeChat Pay by its out_trade_no, or a transaction
+// of an app, by its bundle ID, in the App Store.
+func (o Opened) HasPayment(ctx context.Context, bundle, id string) (bool, error) {
+	switch {
+	case o.Stripe != nil:
+		_, err := o.Stripe.PaymentIntent(ctx, id)
+		if stripe.IsNotFound(err) {
+			return false, nil
+		}
+		return err == nil, err
+	case o.AppStore != nil:
+		_, err := o.AppStore.Transaction(ctx, bundle, id)
+		if appstore.IsNotFound(err) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	t, err := o.Channel.Query(ctx, id)
+	return err == nil && t.Status != provider.TradeNotFound, err
+}
+
+// HasSubscription reports whether Stripe has a subscription.
+func (o Opened) HasSubscription(ctx context.Context, id string) (bool, error) {
+	_, err := o.Stripe.Subscription(ctx, id)
+	if stripe.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // bad reports an invalid setting.
 func bad(field, format string, args ...any) error {
 	var p veto.Collector

@@ -142,7 +142,9 @@ func (e *env) saveAlipay() error {
 
 // use notes that something is recorded, as a payment does.
 func (e *env) use(p domain.Provider, account string) error {
-	return e.db.Tx(e.ctx, func(ctx context.Context) error { return e.store.UseAccount(ctx, p, account) })
+	return e.db.Tx(e.ctx, func(ctx context.Context) error {
+		return e.store.UseAccount(ctx, p, providers.Account{ID: account, Simulated: true})
+	})
 }
 
 func TestProvider(t *testing.T) {

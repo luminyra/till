@@ -262,12 +262,21 @@ func (s *Service) logFailed(r reconcileRun, err error) {
 	s.log.Error("reconciliation failed", slog.String("day", r.day.Format(time.DateOnly)), slog.Any("error", err))
 }
 
+// Attention counts what an operator may have to look at, of all apps.
+func (s *Service) Attention(ctx context.Context) (store.Attention, error) {
+	return s.store.Attention(ctx, "", s.now())
+}
+
 // Overview is what the console shows first.
 type Overview struct {
 	From, To  time.Time
 	Totals    []store.Total
 	Days      []store.DayTotal
 	Attention store.Attention
+	// Closures are the first few deleted customers who wait for a person.
+	Closures []store.Closure
+	// Refusals are the providers that refuse till's key, for whatever app.
+	Refusals []store.Refusal
 	// Latest is the latest day reconciled, nil when none is.
 	Latest *store.ReconciledDay
 }
@@ -285,7 +294,13 @@ func (s *Service) Overview(ctx context.Context, app string, days int) (Overview,
 	if o.Days, err = s.store.DailyTotals(ctx, app, o.From, o.To); err != nil {
 		return o, err
 	}
-	if o.Attention, err = s.store.Attention(ctx, app); err != nil {
+	if o.Attention, err = s.store.Attention(ctx, app, now); err != nil {
+		return o, err
+	}
+	if o.Closures, err = s.store.Reviews(ctx, app, 3); err != nil {
+		return o, err
+	}
+	if o.Refusals, err = s.Refusals(ctx); err != nil {
 		return o, err
 	}
 	latest, err := s.store.ReconciledDays(ctx, time.Time{}, 5)

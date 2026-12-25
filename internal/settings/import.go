@@ -103,7 +103,9 @@ func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool
 				return nil, err
 			}
 			all.Channels = append(all.Channels, Configured{Channel: ch, Version: v})
-			then(func(ctx context.Context) error { return s.write(ctx, op, ch, c.Enabled, next, account) })
+			then(func(ctx context.Context) error {
+				return s.write(ctx, op, ch, c.Enabled, next, account, ActionSaveProvider, nil)
+			})
 		}
 		for _, x := range in.Apps {
 			for _, p := range x.Plans {
@@ -146,15 +148,29 @@ type TestData interface {
 	Store
 	CountTestData(ctx context.Context) (map[string]int64, error)
 	DeleteTestData(ctx context.Context) error
+	// Absent reports whether no till serves, and keeps others from starting until
+	// the transaction of ctx ends.
+	Absent(ctx context.Context) (bool, error)
 }
+
+// ErrServing is that a till serves with the database.
+var ErrServing = errors.New("a till serves with this database: stop every one first")
 
 // DeleteTestData deletes the payments, subscriptions, credit and ledger of a
 // till that took no real money, so that it can be set up with live accounts, and
-// returns how many rows there were, by table. Without write it only counts. No
-// till may serve meanwhile.
+// returns how many rows there were, by table. Without write it only counts. It
+// refuses while a till serves, which would go on with the accounts of a ledger
+// that is empty.
 func (s *Service) DeleteTestData(ctx context.Context, op Operator, data TestData, write bool) (map[string]int64, error) {
 	var counts map[string]int64
 	err := data.Tx(ctx, func(ctx context.Context) error {
+		if write {
+			if ok, err := data.Absent(ctx); err != nil {
+				return err
+			} else if !ok {
+				return ErrServing
+			}
+		}
 		if err := data.LockAccounts(ctx); err != nil {
 			return err
 		}

@@ -64,8 +64,11 @@ type snapshot struct {
 type app struct {
 	settings.App
 	secrets settings.AppSecrets
-	// problem is why the secrets cannot be used.
+	// problem is why the settings or the secrets cannot be used.
 	problem error
+	// lost says that the settings cannot be read, and none are there from
+	// before: the app is not served, and its events wait.
+	lost bool
 }
 
 // channel is a provider that is set up.
@@ -114,16 +117,29 @@ func (s *Settings) now() *snapshot {
 func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everything) *snapshot {
 	next := &snapshot{apps: map[string]app{}, keys: map[string]string{}, channels: map[domain.Provider]channel{},
 		use: service.Settings{Apps: map[string]service.App{}, Channels: map[domain.Provider]provider.Channel{}, Bills: map[domain.Provider]bool{},
-			Closed: map[domain.Provider]bool{}, Unusable: map[domain.Provider]bool{}, Accounts: map[domain.Provider]string{}}}
+			Closed: map[domain.Provider]bool{}, Unusable: map[domain.Provider]bool{}, Accounts: map[domain.Provider]providers.Account{}, Versions: map[domain.Provider]int{}}}
 	var bundles []appstore.App
 	for _, a := range all.Apps {
 		if a.ID == s.ConsoleApp {
 			s.Config.Logger.ErrorContext(ctx, "an app is not served: operators sign in to it, and its backend could make its users operators", slog.String("app", a.ID))
 			continue
 		}
-		next.apps[a.ID] = s.openApp(ctx, a, old.apps[a.ID])
-		next.use.Apps[a.ID] = offers(a, all)
-		if a.Enabled {
+		before, had := old.apps[a.ID]
+		had = had && !before.lost
+		x := s.openApp(ctx, a, before, had)
+		if a.Err != nil && had {
+			// But for what can be read: whether it is on.
+			x.App.Enabled, a = a.Enabled, before.App
+		}
+		next.apps[a.ID] = x
+		var broken bool
+		next.use.Apps[a.ID], broken = offers(a, all, old.use.Apps[a.ID])
+		if broken {
+			x.problem = cmp.Or(x.problem, settings.ErrUnreadable)
+			next.apps[a.ID] = x
+			s.Config.Logger.ErrorContext(ctx, "the products of a plan or a pack cannot be read; those from before stay in use", slog.String("app", a.ID))
+		}
+		if x.Enabled {
 			next.ids = append(next.ids, a.ID)
 		}
 		if a.BundleID != "" {
@@ -131,7 +147,7 @@ func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everyth
 		}
 	}
 	for _, k := range all.Keys {
-		if a, ok := next.apps[k.App]; ok && a.Enabled {
+		if a, ok := next.apps[k.App]; ok && a.Enabled && !a.lost {
 			next.keys[k.Digest] = k.App
 		}
 	}
@@ -144,7 +160,7 @@ func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everyth
 			next.use.Unusable[c.Provider] = true
 			continue
 		}
-		next.use.Accounts[c.Provider] = x.account.ID
+		next.use.Accounts[c.Provider], next.use.Versions[c.Provider] = x.account.Account, x.version.Number
 		next.use.Bills[c.Provider] = x.opened.Bills
 		switch {
 		case x.opened.Stripe != nil:
@@ -158,9 +174,10 @@ func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everyth
 	return next
 }
 
-// offers returns an app as the use cases know it.
-func offers(a settings.App, all settings.Everything) service.App {
-	out := service.App{TopUpCurrencies: a.TopUpCurrencies, TopUpMin: a.TopUpMin, TopUpMax: a.TopUpMax, Providers: a.Providers}
+// offers returns an app as the use cases know it. Products of a plan or
+// a pack that cannot be read are those in old, and broken says that there are some.
+func offers(a settings.App, all settings.Everything, old service.App) (out service.App, broken bool) {
+	out = service.App{TopUpCurrencies: a.TopUpCurrencies, TopUpMin: a.TopUpMin, TopUpMax: a.TopUpMax, Providers: a.Providers}
 	if a.BundleID != "" {
 		out.AppStore = &service.AppStoreApp{BundleID: a.BundleID, Group: a.SubscriptionGroup}
 	}
@@ -177,6 +194,18 @@ func offers(a settings.App, all settings.Everything) service.App {
 			}
 			x.OldProducts = append(x.OldProducts, was.AppStoreProducts...)
 		}
+		if slices.ContainsFunc(p.Prices, func(x settings.PlanPrice) bool { return x.Err != nil }) {
+			broken = true
+			if i := slices.IndexFunc(old.Plans, func(o domain.Plan) bool { return o.ID == p.ID }); i >= 0 {
+				was := old.Plans[i]
+				if now.Err != nil {
+					x.AppStoreProducts = was.AppStoreProducts
+				}
+				x.OldProducts = append(append(x.OldProducts, was.OldProducts...), was.AppStoreProducts...)
+				slices.Sort(x.OldProducts)
+				x.OldProducts = slices.Compact(x.OldProducts)
+			}
+		}
 		out.Plans = append(out.Plans, x)
 	}
 	for _, p := range all.Packs {
@@ -190,12 +219,41 @@ func offers(a settings.App, all settings.Everything) service.App {
 			x.Earlier = append(x.Earlier, domain.PackVersion{Until: p.Prices[i].CreateTime, Amount: was.Amount, Currency: was.Currency,
 				Credit: was.Credit, CreditCurrency: was.CreditCurrency, AppStoreProducts: was.AppStoreProducts})
 		}
+		if slices.ContainsFunc(p.Prices, func(x settings.PackPrice) bool { return x.Err != nil }) {
+			broken = true
+			if i := slices.IndexFunc(old.Packs, func(o domain.Pack) bool { return o.ID == p.ID }); i >= 0 {
+				was := old.Packs[i]
+				if now.Err != nil {
+					x.AppStoreProducts = was.AppStoreProducts
+				}
+				for j, e := range x.Earlier {
+					if p.Prices[j+1].Err == nil {
+						continue
+					}
+					x.Earlier[j].AppStoreProducts = was.AppStoreProducts
+					for _, known := range was.Earlier {
+						if known.Until.Equal(e.Until) {
+							x.Earlier[j].AppStoreProducts = known.AppStoreProducts
+						}
+					}
+				}
+			}
+		}
 		out.Packs = append(out.Packs, x)
 	}
-	return out
+	return out, broken
 }
 
-func (s *Settings) openApp(ctx context.Context, a settings.App, old app) app {
+func (s *Settings) openApp(ctx context.Context, a settings.App, old app, had bool) app {
+	if a.Err != nil {
+		s.Config.Logger.ErrorContext(ctx, "the settings of an app cannot be read; those from before stay in use, and without any it is not served", slog.String("app", a.ID), slog.Bool("before", had))
+		if had {
+			old.problem = a.Err
+			return old
+		}
+		a.Enabled = false
+		return app{App: a, problem: a.Err, lost: true}
+	}
 	secrets, err := settings.OpenApp(s.Secrets, a)
 	if err == nil {
 		return app{App: a, secrets: secrets}
@@ -207,11 +265,14 @@ func (s *Settings) openApp(ctx context.Context, a settings.App, old app) app {
 // open opens the live settings of a provider, or returns before if they are the
 // same, or if these cannot be used.
 func (s *Settings) open(ctx context.Context, c settings.Configured, bundles []appstore.App, before channel, had bool) channel {
-	if had && before.problem == nil && same(before.version, c.Version) && before.account.ID == c.Account.ID &&
+	if had && before.problem == nil && same(before.version, c.Version) && before.account.Account == c.Account.Account &&
 		(c.Provider != domain.AppStore || slices.Equal(before.bundles, bundles)) {
 		return before
 	}
-	values, err := c.Version.Open(s.Secrets, c.Version.Binding())
+	values, err := map[string]string(nil), c.Err
+	if err == nil {
+		values, err = c.Version.Open(s.Secrets, c.Version.Binding())
+	}
 	var opened providers.Opened
 	if err == nil {
 		opened, err = s.Providers.Open(c.Provider, values, bundles)
@@ -325,6 +386,8 @@ var ErrUnusable = errors.New("the signing secret of the webhook cannot be opened
 func (s *Settings) Endpoint(_ context.Context, id string) (hail.Endpoint, error) {
 	a, ok := s.now().apps[id]
 	switch {
+	case ok && a.lost:
+		return hail.Endpoint{}, ErrUnusable
 	case !ok || !a.WebhookEnabled:
 		return hail.Endpoint{}, hail.ErrNoEndpoint
 	case a.secrets.WebhookSecret == "":
@@ -336,5 +399,5 @@ func (s *Settings) Endpoint(_ context.Context, id string) (hail.Endpoint, error)
 // Accepts reports whether the webhook of an app takes events of type t.
 func (s *Settings) Accepts(id, t string) bool {
 	a, ok := s.now().apps[id]
-	return ok && a.WebhookEnabled && hail.Endpoint{URL: a.WebhookURL, Types: a.WebhookTypes}.Accepts(t)
+	return ok && a.lost || ok && a.WebhookEnabled && hail.Endpoint{URL: a.WebhookURL, Types: a.WebhookTypes}.Accepts(t)
 }

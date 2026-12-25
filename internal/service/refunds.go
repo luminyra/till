@@ -28,19 +28,46 @@ func (s *Service) RefundPayment(ctx context.Context, c Caller, r RefundRequest) 
 	return s.cmd.refundPayment.Handle(ctx, RefundPayment{Caller: c, RefundRequest: r})
 }
 
-// submitRefund asks the provider for a refund till recorded. When the
-// provider cannot be reached, the refund stays pending and the poller asks
-// again.
-func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Refund, error) {
+// noAnswer is that a provider did not say what became of a request, such as when
+// it could not be reached or refused till's key.
+type noAnswer struct{ error }
+
+func (e noAnswer) Unwrap() error { return e.error }
+
+// submitRefund asks the provider for a refund till recorded; again, when it may
+// have been asked before. When the provider does not answer, the refund stays
+// pending and the poller asks again.
+func (s *Service) submitRefund(ctx context.Context, rf domain.Refund, again bool) (domain.Refund, error) {
 	p, err := s.store.Payment(ctx, rf.PaymentID, false)
 	if err != nil {
 		return rf, err
 	}
+	out, err := s.askRefund(ctx, rf, p, again)
+	if lost, ok := errors.AsType[noAnswer](err); ok {
+		s.heard(ctx, p.Provider, err)
+		s.log.WarnContext(ctx, "the payment provider did not answer; the refund stays pending", slog.String("refund", rf.ID),
+			slog.String("provider", string(p.Provider)), slog.Any("error", lost.error))
+		return rf, nil
+	}
+	return out, err
+}
+
+// askRefund is submitRefund with a noAnswer for a provider that gave none.
+func (s *Service) askRefund(ctx context.Context, rf domain.Refund, p domain.Payment, again bool) (domain.Refund, error) {
 	if trades(p) {
-		return s.submitTradeRefund(ctx, rf, p)
+		return s.askTradeRefund(ctx, rf, p)
 	}
 	if err := s.stripeOff(ctx, p); err != nil {
 		return rf, err
+	}
+	if again {
+		made, ok, err := s.findRefund(ctx, rf, p)
+		if err != nil {
+			return rf, noAnswer{err}
+		}
+		if ok {
+			return s.applyRefund(ctx, made)
+		}
 	}
 	params := stripe.NewParams().Set("payment_intent", p.StripePaymentIntent).Int("amount", rf.Amount).
 		Set("reason", rf.Reason).Metadata("metadata", map[string]string{"till_refund": rf.ID, "till_payment": p.ID(), "till_app": p.App})
@@ -50,8 +77,7 @@ func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Re
 	}
 	var se *stripe.Error
 	if !errors.As(err, &se) || !se.Final() {
-		s.log.WarnContext(ctx, "Stripe did not answer; the refund stays pending", slog.String("refund", rf.ID), slog.Any("error", err))
-		return rf, nil
+		return rf, noAnswer{err}
 	}
 	// Refused: close the refund and give the credit back.
 	return s.cmd.settleRefund.Handle(ctx, SettleRefund{Refund: rf.ID, Status: domain.RefundFailed, Reason: se.Message})
@@ -71,7 +97,7 @@ func (s *Service) refreshRefund(ctx context.Context, rf domain.Refund) error {
 		return err
 	}
 	if rf.StripeRefund == "" {
-		_, err := s.submitRefund(ctx, rf)
+		_, err := s.askRefund(ctx, rf, p, true)
 		return err
 	}
 	sr, err := s.use(ctx).Stripe.Refund(ctx, rf.StripeRefund)

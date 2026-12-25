@@ -7,6 +7,7 @@ import (
 	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/writ"
 )
@@ -35,7 +36,9 @@ type Settings struct {
 	Unusable map[domain.Provider]bool
 	// Accounts are the merchant's accounts that the providers are called with.
 	// What is recorded at one keeps the provider from moving to another.
-	Accounts map[domain.Provider]string
+	Accounts map[domain.Provider]providers.Account
+	// Versions are those of the settings that the providers are called with.
+	Versions map[domain.Provider]int
 }
 
 // Fixed returns settings that never change, for Deps.Settings.

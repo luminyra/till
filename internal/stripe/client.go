@@ -516,23 +516,9 @@ func (c *Client) Dispute(ctx context.Context, id string) (Dispute, error) {
 // BalanceTransactions lists the balance transactions created in [from,
 // to), oldest last as Stripe orders them, following every page.
 func (c *Client) BalanceTransactions(ctx context.Context, from, to time.Time) ([]BalanceTransaction, error) {
-	var out []BalanceTransaction
-	after := ""
-	for {
-		p := NewParams().Int("created[gte]", from.Unix()).Int("created[lt]", to.Unix()).Int("limit", 100).Set("starting_after", after)
-		var page struct {
-			Data    []BalanceTransaction `json:"data"`
-			HasMore bool                 `json:"has_more"`
-		}
-		if err := c.do(ctx, http.MethodGet, "/v1/balance_transactions", p, "", &page); err != nil {
-			return nil, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || len(page.Data) == 0 {
-			return out, nil
-		}
-		after = page.Data[len(page.Data)-1].ID
-	}
+	return list(ctx, c, "/v1/balance_transactions", func() Params {
+		return NewParams().Int("created[gte]", from.Unix()).Int("created[lt]", to.Unix())
+	}, func(b BalanceTransaction) string { return b.ID })
 }
 
 // Post sends a POST of params to path, for calls the client has no method

@@ -187,6 +187,15 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		deps.Push = pusher
 	}
 	svc = service.New(deps, serviceConfig(cfg))
+	if err := metrics.watch(ins.MeterProvider(), svc.Attention, svc.Refusals); err != nil {
+		return fmt.Errorf("telemetry: %w", err)
+	}
+
+	serves, err := newPresence(cfg.Database, logger, svc.LedgerEmptied)
+	if err != nil {
+		return err
+	}
+	closers = append(closers, serves.Close)
 
 	life := cfg.Lifecycle
 	life.Logger = logger
@@ -295,6 +304,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 
 	lifecycle.Add(
 		srv.Hook("migrations", func(ctx context.Context) error { return db.Migrate(ctx, migrations.FS) }, nil),
+		srv.Hook("presence", serves.Start, nil),
+		srv.Worker("keep-presence", serves.Run),
 		srv.Hook("settings", func(ctx context.Context) error { return set.load(ctx, logger) }, nil),
 		srv.Worker("follow-settings", set.live.Run),
 		srv.Serve("webhooks", dispatcher),

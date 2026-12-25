@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/luminyra/till/internal/domain"
@@ -38,12 +39,21 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		return sub, err
 	}
 	plan, ok := s.plan(ctx, c.App, planID)
+	// What was begun goes on, whatever became of the plan since.
+	change, err := s.store.Change(ctx, c.App, key)
+	again := err == nil && change.Subscription == sub.ID() && change.Plan == planID
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return sub, err
+	}
+	if again && change.Applied {
+		return sub, nil
+	}
 	switch {
-	case !ok || plan.Retired:
+	case !ok || plan.Retired && !again:
 		return sub, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", planID, c.App)
 	case plan.StripePrice == "":
 		return sub, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
-	case !c.Backend && !plan.UserSelectable:
+	case !c.Backend && !plan.UserSelectable && !again:
 		return sub, domain.Fail(domain.ErrForbidden, "Users may not subscribe themselves to this plan.", "user plan %s", plan.ID)
 	}
 	recordedSub, recordedPlan, err := s.store.RecordChange(ctx, c.App, key, sub.ID(), planID, s.now())
@@ -57,7 +67,7 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	case sub.Status.Final():
 		return sub, domain.Fail(domain.ErrSubscriptionEnded, "", "change %s", sub.ID())
 	case sub.Plan == planID:
-		return sub, nil
+		return sub, s.store.ChangeApplied(ctx, c.App, key, s.now())
 	case sub.Status == domain.SubPending:
 		return sub, domain.Fail(domain.ErrStripeUnavailable, "", "change of %s before it reached Stripe", sub.ID())
 	case sub.StripeSubscription == "" || sub.StripeItem == "":
@@ -65,6 +75,22 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	}
 	if err := s.notClosed(ctx, sub.App, sub.Customer); err != nil {
 		return sub, err
+	}
+	if again {
+		// Stripe may have changed it, and the answer was lost.
+		ss, err := s.use(ctx).Stripe.Subscription(ctx, sub.StripeSubscription)
+		if err != nil {
+			return sub, stripeOutcome(sub, "change", err)
+		}
+		if sub, err = s.applySubscription(ctx, ss, nil); err != nil {
+			return sub, err
+		}
+		if sub.Status.Final() {
+			return sub, domain.Fail(domain.ErrSubscriptionEnded, "", "change %s", sub.ID())
+		}
+		if sub.Plan == planID {
+			return sub, s.store.ChangeApplied(ctx, c.App, key, s.now())
+		}
 	}
 	from, err := s.price(ctx, sub.StripePrice)
 	if err != nil {
@@ -82,6 +108,9 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice), stripeKey(sub.ID(), "change", key, plan.StripePrice))
 	if err != nil {
 		return sub, stripeOutcome(sub, "change", err)
+	}
+	if err := s.store.ChangeApplied(ctx, c.App, key, s.now()); err != nil {
+		return sub, err
 	}
 	return s.applySubscription(ctx, ss, nil)
 }

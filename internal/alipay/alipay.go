@@ -320,7 +320,7 @@ func (c *Channel) call(ctx context.Context, method string, biz any, accept ...st
 	_ = json.Unmarshal(envelope["sign"], &sig)
 	if len(raw) == 0 || sig == "" || !provider.Verify(c.cfg.PublicKey, raw, sig) {
 		// An answer Alipay did not sign is not trusted, not even its error.
-		return a, c.temporary("UNSIGNED_ANSWER", "the answer's signature is missing or wrong")
+		return a, fmt.Errorf("%w: %w", ErrUnsigned, c.temporary("UNSIGNED_ANSWER", "the answer's signature is missing or wrong"))
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return a, c.temporary("INVALID_ANSWER", "the answer cannot be read")
@@ -328,12 +328,24 @@ func (c *Channel) call(ctx context.Context, method string, biz any, accept ...st
 	switch {
 	case a.Code == "10000", slices.Contains(accept, a.SubCode):
 		return a, nil
+	case slices.Contains(keyCodes, a.SubCode):
+		// Alipay does not take the application, or what it signed: this says
+		// nothing of the trade.
+		return a, &provider.Error{Provider: domain.Alipay, Code: a.SubCode, Message: cmp.Or(a.SubMsg, a.Msg), KeyRefused: true}
 	case a.Code == "40004" && a.SubCode != "ACQ.SYSTEM_ERROR":
 		// A business error: Alipay refused.
 		return a, &provider.Error{Provider: domain.Alipay, Code: cmp.Or(a.SubCode, a.Code), Message: cmp.Or(a.SubMsg, a.Msg)}
 	}
 	return a, c.temporary(cmp.Or(a.SubCode, a.Code), cmp.Or(a.SubMsg, a.Msg))
 }
+
+// ErrUnsigned is an answer that is not signed with Alipay's key, as till has it.
+var ErrUnsigned = errors.New("alipay: untrusted answer")
+
+// keyCodes are the sub-codes with which the gateway refuses the application's key
+// or the application: https://opendocs.alipay.com/common/02km9f
+var keyCodes = []string{"isv.invalid-signature", "isv.missing-signature", "isv.invalid-app-id", "isv.missing-app-id",
+	"isv.invalid-signature-type", "isv.missing-signature-key"}
 
 func cny(values ...string) bool {
 	for _, v := range values {

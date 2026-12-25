@@ -241,18 +241,30 @@ func (s *Store) SubscriptionsToCheck(ctx context.Context, checkedBefore, now tim
 		cask.Args{"checked": checkedBefore, "now": now, "yesterday": now.Add(-24 * time.Hour), "limit": limit})
 }
 
-// SubscriptionLooked notes that a subscription was looked at to no avail.
-func (s *Store) SubscriptionLooked(ctx context.Context, id string, now time.Time) error {
-	_, err := s.db.Exec(ctx, `UPDATE subscriptions SET checked_at = @now WHERE id = @id`, cask.Args{"id": id, "now": now})
-	return errs.Wrap(err, "till: write subscription")
+// Looked is a kind of what the poller looks at.
+type Looked string
+
+const (
+	LookedPayment      Looked = "payments"
+	LookedRefund       Looked = "refunds"
+	LookedSubscription Looked = "subscriptions"
+	LookedInvoice      Looked = "invoices"
+)
+
+// Look notes that something was looked at to no avail.
+func (s *Store) Look(ctx context.Context, what Looked, id string, now time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE `+string(what)+` SET checked_at = GREATEST(checked_at, @now) WHERE id = @id`, cask.Args{"id": id, "now": now})
+	return errs.Wrap(err, "till: note a look")
 }
 
 // SubscriptionsAbandoned returns subscriptions that never reached Stripe
-// and were created at or before createdBefore.
-func (s *Store) SubscriptionsAbandoned(ctx context.Context, createdBefore time.Time, limit int) ([]domain.Subscription, error) {
+// and were created at or before createdBefore, whose last look is older than
+// checkedBefore, oldest look first.
+func (s *Store) SubscriptionsAbandoned(ctx context.Context, createdBefore, checkedBefore time.Time, limit int) ([]domain.Subscription, error) {
 	return s.subscriptions(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions
-		WHERE status = 'pending' AND created_at <= @created ORDER BY created_at LIMIT @limit`,
-		cask.Args{"created": createdBefore, "limit": limit})
+		WHERE status = 'pending' AND created_at <= @created AND COALESCE(checked_at, created_at) < @checked
+		ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
+		cask.Args{"created": createdBefore, "checked": checkedBefore, "limit": limit})
 }
 
 // RecordChange records a change of plan under an app's idempotency key, and
@@ -272,6 +284,34 @@ func (s *Store) RecordChange(ctx context.Context, app, key, subscriptionID, plan
 		return "", "", errs.Wrap(err, "till: read change")
 	}
 	return row.Subscription, row.Plan, nil
+}
+
+// Change is a change of plan that was asked for under an idempotency key.
+type Change struct {
+	Subscription string `db:"subscription_id"`
+	Plan         string `db:"plan"`
+	// Applied says that Stripe made it, or a later one of the subscription.
+	Applied bool `db:"applied"`
+}
+
+// Change returns the change recorded under an app's idempotency key, or
+// domain.ErrNotFound.
+func (s *Store) Change(ctx context.Context, app, key string) (Change, error) {
+	c, err := s.db.Get[Change](ctx, `SELECT subscription_id, plan, applied_at IS NOT NULL AS applied FROM subscription_changes
+		WHERE app = @app AND idempotency_key = @key`, cask.Args{"app": app, "key": key})
+	if errors.Is(err, cask.ErrNotFound) {
+		return c, domain.ErrNotFound
+	}
+	return c, errs.Wrap(err, "till: read change")
+}
+
+// ChangeApplied notes that Stripe made a change. The earlier ones of the
+// subscription are over with it: asked for again, they do not undo it.
+func (s *Store) ChangeApplied(ctx context.Context, app, key string, now time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE subscription_changes c SET applied_at = @now FROM subscription_changes made
+		WHERE made.app = @app AND made.idempotency_key = @key AND c.subscription_id = made.subscription_id
+			AND c.created_at <= made.created_at AND c.applied_at IS NULL`, cask.Args{"app": app, "key": key, "now": now})
+	return errs.Wrap(err, "till: note change")
 }
 
 type invoiceRow struct {
