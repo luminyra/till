@@ -39,6 +39,9 @@ const (
 	// closureLate is how old a closure is when its failures are errors in
 	// the log, rather than warnings.
 	closureLate = time.Hour
+	// closureReview is how often till looks again at a closure that waits
+	// for a person.
+	closureReview = 24 * time.Hour
 )
 
 // closureBackoff paces the passes of a closure. They never stop.
@@ -52,6 +55,10 @@ const (
 	ClosureWaiting = "waiting"
 	// ClosureFailed is one that a provider or the database failed.
 	ClosureFailed = "failed"
+	// ClosureReview is one that found something open in till that Stripe
+	// does not have, such as when till has the key of another account: a
+	// person has to look.
+	ClosureReview = "review"
 )
 
 // wakeClosures has this replica look for closures that are due now.
@@ -63,8 +70,13 @@ func (s *Service) wakeClosures() {
 }
 
 // RunClosures ends what could still charge the deleted customers, until ctx
-// ends. It runs on each replica.
+// ends. It runs on each replica. Those that wait for a person are looked at
+// when it starts: the Stripe key may be another one now.
 func (s *Service) RunClosures(ctx context.Context) error {
+	now := s.now()
+	if err := s.store.WakeReviews(ctx, now, now.Add(closureLease)); err != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "deleted customers that wait for a person are looked at within a day", slog.Any("error", err))
+	}
 	timer := time.NewTicker(closureInterval)
 	defer timer.Stop()
 	for {
@@ -100,7 +112,7 @@ func (s *Service) SettleClosures(ctx context.Context) (int, error) {
 
 func (s *Service) settleClosure(ctx context.Context, c store.Closure, started time.Time) error {
 	pass, cancel := context.WithTimeout(ctx, closurePass)
-	waits, err := s.stopCustomer(pass, c)
+	left, err := s.stopCustomer(pass, c)
 	cancel()
 	if err != nil && ctx.Err() != nil {
 		// till stops: the lease runs out, and another pass is made.
@@ -117,15 +129,21 @@ func (s *Service) settleClosure(ctx context.Context, c store.Closure, started ti
 		}
 		s.log.Log(ctx, level, "deleted customer may still be charged; trying again", slog.String("app", c.App),
 			slog.String("customer", c.Customer), slog.Int("attempts", c.Attempts), slog.Time("next", next), slog.Any("error", err))
-	case waits != "":
-		outcome, next, text = ClosureWaiting, now.Add(closureBackoff.Backoff(c.Attempts)), waits
+	case left.waits != "":
+		outcome, next, text = ClosureWaiting, now.Add(closureBackoff.Backoff(c.Attempts)), left.waits
+	case len(left.missing) > 0:
+		outcome, next, text = ClosureReview, now.Add(closureReview), "Stripe does not have "+strings.Join(left.missing, ", ")
+		s.log.ErrorContext(ctx, "deleted customer may still be charged; a person has to look", slog.String("app", c.App),
+			slog.String("customer", c.Customer), slog.Any("missing_at_stripe", left.missing))
 	case started.Before(quiet):
 		outcome, next = ClosureWaiting, quiet
 	default:
 		s.log.InfoContext(ctx, "deleted customer settled", slog.String("app", c.App), slog.String("customer", c.Customer))
 	}
 	s.metrics.Closure(ctx, outcome)
-	return s.store.FinishClosure(ctx, c, outcome == ClosureSettled, next, now, storable(text))
+	return s.store.FinishClosure(ctx, c, store.ClosureOutcome{
+		Settled: outcome == ClosureSettled, Review: outcome == ClosureReview, Next: next, Error: storable(text),
+	}, now)
 }
 
 // storable returns the beginning of a provider's text as PostgreSQL takes it:
@@ -140,28 +158,42 @@ func storable(text string) string {
 type closing struct {
 	s *Service
 	store.Closure
-	errs  []error
-	waits string
+	errs []error
+	left leftover
 }
 
+// leftover is what a pass could not end, though nothing failed.
+type leftover struct {
+	// waits says what has to end by itself.
+	waits string
+	// missing are what till has as open and Stripe does not have.
+	missing []string
+}
+
+// fail notes an error. That Stripe does not have something is no failure
+// that another try gets over.
 func (c *closing) fail(what string, err error) {
-	if err != nil {
+	switch {
+	case err == nil:
+	case stripe.IsNotFound(err):
+		c.left.missing = append(c.left.missing, what)
+	default:
 		c.errs = append(c.errs, fmt.Errorf("%s: %w", what, err))
 	}
 }
 
 // wait says that something has to end by itself before the customer is
 // settled.
-func (c *closing) wait(format string, args ...any) { c.waits = fmt.Sprintf(format, args...) }
+func (c *closing) wait(format string, args ...any) { c.left.waits = fmt.Sprintf(format, args...) }
 
 // stopCustomer ends what could still charge a deleted customer, as far as it
-// can now. waits says what it waits for, if anything.
-func (s *Service) stopCustomer(ctx context.Context, cl store.Closure) (waits string, err error) {
+// can now.
+func (s *Service) stopCustomer(ctx context.Context, cl store.Closure) (leftover, error) {
 	c := &closing{s: s, Closure: cl}
 	c.releaseHolds(ctx)
 	c.stopPayments(ctx)
 	c.stopSubscriptions(ctx)
-	return c.waits, errors.Join(c.errs...)
+	return c.left, errors.Join(c.errs...)
 }
 
 // releaseHolds gives the credit that the customer's spends hold back to
@@ -294,8 +326,8 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 	if customer != "" {
 		live, err = s.stripe.LiveSubscriptions(ctx, customer)
 		if noCustomer(err) {
-			// Such as after a change of Stripe account: nothing there can
-			// charge them.
+			// Such as with the key of another account. What till has as
+			// open is looked for all the same.
 			s.log.WarnContext(ctx, "Stripe does not have a deleted customer", slog.String("app", c.App), slog.String("customer", c.Customer),
 				slog.String("stripe_customer", customer))
 			customer, err = "", nil
@@ -403,10 +435,6 @@ func (c *closing) voidInvoices(ctx context.Context, customer string) {
 func (c *closing) stopSubscription(ctx context.Context, id string) error {
 	s := c.s
 	ss, err := s.stripe.Subscription(ctx, id)
-	if stripe.IsNotFound(err) {
-		s.log.WarnContext(ctx, "Stripe does not have a subscription of a deleted customer", slog.String("subscription", id))
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -426,6 +454,11 @@ func (c *closing) stopSubscription(ctx context.Context, id string) error {
 // or in its trial, and at once otherwise.
 func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stripe.Subscription, error) {
 	s := c.s
+	if ss.Status == stripe.SubTrialing {
+		// Whatever its invoices say: one put in a trial later may have none
+		// for it.
+		return s.endWithPeriod(ctx, ss)
+	}
 	processing := false
 	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoiceOpen && inv.PaymentIntent != "" {
 		pi, err := s.stripe.PaymentIntent(ctx, inv.PaymentIntent)
@@ -463,7 +496,7 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 	if paid {
 		// Also one that is past due for something else than its period.
 		switch ss.Status {
-		case stripe.SubActive, stripe.SubTrialing, stripe.SubPastDue, stripe.SubUnpaid:
+		case stripe.SubActive, stripe.SubPastDue, stripe.SubUnpaid:
 			return s.endWithPeriod(ctx, ss)
 		}
 	}

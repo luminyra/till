@@ -242,6 +242,9 @@ func (inv *Invoice) UnmarshalJSON(data []byte) error {
 					SubscriptionItemDetails *struct {
 						Proration bool `json:"proration"`
 					} `json:"subscription_item_details"`
+					InvoiceItemDetails *struct {
+						Proration bool `json:"proration"`
+					} `json:"invoice_item_details"`
 				} `json:"parent"`
 			} `json:"data"`
 		} `json:"lines"`
@@ -274,7 +277,11 @@ func (inv *Invoice) UnmarshalJSON(data []byte) error {
 		inv.PeriodStart, inv.PeriodEnd = raw.Lines.Data[0].Period.Start, raw.Lines.Data[0].Period.End
 	}
 	for _, l := range raw.Lines.Data {
-		prorated := l.Proration || l.Parent != nil && l.Parent.SubscriptionItemDetails != nil && l.Parent.SubscriptionItemDetails.Proration
+		prorated := l.Proration
+		if p := l.Parent; p != nil {
+			prorated = prorated || p.SubscriptionItemDetails != nil && p.SubscriptionItemDetails.Proration ||
+				p.InvoiceItemDetails != nil && p.InvoiceItemDetails.Proration
+		}
 		if !prorated && l.Period.End != 0 {
 			inv.lines = append(inv.lines, period{l.Period.Start, l.Period.End})
 		}

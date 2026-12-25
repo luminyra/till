@@ -49,6 +49,11 @@ nats = { url = "nats://localhost:4222" }
 #   [ward.webhook]
 #   secrets = ["whsec_..."]
 
+# "till customer close" asks ward which customers were deleted without till
+# hearing of it, with a secret key of each app. Nothing else uses the keys.
+#   [ward]
+#   secret_keys = { shop = "sk_..." }
+
 # The API of the web console in web/, for operators who sign in at ward with
 # an app of its own. Without console_app it is off.
 #   [admin]

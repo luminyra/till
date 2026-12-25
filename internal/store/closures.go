@@ -24,9 +24,12 @@ type Closure struct {
 	// replica may.
 	NextAttemptAt time.Time `db:"next_attempt_at"`
 	LastError     string    `db:"last_error"`
+	// ReviewSince is when till found that a person has to look, because
+	// Stripe does not have what till believes to be open there.
+	ReviewSince *time.Time `db:"review_since"`
 }
 
-const closureColumns = `app, customer, deleted_at, closed_at, attempts, next_attempt_at, last_error`
+const closureColumns = `app, customer, deleted_at, closed_at, attempts, next_attempt_at, last_error, review_since`
 
 // CloseCustomer records that a customer was deleted, and reports whether it
 // was news.
@@ -74,15 +77,55 @@ func (s *Store) ClaimClosure(ctx context.Context, now, until time.Time) (c Closu
 	return c, err == nil, errs.Wrap(err, "till: claim closure")
 }
 
-// FinishClosure records what became of the attempt that claimed c: settled,
-// or to be tried again at next. One reopened meanwhile stays due.
-func (s *Store) FinishClosure(ctx context.Context, c Closure, settled bool, next, now time.Time, lastError string) error {
+// ClosureOutcome is what became of an attempt: Settled, or to be tried again
+// at Next, for a person to look at with Review.
+type ClosureOutcome struct {
+	Settled, Review bool
+	Next            time.Time
+	Error           string
+}
+
+// FinishClosure records what became of the attempt that claimed c. One
+// reopened meanwhile stays due.
+func (s *Store) FinishClosure(ctx context.Context, c Closure, o ClosureOutcome, now time.Time) error {
 	_, err := s.db.Exec(ctx, `UPDATE customer_closures SET settled_at = CASE WHEN @settled THEN @now::timestamptz END,
-		next_attempt_at = @next, last_error = @error
+		next_attempt_at = @next, last_error = @error, review_since = CASE WHEN @review THEN COALESCE(review_since, @now) END
 		WHERE app = @app AND customer = @customer AND settled_at IS NULL AND attempts = @attempts AND next_attempt_at = @claim`,
-		cask.Args{"settled": settled, "now": now, "next": next, "error": lastError, "app": c.App, "customer": c.Customer,
+		cask.Args{"settled": o.Settled, "review": o.Review, "now": now, "next": o.Next, "error": o.Error, "app": c.App, "customer": c.Customer,
 			"attempts": c.Attempts, "claim": c.NextAttemptAt})
 	return errs.Wrap(err, "till: write closure")
+}
+
+// Review returns the closure of a customer that waits for a person, or
+// domain.ErrNotFound.
+func (s *Store) Review(ctx context.Context, app, customer string) (Closure, error) {
+	c, err := s.db.Get[Closure](ctx, `SELECT `+closureColumns+` FROM customer_closures
+		WHERE app = @app AND customer = @customer AND settled_at IS NULL AND review_since IS NOT NULL`, cask.Args{"app": app, "customer": customer})
+	if errors.Is(err, cask.ErrNotFound) {
+		return Closure{}, domain.ErrNotFound
+	}
+	return c, errs.Wrap(err, "till: read closure")
+}
+
+// SettleReviewed settles the closure of a customer that waits for a person,
+// and reports whether there was one. What it waited for stays in last_error.
+func (s *Store) SettleReviewed(ctx context.Context, app, customer string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(ctx, `UPDATE customer_closures SET settled_at = @now, review_since = NULL
+		WHERE app = @app AND customer = @customer AND settled_at IS NULL AND review_since IS NOT NULL`,
+		cask.Args{"app": app, "customer": customer, "now": now})
+	if err != nil {
+		return false, errs.Wrap(err, "till: settle closure")
+	}
+	n, err := res.RowsAffected()
+	return n > 0, errs.Wrap(err, "till: settle closure")
+}
+
+// WakeReviews has the closures that wait for a person looked at now. after is
+// longer from now than any attempt under way holds a closure.
+func (s *Store) WakeReviews(ctx context.Context, now, after time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE customer_closures SET next_attempt_at = @now
+		WHERE settled_at IS NULL AND review_since IS NOT NULL AND next_attempt_at > @after`, cask.Args{"now": now, "after": after})
+	return errs.Wrap(err, "till: wake closures")
 }
 
 // OpenClosures returns the closures that are not settled, the oldest first.
