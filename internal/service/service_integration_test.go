@@ -760,6 +760,43 @@ func TestStripeOutage(t *testing.T) {
 	}
 }
 
+// A key that Stripe does not take, such as one that was rolled, says nothing
+// of what it was asked for: all of it waits for the next key.
+func TestKeyRefused(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		e := newEnv(t)
+		paid := e.paid(backend, "paid", 2500)
+		refuse := func(path string) {
+			e.fake.Fail(path, status, "invalid_request_error", "api_key_expired", "Expired API Key provided", 1)
+		}
+		refuse("/v1/payment_intents")
+		r := domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Amount: 900, Currency: "USD", IdempotencyKey: "o1"}
+		_, err := e.svc.CreatePayment(e.ctx, backend, r)
+		wantErr(t, "payment", err, domain.ErrStripeUnavailable)
+		p, err := e.svc.CreatePayment(e.ctx, backend, r)
+		if err != nil || p.Status != domain.RequiresPayment {
+			t.Fatalf("payment with the next key %+v, %v", p, err)
+		}
+
+		refuse("/v1/refunds")
+		ask := service.RefundRequest{PaymentID: paid.ID(), IdempotencyKey: "r1"}
+		if rf, err := e.svc.RefundPayment(e.ctx, backend, ask); err != nil || rf.Status != domain.RefundPending {
+			t.Fatalf("refund %+v, %v", rf, err)
+		}
+		if rf, err := e.svc.RefundPayment(e.ctx, backend, ask); err != nil || rf.Status != domain.RefundSucceeded {
+			t.Fatalf("refund with the next key %+v, %v", rf, err)
+		}
+
+		refuse("/v1/subscriptions")
+		sub := domain.SubscriptionRequest{Customer: "alice", Plan: "pro", IdempotencyKey: "s1"}
+		_, err = e.svc.CreateSubscription(e.ctx, backend, sub)
+		wantErr(t, "subscription", err, domain.ErrStripeUnavailable)
+		if got, err := e.svc.CreateSubscription(e.ctx, backend, sub); err != nil || got.Status != domain.SubIncomplete {
+			t.Fatalf("subscription with the next key %+v, %v", got, err)
+		}
+	}
+}
+
 func TestAbandoned(t *testing.T) {
 	e := newEnv(t)
 	p := e.order(backend, "o1", 1000)

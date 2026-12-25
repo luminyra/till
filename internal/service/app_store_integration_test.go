@@ -360,7 +360,7 @@ func TestAppStoreRefuses(t *testing.T) {
 	wantErr(t, "not there yet", err, domain.ErrProviderUnavailable)
 	a.store.Fail(401, 0, nil)
 	_, err = a.submit(alice, tx.ID)
-	wantErr(t, "the key is refused", err, domain.ErrProviderRejected)
+	wantErr(t, "the key is refused", err, domain.ErrProviderUnavailable)
 	a.submitted(alice, tx.ID)
 	want(t, "points at last", a.points(alice), 100)
 

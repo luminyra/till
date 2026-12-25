@@ -120,6 +120,16 @@ func (e *Error) Temporary() bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500 || e.Status == http.StatusConflict && e.Type == "idempotency_error" && e.Code == "idempotency_key_in_use"
 }
 
+// KeyRefused reports whether Stripe refused the key, not the request: the key
+// was rolled or deleted, or may not do this. It says nothing of the object, and
+// the same request may succeed with another key.
+func (e *Error) KeyRefused() bool {
+	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
+}
+
+// Final reports whether Stripe refused the request itself, for good.
+func (e *Error) Final() bool { return !e.Temporary() && !e.KeyRefused() }
+
 // IsNotFound reports whether err is Stripe's answer that an object does not
 // exist.
 func IsNotFound(err error) bool {

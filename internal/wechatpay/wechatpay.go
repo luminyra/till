@@ -320,7 +320,10 @@ func (c *Channel) failure(status int, body []byte) error {
 	case "SYSTEM_ERROR", "SYSTEMERROR", "FREQUENCY_LIMITED", "BANKERROR", "RATELIMIT_EXCEEDED":
 		temporary = true
 	}
-	return &provider.Error{Provider: domain.WeChatPay, Status: status, Code: cmp.Or(e.Code, http.StatusText(status)), Message: e.Message, Temporary: temporary}
+	return &provider.Error{Provider: domain.WeChatPay, Status: status, Code: cmp.Or(e.Code, http.StatusText(status)), Message: e.Message, Temporary: temporary,
+		// Not 403, with which WeChat Pay refuses the request, such as a refund
+		// that the balance does not cover.
+		KeyRefused: status == http.StatusUnauthorized || e.Code == "SIGN_ERROR"}
 }
 
 // Authorization returns the Authorization header of a request.

@@ -175,6 +175,10 @@ type Error struct {
 	// Temporary is true when asking again may succeed: the provider failed,
 	// limited the rate, or its answer could not be trusted.
 	Temporary bool
+	// KeyRefused is true when the provider refused the key or the signature
+	// made with it, not the request: it says nothing of the trade, and the
+	// same request may succeed once till has another key.
+	KeyRefused bool
 }
 
 func (e *Error) Error() string {
@@ -189,12 +193,19 @@ func (e *Error) Error() string {
 }
 
 // Rejected returns the refusal err carries, when the provider refused for
-// good; nil when it may succeed later or could not be asked.
+// good; nil when it may succeed later, also with another key, or could not be
+// asked.
 func Rejected(err error) *Error {
-	if e, ok := errors.AsType[*Error](err); ok && !e.Temporary {
+	if e, ok := errors.AsType[*Error](err); ok && !e.Temporary && !e.KeyRefused {
 		return e
 	}
 	return nil
+}
+
+// KeyRefused reports whether err is a provider's refusal of the key.
+func KeyRefused(err error) bool {
+	e, ok := errors.AsType[*Error](err)
+	return ok && e.KeyRefused
 }
 
 // ErrInvalidNotification is a notification whose signature, origin or body

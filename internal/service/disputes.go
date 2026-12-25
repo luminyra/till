@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -28,10 +29,11 @@ func (s *Service) refreshDispute(ctx context.Context, id string, p domain.Paymen
 }
 
 // disputeSkipped reports whether Stripe refused, for good, to say what it
-// knows of a dispute.
+// knows of a dispute. A key that Stripe does not take at all is no such
+// refusal: the dispute is read once there is another.
 func (s *Service) disputeSkipped(ctx context.Context, id string, err error) (bool, error) {
 	var se *stripe.Error
-	if errors.As(err, &se) && !se.Temporary() {
+	if errors.As(err, &se) && !se.Temporary() && se.Status != http.StatusUnauthorized {
 		s.log.WarnContext(ctx, "dispute not read; does the Stripe key have the permission to read disputes?",
 			slog.String("dispute", id), slog.Any("error", err))
 		return true, nil
