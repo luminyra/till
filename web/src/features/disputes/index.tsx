@@ -10,10 +10,10 @@ import { Scale } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { Filters, PickFilter } from "@/components/filters";
+import { Filters, PickFilter } from "@luminyra/console/filters";
 import { Money } from "@/components/money";
 import { State } from "@/components/state";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { useOptions } from "@/hooks/use-options";
 import type { Dispute } from "@/lib/api";

@@ -9,12 +9,12 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
-import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
+import { DayFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
 import { State } from "@/components/state";
 import { useFailure } from "@/hooks/use-failure";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { paymentStatuses, providers, useOptions } from "@/hooks/use-options";
 import type { Payment } from "@/lib/api";

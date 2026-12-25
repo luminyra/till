@@ -6,11 +6,11 @@ import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { Filters, PickFilter, TextFilter } from "@/components/filters";
+import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { Money } from "@/components/money";
 import { useMayChange } from "@/context/session";
 import { GrantDialog } from "@/features/credit/grant-dialog";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useOptions } from "@/hooks/use-options";
 import type { CreditAccount } from "@/lib/api";
 import { creditQuery, pageSize, usePages } from "@/lib/queries";

@@ -1,4 +1,5 @@
 import { shareLook } from "@luminyra/console/lib/look";
+import { nameConsoles } from "@luminyra/console/lib/products";
 import { serverURL } from "@luminyra/console/lib/server";
 import { SessionOver, type WardProvider } from "@luminyra/console/lib/ward";
 import i18next from "i18next";
@@ -35,8 +36,9 @@ export async function config(): Promise<ConsoleConfig> {
   // and the dev server do, has no config.json either.
   const json = res.headers.get("content-type")?.includes("json") ?? false;
   if (!res.ok && res.status !== 404) throw new ApiError(res.status, "", res.statusText);
-  const cfg: Partial<ConsoleConfig & { look_domain: string }> = res.ok && json ? await res.json() : {};
+  const cfg: Partial<ConsoleConfig & { look_domain: string; consoles: unknown }> = res.ok && json ? await res.json() : {};
   shareLook(cfg.look_domain);
+  nameConsoles(cfg.consoles);
   if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18next.t("login.unconfigured"));
   settings = { issuer: cfg.issuer, client_id: cfg.client_id, server: serverURL(cfg.server, window.location.href).href };
   return settings;

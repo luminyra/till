@@ -10,6 +10,11 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 ### Added
 
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
+- The web console leads to the other consoles of the deployment, from a menu beside its name and from the search, where its `config.json` names them in `consoles` (`CONSOLES` in the image).
+
+### Changed
+
+- The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 
 ### Fixed
 

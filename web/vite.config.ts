@@ -20,7 +20,7 @@ export default defineConfig({
   // bundles what that imports, which it does not look for in a package.
   optimizeDeps: {
     exclude: ["@luminyra/console"],
-    include: ["@base-ui/react/*", "@tanstack/react-table", "class-variance-authority", "cmdk", "i18next-browser-languagedetector", "motion/react", "react-dom/client"],
+    include: ["@base-ui/react/*", "@tanstack/react-table", "class-variance-authority", "cmdk", "i18next-browser-languagedetector", "motion/react", "react-dom/client", "recharts"],
   },
   build: {
     outDir: "dist",

@@ -23,9 +23,6 @@
     "day": "A day, such as 2026-12-31."
   },
   "filters": {
-    "any": "Any",
-    "clear": "Clear",
-    "more": "Filters",
     "from": "From",
     "to": "To"
   },

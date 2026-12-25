@@ -4,14 +4,17 @@ import { useTranslation } from "react-i18next";
 
 import { nav, within } from "@/components/layout/nav";
 
-// PageCrumbs leads back from an item's page to its list; a list is named by
-// its title alone.
+// PageCrumbs names the page's group, the page and, on an item's page, the
+// item. A page outside any group is named by its title alone.
 export function PageCrumbs() {
   const { t } = useTranslation();
   const pathname = useLocation({ select: (l) => l.pathname });
-  const item = nav.flatMap((g) => g.items).find((i) => within(pathname, i.to));
-  if (!item || pathname.length <= item.to.length + 1) return null;
+  const group = nav.find((g) => g.items.some((i) => within(pathname, i.to)));
+  const item = group?.items.find((i) => within(pathname, i.to));
+  if (!group?.title || !item) return null;
+  const outer = { label: t(`nav.groups.${group.title}`), wide: true };
   const list = { label: t(`nav.pages.${item.label}`), to: item.to };
+  if (pathname.length <= item.to.length + 1) return <Crumbs items={[outer, list]} />;
   // A customer is under its app: the last part names the item.
-  return <Crumbs items={[list, { label: decodeURIComponent(pathname.split("/").at(-1) ?? "") }]} back={list} />;
+  return <Crumbs items={[outer, list, { label: decodeURIComponent(pathname.split("/").at(-1) ?? "") }]} back={list} />;
 }

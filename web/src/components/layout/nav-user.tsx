@@ -8,5 +8,5 @@ import { useSession } from "@/context/session";
 export function NavUser() {
   const { t } = useTranslation();
   const { me, config, signOut } = useSession();
-  return <UserMenu who={{ name: me.name || me.id, line: new URL(config.issuer).host, details: [t(`roles.${me.role}`)] }} onSignOut={signOut} />;
+  return <UserMenu who={{ name: me.name || me.id, line: t(`roles.${me.role}`), details: [t(`roles.${me.role}`), new URL(config.issuer).host] }} onSignOut={signOut} />;
 }

@@ -177,7 +177,7 @@ export function mock(): Plugin {
     };
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
-    if (url.pathname === "/config.json") return json({ issuer: url.origin, client_id: "look", server: picked ? `/look-${picked}/` : "/" });
+    if (url.pathname === "/config.json") return json({ consoles: Object.fromEntries(["ward", "weir", "quay", "mast", "coffer", "bell", "till"].map((name) => [name, `https://${name}.example.com/`])), issuer: url.origin, client_id: "look", server: picked ? `/look-${picked}/` : "/" });
     // A ward that lets everyone in at once: the nonce comes back in the code.
     const at = (p: string) => `${url.origin}/oauth2/${p}`;
     if (url.pathname === "/.well-known/openid-configuration") return json({ issuer: url.origin, authorization_endpoint: at("authorize"), token_endpoint: at("token"), end_session_endpoint: at("logout") });

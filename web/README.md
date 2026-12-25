@@ -18,7 +18,7 @@ For live reloading against a running till, `TILL_SERVER=http://127.0.0.1:8081 pn
 
 ## Code
 
-The console has the [console look](https://github.com/luminyra/theme#console-look), which is `console.css` of [@luminyra/theme](https://github.com/luminyra/theme). Its shell, tables, forms, dialogs and overview parts, and signing in at ward, are [@luminyra/console](https://github.com/luminyra/theme/tree/main/console), which Luminyra's consoles share. Those parts are not in this repository: a change to one is made there, and `package.json` names the commit it comes from. `src/components` holds what only this console has. They are [shadcn/ui](https://ui.shadcn.com) on [Base UI](https://base-ui.com) in a [TailAdmin](https://tailadmin.com)-like layout, a clear blue as the brand color (others can be picked), [TanStack](https://tanstack.com) Router, Query and Table, [react-hook-form](https://react-hook-form.com) with [zod](https://zod.dev), [Recharts](https://recharts.org), [i18next](https://www.i18next.com) and [Motion](https://motion.dev). Text is in `src/locales/en.json` and `zh.json`, set in IBM Plex Sans, bundled from [Fontsource](https://fontsource.org).
+The console has the [console look](https://github.com/luminyra/theme#console-look), which is `console.css` of [@luminyra/theme](https://github.com/luminyra/theme). Its shell, tables, forms, dialogs and overview parts, and signing in at ward, are [@luminyra/console](https://github.com/luminyra/theme/tree/main/console), which Luminyra's consoles share. Those parts are not in this repository: a change to one is made there, and `package.json` names the commit it comes from. `src/components` holds what only this console has. They are [shadcn/ui](https://ui.shadcn.com) on [Base UI](https://base-ui.com) in a [TailAdmin](https://tailadmin.com)-like layout, green as the brand color (others can be picked), [TanStack](https://tanstack.com) Router, Query and Table, [react-hook-form](https://react-hook-form.com) with [zod](https://zod.dev), [Recharts](https://recharts.org), [i18next](https://www.i18next.com) and [Motion](https://motion.dev). Text is in `src/locales/en.json` and `zh.json`, set in IBM Plex Sans, bundled from [Fontsource](https://fontsource.org).
 
 `pnpm look` serves the console over made-up data, and lets everyone in; no till or ward has to run. `pnpm test:browser` builds that and opens every page and its states, in both languages and schemes and at three widths, under the policy of `deploy/nginx.conf.template`, and checks them with axe and by the keyboard; run `pnpm exec playwright install chromium` once before.
 
@@ -39,6 +39,7 @@ The console has the [console look](https://github.com/luminyra/theme#console-loo
 - `client_id` is the ID of the console's app in ward, the same as till's `admin.console_app`.
 - `server` is where till's admin API (`admin.addr`) is reached: an address, whose till lists the console's origin in `admin.cors_origins`, or `/` for the console's own origin behind one reverse proxy that passes `/v1/` on.
 - `look_domain`, optional, is the domain above ward and the consoles of a deployment, such as `example.com`, and the same in all of them and in ward's configuration. What is picked in one console, the language, the theme color and the light or dark scheme, and the language or the scheme picked on ward's login page, are then [those of all](https://github.com/luminyra/theme/tree/main/console#one-look-in-all-of-a-deployments-consoles). Without it each console keeps its own.
+- `consoles`, optional, says where the consoles of the deployment are, by name, such as `{ "ward": "https://ward.example.com", "till": "https://till.example.com" }`, this one among them: `ward`, `weir`, `quay`, `mast`, `coffer`, `bell` and `till` are known. The menu beside the product's name and the search then lead from one to another. Without it there is no menu.
 
 The app in ward is one of its own, with nobody but operators, and needs:
 
@@ -59,7 +60,7 @@ docker run -p 8080:80 -e WARD_ISSUER=https://auth.example.com -e TILL_CONSOLE_AP
   -e TILL_SERVER=https://till-admin.example.com till-console
 ```
 
-The image writes `config.json` from the three variables, all required, and the optional `LOOK_DOMAIN` at start and serves the console with the headers below. On another host, set them yourself:
+The image writes `config.json` from the three variables, all required, and the optional `LOOK_DOMAIN` and `CONSOLES`, the latter as JSON, at start and serves the console with the headers below. On another host, set them yourself:
 
 - `Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.luminyra.dev; style-src 'self'; script-src 'self'; connect-src 'self' https://auth.example.com https://till-admin.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with ward's and till's origins in `connect-src`;
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`;
