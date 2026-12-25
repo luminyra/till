@@ -209,6 +209,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Fixed
 
+- till starts while NATS is down, and connects in the background. Its payment API no longer waits for NATS, and its events stay in the outbox until they are published.
 - The console counts the days until a dispute is due the same way over the list as in it, and shows subscriptions on trial in the same color in both places.
 - A request that is sent again with its idempotency key returns what it made, also when the plan, the pack or the flow is no longer offered. A subscription that Stripe did not answer for is asked for again with the price and the trial that it was first asked for with.
 - A payment, refund or subscription is no longer given up when Stripe, WeChat Pay or the App Store does not take the key, as after it was rolled: it waits, and goes through with the next key.

@@ -533,9 +533,11 @@ func stagedEvents(cfg Config, db *cask.DB, accepts func(app, typ string) bool, q
 }
 
 // eventRelay publishes the committed events of the outbox to NATS
-// JetStream, with the IDs that JetStream deduplicates on.
+// JetStream, with the IDs that JetStream deduplicates on. NATS may come later,
+// and go: till takes payments all the same, and the outbox keeps the events
+// until they are published.
 func eventRelay(cfg Config, box *outbox.Outbox, retries *otelresil.Metrics, logger *slog.Logger) (*outbox.Relay, func(context.Context) error, error) {
-	nc, err := dovenats.Connect(cfg.Events.NATS, dovenats.ConnectOptions{Name: "till", Logger: logger})
+	nc, err := dovenats.Connect(cfg.Events.NATS, dovenats.ConnectOptions{Name: "till", Logger: logger, Retry: true})
 	if err != nil {
 		return nil, nil, fmt.Errorf("nats: %w", err)
 	}

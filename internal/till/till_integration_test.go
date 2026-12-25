@@ -163,6 +163,11 @@ func start(t *testing.T, more ...map[string]string) *app {
 	fake.AddPrice("price_team", 4000, "usd", "month", 1)
 	hooks := startReceiver(t)
 	natsURL := startNATS(t)
+	for _, m := range more {
+		if own := m["TILL_EVENTS_NATS_URL"]; own != "" {
+			natsURL = own
+		}
+	}
 	dbURL := casktest.URL(t, "TILL_TEST_DATABASE_URL")
 
 	old := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { enabled = true, url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
