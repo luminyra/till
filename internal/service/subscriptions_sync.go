@@ -122,7 +122,19 @@ func (s *Service) applySubscriptionLocked(ctx context.Context, sub *domain.Subsc
 		s.pushSubscription(ctx, *sub)
 	}
 	tellInvoice(sub, inv, payment, invoiced, now)
-	return s.store.SaveSubscription(ctx, sub)
+	if err := s.store.SaveSubscription(ctx, sub); err != nil {
+		return err
+	}
+	if sub.Status == domain.SubIncomplete || !renews(*sub) {
+		return nil
+	}
+	// It is charged again: of a deleted customer it must not be, as when it
+	// was resumed while they were deleted.
+	reopened, err := s.store.ReopenClosure(ctx, sub.App, sub.Customer, now)
+	if reopened {
+		s.db.AfterCommit(ctx, func(context.Context) { s.wakeClosures() })
+	}
+	return err
 }
 
 // tellInvoice records the events of an invoice on its subscription: the
@@ -297,7 +309,7 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 		return sub, err
 	}
 	if sub.Status.Final() && cs.Status == "open" {
-		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, stripeKey(sub.ID(), "expire")); err != nil {
+		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
 			s.log.WarnContext(ctx, "session of an ended subscription not expired", slog.String("subscription", sub.ID()), slog.Any("error", err))
 		}
 	}
@@ -368,7 +380,7 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 			if err := s.store.SubscriptionLooked(ctx, sub.ID(), now); err != nil {
 				errs = append(errs, err)
 			}
-		case err != nil && !errors.Is(err, domain.ErrStripeRejected):
+		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrCustomerDeleted):
 			errs = append(errs, err)
 		}
 	}

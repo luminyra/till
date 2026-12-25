@@ -32,6 +32,7 @@ func refusal(code codes.Code, reason string) error {
 
 var (
 	errInsufficient = refusal(codes.FailedPrecondition, "TILL_INSUFFICIENT_CREDIT")
+	errDeleted      = refusal(codes.FailedPrecondition, "TILL_CUSTOMER_DELETED")
 	errClosed       = refusal(codes.FailedPrecondition, "TILL_SPEND_CLOSED")
 	errConflict     = refusal(codes.AlreadyExists, "TILL_IDEMPOTENCY_CONFLICT")
 	errNoSpend      = refusal(codes.NotFound, "TILL_NOT_FOUND")
@@ -56,9 +57,24 @@ type ledger struct {
 	mu        sync.Mutex
 	available int64
 	spends    map[string]*spend
+	// deleted is set once the customer's account was deleted.
+	deleted bool
 }
 
 func newLedger(credit int64) *ledger { return &ledger{available: credit, spends: map[string]*spend{}} }
+
+// remove deletes the customer's account, as till does: what is held goes back.
+func (l *ledger) remove() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deleted = true
+	for _, s := range l.spends {
+		if s.status == paymentv1.SpendStatus_SPEND_STATUS_HELD {
+			s.status = paymentv1.SpendStatus_SPEND_STATUS_RELEASED
+			l.available += s.amount
+		}
+	}
+}
 
 func (l *ledger) find(id string) *spend {
 	for _, s := range l.spends {
@@ -86,6 +102,9 @@ func (l *ledger) SpendCredit(_ context.Context, r *paymentv1.SpendCreditRequest,
 			return nil, errConflict
 		}
 		return s.proto(r.Id), nil
+	}
+	if l.deleted {
+		return nil, errDeleted
 	}
 	if r.Amount > l.available {
 		return nil, errInsufficient
@@ -1062,4 +1081,30 @@ func (f frozen) Save(ctx context.Context, c usage.Charge) error {
 		return errCrashed
 	}
 	return f.Store.Save(ctx, c)
+}
+
+// TestDeletedCustomer has the customer deleted during a call: till gave the
+// hold back and takes nothing more, so the charge ends unpaid, once.
+func TestDeletedCustomer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, m := newLedger(1000), newMemory()
+		cs := process{nil, l, m, costs(40)}.charges(t, usage.Config{})
+		defer run(cs)()
+		c, err := cs.Hold(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.remove()
+		cs.Done(t.Context(), c)
+		time.Sleep(time.Hour)
+		ended(t, m, request.ID, usage.Short, 0)
+		l.left(t, 1000)
+
+		r := request
+		r.ID, r.Ref = "u1:r2", "trace 2"
+		if _, err := cs.Hold(t.Context(), r); !errors.Is(err, usage.ErrCustomerDeleted) || errors.Is(err, usage.ErrNoCredit) {
+			t.Fatalf("hold: %v", err)
+		}
+		ended(t, m, r.ID, usage.Refused, 0)
+	})
 }

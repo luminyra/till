@@ -51,6 +51,7 @@ const (
 
 var (
 	hookSecret    = hail.NewSecret()
+	wardSecret    = hail.NewSecret()
 	gatewaySecret = bytes.Repeat([]byte{7}, 32)
 )
 
@@ -132,7 +133,9 @@ type app struct {
 	db       *cask.DB
 }
 
-func start(t *testing.T) *app {
+// start runs till with a database of its own, and with the variables of more
+// besides those that every test needs.
+func start(t *testing.T, more ...map[string]string) *app {
 	t.Helper()
 	key, err := seal.GenerateKey("EdDSA")
 	if err != nil {
@@ -191,6 +194,12 @@ log = { level = "debug" }
 			"TILL_ADMIN_CONSOLE_APP":               consoleApp,
 			"TILL_ADMIN_ADDR":                      "127.0.0.1:0",
 			"TILL_ADMIN_CORS_ORIGINS":              consoleOrigin,
+			"TILL_WARD_EVENTS_ENABLED":             "true",
+			"TILL_WARD_EVENTS_NATS_URL":            natsURL,
+			"TILL_WARD_WEBHOOK_SECRETS":            wardSecret.Encode(),
+		}
+		for _, m := range more {
+			maps.Copy(env, m)
 		}
 		v, ok := env[name]
 		return v, ok

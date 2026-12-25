@@ -82,6 +82,7 @@ var statuses = map[string]int{
 	"TILL_NOT_REFUNDABLE":       http.StatusUnprocessableEntity,
 	"TILL_INSUFFICIENT_CREDIT":  http.StatusUnprocessableEntity,
 	"TILL_SUBSCRIPTION_ENDED":   http.StatusUnprocessableEntity,
+	"TILL_CUSTOMER_DELETED":     http.StatusUnprocessableEntity,
 	"TILL_STRIPE_REJECTED":      http.StatusUnprocessableEntity,
 	"TILL_PROVIDER_REJECTED":    http.StatusUnprocessableEntity,
 	"TILL_UNSUPPORTED":          http.StatusUnprocessableEntity,

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
 )
 
@@ -72,6 +73,7 @@ func (h applyAppStoreSubscription) Handle(ctx context.Context, in ApplyAppStoreS
 	if st.Plan == "" {
 		st.Plan = sub.Plan
 	}
+	renewed := sub.Version() > 0 && renews(sub)
 	changed := sub.ApplyAppStore(st, s.now())
 	if err := s.store.SaveSubscription(ctx, &sub); err != nil {
 		return AppStoreApplied{}, err
@@ -85,6 +87,16 @@ func (h applyAppStoreSubscription) Handle(ctx context.Context, in ApplyAppStoreS
 	}
 	if changed || charged {
 		s.pushSubscription(ctx, sub)
+	}
+	if renews(sub) && (charged || !renewed) {
+		// Only the customer can keep Apple from charging them again.
+		closed, err := s.store.CustomerClosed(ctx, sub.App, sub.Customer)
+		if err != nil {
+			return AppStoreApplied{}, err
+		}
+		if closed {
+			sub.Tell(event.SubscriptionCancellationNeeded, s.now())
+		}
 	}
 	return AppStoreApplied{Subscription: sub}, s.store.SaveSubscription(ctx, &sub)
 }

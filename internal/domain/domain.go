@@ -52,6 +52,9 @@ var (
 	// ErrSubscriptionExists is a second subscription of a customer who may
 	// have one.
 	ErrSubscriptionExists = sentinel("TILL_SUBSCRIPTION_EXISTS", "The customer has a subscription already.")
+	// ErrCustomerDeleted is a payment, subscription or spend of a customer
+	// whom ward deleted.
+	ErrCustomerDeleted = sentinel("TILL_CUSTOMER_DELETED", "The customer's account was deleted.")
 )
 
 func sentinel(code, public string) error {

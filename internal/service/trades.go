@@ -80,6 +80,9 @@ func (s *Service) submitTrade(ctx context.Context, p domain.Payment) (domain.Pay
 	if err != nil {
 		return p, err
 	}
+	if p, err = s.refuseClosed(ctx, p); err != nil {
+		return p, err
+	}
 	co, err := ch.Create(ctx, order(p))
 	if err == nil {
 		return s.applyCheckout(ctx, ch, p.ID(), co)
@@ -195,6 +198,12 @@ func (s *Service) closeTrade(ctx context.Context, ch provider.Channel, p domain.
 func (s *Service) refreshTradeCheckout(ctx context.Context, p domain.Payment) (domain.Payment, error) {
 	if p.Status != domain.RequiresPayment || !p.ExpiresAt.IsZero() && !s.now().Before(p.ExpiresAt) {
 		return p, nil
+	}
+	if err := s.notClosed(ctx, p.App, p.Customer); errors.Is(err, domain.ErrCustomerDeleted) {
+		// It is being closed.
+		return p, nil
+	} else if err != nil {
+		return p, err
 	}
 	ch, err := s.channel(p)
 	if err != nil {

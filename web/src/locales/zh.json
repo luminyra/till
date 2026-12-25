@@ -547,6 +547,7 @@
     "TILL_NOT_REFUNDABLE": "无法这样退款，请核对支付状态和可退金额。",
     "TILL_INSUFFICIENT_CREDIT": "客户已经用掉了这笔支付购买的余额。",
     "TILL_SUBSCRIPTION_ENDED": "订阅已经结束。",
+    "TILL_CUSTOMER_DELETED": "该客户的账号已注销，不能再向其收款。",
     "TILL_STRIPE_REJECTED": "Stripe 拒绝了请求，具体原因见原始信息。",
     "TILL_PROVIDER_REJECTED": "服务商拒绝了请求，具体原因见原始信息。",
     "TILL_UNSUPPORTED": "这笔支付的服务商不支持此操作。",

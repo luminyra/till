@@ -227,11 +227,20 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	lifecycle.Check("postgres", db.Ping)
 	addrs := map[string]func() net.Addr{}
 	if !cfg.Internal.Disabled {
-		internal := lifecycle.InternalServer(cfg.Internal.Addr, map[string]http.Handler{
+		routes := map[string]http.Handler{
 			"GET /metrics":          ins.PrometheusHandler(),
 			"GET /reconciliations":  reconciliations(svc),
 			"POST /reconciliations": reconcile(svc, logger),
-		})
+			"GET /closures":         closures(svc),
+		}
+		if hook := cfg.Ward.Webhook; hook.Configured() {
+			h, err := ward.Webhook{Events: deletions(svc), Secrets: hook.Secrets, AppSecrets: hook.AppSecrets, Logger: logger}.Handler()
+			if err != nil {
+				return srv.UsageError(err)
+			}
+			routes["POST "+hook.Path] = h
+		}
+		internal := lifecycle.InternalServer(cfg.Internal.Addr, routes)
 		addrs["internal"] = internal.Addr
 		lifecycle.Add(srv.Serve("internal", internal))
 	}
@@ -325,6 +334,16 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		closers = append(closers, closeNATS)
 		lifecycle.Add(srv.Serve("events", relay))
 	}
+	if cfg.Ward.Events.Enabled {
+		consumer, closeNATS, err := wardConsumer(cfg.Ward.Events, svc, logger)
+		if err != nil {
+			return err
+		}
+		closers = append(closers, closeNATS)
+		lifecycle.Add(srv.Serve("ward", consumer))
+	} else if !cfg.Ward.Webhook.Configured() {
+		logger.Warn("till does not hear of customers whom ward deletes, and goes on charging them: set ward.events or ward.webhook")
+	}
 	if pusher != nil {
 		lifecycle.Add(srv.Serve("push", pusher))
 	}
@@ -333,6 +352,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	}
 	lifecycle.Add(
 		srv.Serve("jobs", scheduler),
+		srv.Worker("closures", svc.RunClosures),
 		srv.Serve("server", server),
 	)
 	if console != nil {

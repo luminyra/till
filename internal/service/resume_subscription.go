@@ -33,6 +33,9 @@ func (h resumeSubscription) Handle(ctx context.Context, in ResumeSubscription) (
 	case !sub.CancelAtPeriodEnd || sub.StripeSubscription == "":
 		return sub, nil
 	}
+	if err := s.notClosed(ctx, sub.App, sub.Customer); err != nil {
+		return sub, err
+	}
 	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
 		return sub, err
 	}

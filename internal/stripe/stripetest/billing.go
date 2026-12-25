@@ -37,7 +37,7 @@ type subscription struct {
 type invoice struct {
 	id, status, currency, customer, subscription, intent string
 	amountDue, amountPaid                                int64
-	attempted                                            bool
+	attempted, held                                      bool
 	attemptCount                                         int
 	nextAttempt, periodStart, periodEnd, created, paidAt int64
 }
@@ -280,6 +280,7 @@ func (s *Server) updateSubscription(w http.ResponseWriter, subID string, form ur
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The price's currency must match the subscription's.")
 			return
 		}
+		s.prorate(sub, s.prices[sub.price], p)
 		sub.price = priceID
 	}
 	switch form.Get("cancel_at_period_end") {
@@ -390,13 +391,21 @@ func (s *Server) Renew(subID, method string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := s.subs[subID]
-	if sub.cancelAtPeriodEnd {
-		s.end(sub, stripe.SubCanceled)
-		return ""
-	}
 	p := s.prices[sub.price]
+	pending := s.collect(sub)
+	if sub.cancelAtPeriodEnd {
+		// What is pending is charged when the subscription ends, too.
+		var last string
+		if pending > 0 {
+			inv := s.newInvoice(sub, pending)
+			s.pay(s.intents[inv.intent], cmpOr(method, sub.method))
+			last = inv.id
+		}
+		s.end(sub, stripe.SubCanceled)
+		return last
+	}
 	sub.periodStart, sub.periodEnd = sub.periodEnd, p.next(sub.periodEnd)
-	inv := s.newInvoice(sub, p.amount)
+	inv := s.newInvoice(sub, p.amount+pending)
 	if pay := cmpOr(method, sub.method); pay != "" {
 		s.pay(s.intents[inv.intent], pay)
 	}

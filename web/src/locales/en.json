@@ -548,6 +548,7 @@
     "TILL_NOT_REFUNDABLE": "This payment cannot be refunded like this. Check what is left to refund.",
     "TILL_INSUFFICIENT_CREDIT": "The customer has already spent the credit this payment bought.",
     "TILL_SUBSCRIPTION_ENDED": "This subscription has already ended.",
+    "TILL_CUSTOMER_DELETED": "This customer's account was deleted: nothing can be sold to them any more.",
     "TILL_STRIPE_REJECTED": "Stripe refused the request. The exact message says why.",
     "TILL_PROVIDER_REJECTED": "The provider refused the request. The exact message says why.",
     "TILL_UNSUPPORTED": "This payment's provider does not support this.",

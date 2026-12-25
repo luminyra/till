@@ -67,6 +67,9 @@ func (h spend) Handle(ctx context.Context, in Spend) (domain.Spend, error) {
 			return err
 		}
 		if _, err := s.ledger.Transfer(ctx, t.ID); errors.Is(err, book.ErrNotFound) {
+			if err := s.notClosed(ctx, c.App, customer); err != nil {
+				return err
+			}
 			hold := ""
 			if r.Hold {
 				hold = t.ID

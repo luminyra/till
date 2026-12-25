@@ -56,7 +56,7 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 		}
 		return s.applySubscription(ctx, ss, in.audit)
 	case sub.StripeCheckoutSession != "":
-		cs, err := s.stripe.ExpireCheckoutSession(ctx, sub.StripeCheckoutSession, stripeKey(sub.ID(), "expire"))
+		cs, err := s.stripe.ExpireCheckoutSession(ctx, sub.StripeCheckoutSession, "")
 		if err != nil {
 			if cs, err = s.stripe.CheckoutSession(ctx, sub.StripeCheckoutSession); err != nil {
 				return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "cancel", err))

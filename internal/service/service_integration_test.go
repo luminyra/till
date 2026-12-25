@@ -130,7 +130,7 @@ func newEnv(t *testing.T) *env {
 		}, Packs: []domain.Pack{
 			{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true},
 			{ID: "pts-staff", Name: "Staff points", Amount: 100, Currency: "USD", Credit: 1000, CreditCurrency: "PTS"},
-		}}},
+		}}, "mall": {Plans: []domain.Plan{{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true}}}, "other": {}},
 	})
 	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 }

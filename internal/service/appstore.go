@@ -91,6 +91,9 @@ func (s *Service) AppStoreAccount(ctx context.Context, c Caller, customer string
 	if err != nil {
 		return AppStoreAccount{}, err
 	}
+	if err := s.notClosed(ctx, c.App, customer); err != nil {
+		return AppStoreAccount{}, err
+	}
 	out := AppStoreAccount{Environment: s.appstore.Environment()}
 	if out.Token, err = s.store.SaveAppStoreAccount(ctx, store.AppStoreAccount{Token: uuid.New().String(), App: c.App, Customer: customer}, s.now()); err != nil {
 		return AppStoreAccount{}, err
