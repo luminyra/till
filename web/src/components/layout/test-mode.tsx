@@ -7,7 +7,7 @@ import { useSession } from "@/context/session";
 // nobody takes what they are said to have paid for income.
 export function TestMode() {
   const { t, i18n } = useTranslation();
-  const { test_providers: fakes } = useSession().me;
+  const { test_providers: fakes = [] } = useSession().me;
   if (fakes.length === 0) return null;
   const names = fakes.map((p) => t(`providers.${p as "stripe"}`));
   return (

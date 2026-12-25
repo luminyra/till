@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/luminyra/till/internal/alipay"
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/provider"
 )
 
@@ -64,7 +65,7 @@ func (s *Server) refund(t *Trade, id string, amount int64) {
 func (s *Server) Move(m Movement) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.next++
+	s.next = fakestate.Number(s.next)
 	m.ID, m.At = cmp.Or(m.ID, fmt.Sprintf("3026%016d", s.next)), s.Now()
 	s.movements = append(s.movements, m)
 }
@@ -73,7 +74,7 @@ func (s *Server) Move(m Movement) {
 func (s *Server) PlaceTrade(outTradeNo string, amount int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.next++
+	s.next = fakestate.Number(s.next)
 	s.trades[outTradeNo] = &Trade{OutTradeNo: outTradeNo, TradeNo: fmt.Sprintf("2026%016d", s.next), Amount: amount, Status: "TRADE_SUCCESS",
 		Refunds: map[string]int64{}, Opened: s.Now(), Paid: s.Now()}
 }

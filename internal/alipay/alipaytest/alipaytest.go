@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/luminyra/till/internal/alipay"
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/provider"
 )
 
@@ -261,7 +262,7 @@ func (s *Server) open(q url.Values) (Trade, error) {
 	defer s.mu.Unlock()
 	t, ok := s.trades[biz.OutTradeNo]
 	if !ok {
-		s.next++
+		s.next = fakestate.Number(s.next)
 		t = &Trade{OutTradeNo: biz.OutTradeNo, TradeNo: fmt.Sprintf("2026%016d", s.next), Amount: amount, Status: "WAIT_BUYER_PAY",
 			Method: q.Get("method"), Refunds: map[string]int64{}, Subject: biz.Subject, NotifyURL: q.Get("notify_url"),
 			ReturnURL: q.Get("return_url"), Opened: s.Now()}
@@ -326,7 +327,7 @@ func (s *Server) SetStatus(outTradeNo, status string) {
 func (s *Server) Notification(outTradeNo string) []byte {
 	s.mu.Lock()
 	t := *s.trades[outTradeNo]
-	s.next++
+	s.next = fakestate.Number(s.next)
 	id := strconv.Itoa(s.next)
 	s.mu.Unlock()
 	v := url.Values{

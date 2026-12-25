@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/luminyra/till/internal/fakestate"
 	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/wechatpay"
 )
@@ -255,7 +256,7 @@ func (s *Server) Pay(outTradeNo string) error {
 	if o == nil || o.State != "NOTPAY" {
 		return fmt.Errorf("wechatpaytest: order %s cannot be paid", outTradeNo)
 	}
-	s.next++
+	s.next = fakestate.Number(s.next)
 	o.Paid = s.Now()
 	o.State, o.TransactionID = "SUCCESS", fmt.Sprintf("42000020262026%010d", s.next)
 	return nil
@@ -322,7 +323,7 @@ func Encrypt(originalType string, plain []byte) wechatpay.Resource {
 func (s *Server) Notification(outTradeNo string) (http.Header, []byte) {
 	s.mu.Lock()
 	o := *s.orders[outTradeNo]
-	s.next++
+	s.next = fakestate.Number(s.next)
 	id := fmt.Sprintf("EV-2026%010d", s.next)
 	s.mu.Unlock()
 	plain, _ := json.Marshal(s.transaction(&o))
@@ -338,7 +339,7 @@ func (s *Server) Notification(outTradeNo string) (http.Header, []byte) {
 func (s *Server) RefundNotification(outRefundNo string) (http.Header, []byte) {
 	s.mu.Lock()
 	r := *s.refunds[outRefundNo]
-	s.next++
+	s.next = fakestate.Number(s.next)
 	id := fmt.Sprintf("EV-2026%010d", s.next)
 	s.mu.Unlock()
 	plain, _ := json.Marshal(map[string]any{"mchid": MerchantID, "out_trade_no": r.OutTradeNo, "out_refund_no": r.OutRefundNo,
@@ -573,7 +574,7 @@ func (s *Server) refund(w http.ResponseWriter, body []byte) {
 		s.reply(w, http.StatusForbidden, errorBody("NOT_ENOUGH", "可退款余额不足"))
 		return
 	}
-	s.next++
+	s.next = fakestate.Number(s.next)
 	r := &Refund{OutRefundNo: req.OutRefundNo, RefundID: fmt.Sprintf("5030000%010d", s.next), OutTradeNo: o.OutTradeNo,
 		Amount: req.Amount.Refund, Status: s.RefundStatus, Made: s.Now()}
 	if r.Status == "" {
