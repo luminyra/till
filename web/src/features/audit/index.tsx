@@ -8,7 +8,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { CalendarCheck, CalendarX2, Gift, History, type LucideIcon, Repeat, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { DayFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
+import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { State } from "@/components/state";
 import { useFilters } from "@luminyra/console/lib/use-filters";
 import { Raw } from "@/components/raw";
@@ -27,7 +27,7 @@ export function Audit() {
   const { t, i18n } = useTranslation();
   const label = useLabel();
   const search = route.useSearch();
-  const { set, clear, active, key } = useFilters(search);
+  const { set, put, clear, active, key } = useFilters(search);
   const options = useOptions();
   const list = usePages(auditQuery({ app: search.app, operator_id: search.operator, action: search.action, outcome: search.outcome, resource_id: search.resource, ...span(search.from, search.to) }));
   const col = columns<AuditEvent>();
@@ -86,8 +86,7 @@ export function Audit() {
           <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
           <TextFilter label={t("audit.operatorId")} value={search.operator} onChange={set("operator")} />
           <TextFilter label={t("audit.resource")} value={search.resource} onChange={set("resource")} />
-          <DayFilter label={t("filters.from")} value={search.from} max={search.to} onChange={set("from")} />
-          <DayFilter label={t("filters.to")} value={search.to} min={search.from} onChange={set("to")} />
+          <RangeFilter label={t("filters.dates")} from={search.from} to={search.to} onChange={(from, to) => put({ from, to })} />
         </Filters>
         <DataTable error={list.error} key={key} columns={cols} rowId={(e) => e.id} loading={list.loading} empty={active ? t("common.noMatches") : t("audit.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>

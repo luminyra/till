@@ -18,11 +18,11 @@ import { ledgerAccountsQuery } from "@/lib/queries";
 
 const icons: Record<string, LucideIcon> = { bank: Landmark, fees: Percent, sales: TrendingUp, refunds: Undo2, adjustments: ArrowLeftRight, credit: Coins, packs: Coins, promotions: Coins, usage: Coins, expired: Coins };
 
-function AccountTile({ id }: { id: string }) {
+export function AccountTile({ id, className }: { id: string; className?: string }) {
   const kind = id.split(":")[0];
   if (["stripe", "alipay", "wechatpay"].includes(kind)) return <ProviderTile provider={kind} />;
   const Icon = icons[kind] ?? ArrowLeftRight;
-  return <EntityIcon kind="value" mark={<Icon />} />;
+  return <EntityIcon kind="value" mark={<Icon />} className={className} />;
 }
 
 // Ledger lists till's own accounts with their balances, and what customers

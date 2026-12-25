@@ -2,11 +2,13 @@ import { DataTable } from "@luminyra/console/data-table/data-table";
 import { columns } from "@luminyra/console/lib/table";
 import { PageHeader } from "@luminyra/console/page-header";
 import { EntityIcon } from "@luminyra/console/entity-icon";
+import { Figure, Figures } from "@luminyra/console/section";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
 import { When } from "@luminyra/console/when";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Scale } from "lucide-react";
+import { Clock, MessageSquareWarning, Scale } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
@@ -52,6 +54,7 @@ export function Disputes() {
   return (
     <>
       <PageHeader title={t("nav.pages.disputes")} description={t("disputes.description")} />
+      <Standing app={search.app} />
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("common.status")} value={search.state} items={options.words("disputes.states", ["open", "closed"])} onChange={set("state")} />
@@ -60,6 +63,25 @@ export function Disputes() {
         <DataTable error={list.error} key={key} columns={cols} rowId={(d) => d.id} loading={list.loading} empty={active ? t("common.noMatches") : t("disputes.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
     </>
+  );
+}
+
+// Standing is how many disputes are open, how many of them wait for an answer
+// and when the first of those is due, whatever the list below is narrowed to.
+function Standing({ app }: { app?: string }) {
+  const { t } = useTranslation();
+  const q = useInfiniteQuery(disputesQuery({ state: "open", app }));
+  const open = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const asked = open.filter((d) => d.status.endsWith("needs_response"));
+  const next = asked.flatMap((d) => d.due_time ?? []).sort()[0];
+  // The API counts none: past the pages read there may be more.
+  const written = (n: number) => (q.data ? (q.hasNextPage ? `${n}+` : n) : "—");
+  return (
+    <Figures columns={3} className="mb-5">
+      <Figure icon={Scale} label={t("disputes.figures.open")} loading={q.isPending} value={written(open.length)} sub={app} />
+      <Figure icon={MessageSquareWarning} label={t("disputes.figures.asked")} loading={q.isPending} value={written(asked.length)} tone={asked.length ? "alert" : undefined} sub={t(asked.length ? "disputes.answerAtStripe" : "disputes.figures.noneAsked")} />
+      <Figure icon={Clock} label={t("disputes.figures.next")} loading={q.isPending} value={next ? <When value={next} ago /> : "—"} sub={next && <When value={next} />} />
+    </Figures>
   );
 }
 

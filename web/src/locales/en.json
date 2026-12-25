@@ -321,7 +321,10 @@
     "change": "Change",
     "about": "About",
     "madeOf": "What it is made of",
-    "madeOfHint": "Granted credit is spent first."
+    "madeOfHint": "Granted credit is spent first.",
+    "owed": "{{currency}} held by customers",
+    "holders_one": "{{count}} customer",
+    "holders_other": "{{count}} customers"
   },
   "grant": {
     "open": "Grant credit",
@@ -378,7 +381,13 @@
     "left_one": "{{count}} day left",
     "left_other": "{{count}} days left",
     "today": "Due within a day",
-    "late": "Overdue"
+    "late": "Overdue",
+    "figures": {
+      "open": "Open",
+      "asked": "Wait for an answer",
+      "noneAsked": "None waits for an answer",
+      "next": "Next deadline"
+    }
   },
   "reconciliation": {
     "description": "Each day's payments compared with what the providers moved. Days are in UTC.",

@@ -15,6 +15,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 ### Changed
 
 - The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
+- In the web console the disputes begin with how many wait for an answer and by when, the credit with what customers hold of each currency, and an account of the ledger with its balance; the filters over a list are one line.
 
 ### Fixed
 

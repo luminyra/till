@@ -321,7 +321,9 @@
     "change": "变动",
     "about": "说明",
     "madeOf": "余额构成",
-    "madeOfHint": "消费时先用赠送的部分。"
+    "madeOfHint": "消费时先用赠送的部分。",
+    "owed": "客户持有的 {{currency}}",
+    "holders_other": "{{count}} 位客户"
   },
   "grant": {
     "open": "赠送余额",
@@ -378,7 +380,13 @@
     "left_one": "剩 {{count}} 天",
     "left_other": "剩 {{count}} 天",
     "today": "不足 1 天",
-    "late": "已过期"
+    "late": "已过期",
+    "figures": {
+      "open": "未结争议",
+      "asked": "等待回应",
+      "noneAsked": "没有需要回应的",
+      "next": "最近的截止时间"
+    }
   },
   "reconciliation": {
     "description": "每天的支付与服务商资金流水的核对结果，按 UTC 日期。",

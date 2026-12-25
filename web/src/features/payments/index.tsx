@@ -9,7 +9,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
-import { DayFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
+import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { ProviderTile } from "@/components/marks";
 import { Money } from "@/components/money";
 import { State } from "@/components/state";
@@ -31,7 +31,7 @@ export function Payments() {
   const { t } = useTranslation();
   const label = useLabel();
   const search = route.useSearch();
-  const { set, clear, active, key } = useFilters(search);
+  const { set, put, clear, active, key } = useFilters(search);
   const options = useOptions();
   const navigate = route.useNavigate();
   const failure = useFailure();
@@ -72,18 +72,19 @@ export function Payments() {
     <>
       <PageHeader title={t("nav.pages.payments")} description={t("payments.description")} />
       <Card className="gap-0 py-0">
-        <div className="px-4 pt-4 sm:px-5">
-          <Segmented className="max-w-full overflow-x-auto" label={t("payments.quick.label")} value={quick} onChange={pick} items={quicks.map((value) => ({ value, label: t(`payments.quick.${value}`) }))} />
-        </div>
-        <Filters active={active} onClear={clear} search={<TextFilter search label={t("common.search")} placeholder={t("payments.searchHint")} value={search.q} onChange={set("q")} />}>
+        <Filters
+          active={active}
+          onClear={clear}
+          quick={<Segmented size="sm" className="max-w-full overflow-x-auto" label={t("payments.quick.label")} value={quick} onChange={pick} items={quicks.map((value) => ({ value, label: t(`payments.quick.${value}`) }))} />}
+          search={<TextFilter search label={t("common.search")} placeholder={t("payments.searchHint")} value={search.q} onChange={set("q")} />}
+        >
           <PickFilter label={t("common.status")} value={search.status} items={options.words("payments.statuses", paymentStatuses)} onChange={set("status")} />
           <PickFilter label={t("payments.provider")} value={search.provider} items={options.words("providers", providers)} onChange={set("provider")} />
           <PickFilter label={t("common.app")} value={search.app} items={options.apps} onChange={set("app")} />
           <PickFilter label={t("common.currency")} value={search.currency} items={options.currencies} onChange={set("currency")} />
           <PickFilter label={t("payments.dispute")} value={search.disputed} items={[{ value: "true", label: t("payments.disputed") }]} onChange={set("disputed")} />
           <TextFilter label={t("common.customer")} value={search.customer} onChange={set("customer")} />
-          <DayFilter label={t("filters.from")} value={search.from} max={search.to} onChange={set("from")} />
-          <DayFilter label={t("filters.to")} value={search.to} min={search.from} onChange={set("to")} />
+          <RangeFilter label={t("filters.dates")} from={search.from} to={search.to} onChange={(from, to) => put({ from, to })} />
         </Filters>
         <DataTable error={list.error} key={key} columns={cols} rowId={(p) => p.id} loading={list.loading} empty={active ? t("common.noMatches") : t("payments.empty")} pageSize={pageSize} cursor={list.cursor} />
       </Card>
