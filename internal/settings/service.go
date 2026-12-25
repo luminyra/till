@@ -109,6 +109,18 @@ func (s *Service) change(ctx context.Context, plan func(ctx context.Context, all
 // Everything returns all settings. Their secrets are sealed.
 func (s *Service) Everything(ctx context.Context) (Everything, error) { return s.Store.Everything(ctx) }
 
+// Open counts what has not ended, of a provider or, when it is empty, of all,
+// and so of an app.
+func (s *Service) Open(ctx context.Context, p domain.Provider, app string) (Open, error) {
+	return s.Store.Open(ctx, p, app)
+}
+
+// Billed counts the subscriptions of an app that have not ended, by the price at
+// Stripe.
+func (s *Service) Billed(ctx context.Context, app string) (map[string]int64, error) {
+	return s.Store.Billed(ctx, app)
+}
+
 // Stream is the stream of the audit trail about what is of no app.
 const Stream = "till"
 

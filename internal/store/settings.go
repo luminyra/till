@@ -241,6 +241,36 @@ func (s *Store) SaveAccount(ctx context.Context, a settings.Account) error {
 	return errs.Wrap(err, "till: write account")
 }
 
+// Open counts what has not ended, of a provider and an app, or of all when they
+// are empty.
+func (s *Store) Open(ctx context.Context, p domain.Provider, app string) (settings.Open, error) {
+	out, err := s.db.Get[settings.Open](ctx, `SELECT
+		(SELECT count(*) FROM payments WHERE status NOT IN ('succeeded', 'canceled') AND (@provider = '' OR provider = @provider) AND (@app = '' OR app = @app)) AS payments,
+		(SELECT count(*) FROM refunds r JOIN payments p ON p.id = r.payment_id
+			WHERE r.status = 'pending' AND (@provider = '' OR p.provider = @provider) AND (@app = '' OR p.app = @app)) AS refunds,
+		(SELECT count(*) FROM subscriptions WHERE status NOT IN ('canceled', 'incomplete_expired') AND (@provider = '' OR provider = @provider) AND (@app = '' OR app = @app)) AS subscriptions`,
+		cask.Args{"provider": string(p), "app": app})
+	return out, errs.Wrap(err, "till: count what is open")
+}
+
+// Billed counts the subscriptions of an app that have not ended, by the price at
+// Stripe.
+func (s *Store) Billed(ctx context.Context, app string) (map[string]int64, error) {
+	rows, err := s.db.List[struct {
+		Price string `db:"stripe_price"`
+		Count int64  `db:"n"`
+	}](ctx, `SELECT stripe_price, count(*) AS n FROM subscriptions
+		WHERE app = @app AND stripe_price <> '' AND status NOT IN ('canceled', 'incomplete_expired') GROUP BY stripe_price`, cask.Args{"app": app})
+	if err != nil {
+		return nil, errs.Wrap(err, "till: count subscriptions")
+	}
+	out := map[string]int64{}
+	for _, r := range rows {
+		out[r.Price] = r.Count
+	}
+	return out, nil
+}
+
 // ProvidersUsed lists the providers that something is recorded with: payments,
 // subscriptions, customers, or movements of the balance.
 func (s *Store) ProvidersUsed(ctx context.Context) ([]domain.Provider, error) {

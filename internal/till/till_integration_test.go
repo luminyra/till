@@ -27,6 +27,7 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
+	"github.com/luminyra/seal/safe"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/stripe/stripetest"
@@ -164,50 +165,39 @@ func start(t *testing.T, more ...map[string]string) *app {
 	natsURL := startNATS(t)
 	dbURL := casktest.URL(t, "TILL_TEST_DATABASE_URL")
 
-	file := filepath.Join(t.TempDir(), "till.toml")
-	doc := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { enabled = true, url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
-log = { level = "debug" }
-`, tillKey, hooks.URL, hookSecret.Encode())
-	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
+	old := fmt.Sprintf(`apps = [{ id = "shop", keys = ["%s"], top_up = { currencies = ["usd"], min = 100, max = 100000 }, plans = [{ id = "pro", name = "Pro", stripe_price = "price_pro", user_selectable = true }, { id = "team", name = "Team", stripe_price = "price_team", trial_days = 7 }], packs = [{ id = "pts-100", name = "100 points", amount = 990, currency = "usd", credit = 100, credit_currency = "pts", user_selectable = true }], webhook = { enabled = true, url = %q, secrets = [%q] } }, { id = "other", keys = ["till_sk_otherotherotherotherotherother12"] }]
+stripe = { secret_key = %q, webhook_secrets = [%q, "whsec_old"], base_url = %q }
+`, tillKey, hooks.URL, hookSecret.Encode(), stripetest.SecretKey, webhookSecret, fake.URL)
+	env := map[string]string{
+		"TILL_SECRETS_KEY":             masterKey,
+		"TILL_CHANNELS_ALLOW_NETWORKS": "127.0.0.0/8",
+		"TILL_DATABASE_URL":            dbURL,
+		"TILL_HTTP_ADDR":               "127.0.0.1:0",
+		"TILL_HTTP_PUBLIC_URL":         "https://till.example",
+		"TILL_GRPC_ADDR":               "127.0.0.1:0",
+		"TILL_INTERNAL_ADDR":           "127.0.0.1:0",
+		"TILL_AUTH_ISSUER":             issuer,
+		"TILL_AUTH_JWKS_URL":           jwks.URL,
+		"TILL_AUTH_GATEWAY_SECRETS":    base64.StdEncoding.EncodeToString(gatewaySecret),
+		"TILL_EVENTS_ENABLED":          "true",
+		"TILL_EVENTS_NATS_URL":         natsURL,
+		"TILL_EVENTS_INTERVAL":         "50ms",
+		"TILL_WEBHOOKS_INTERVAL":       "50ms",
+		"TILL_PAYMENTS_POLL_INTERVAL":  "200ms",
+		"TILL_LIFECYCLE_DRAIN_DELAY":   "0s",
+		"TILL_PUSH_ENABLED":            "true",
+		"TILL_PUSH_NATS_URL":           natsURL,
+		"TILL_ADMIN_CONSOLE_APP":       consoleApp,
+		"TILL_ADMIN_ADDR":              "127.0.0.1:0",
+		"TILL_ADMIN_CORS_ORIGINS":      consoleOrigin,
+		"TILL_WARD_EVENTS_ENABLED":     "true",
+		"TILL_WARD_EVENTS_NATS_URL":    natsURL,
+		"TILL_WARD_WEBHOOK_SECRETS":    wardSecret.Encode(),
 	}
-	cfg, err := till.Load([]string{"-config", file}, func(name string) (string, bool) {
-		env := map[string]string{
-			"TILL_STRIPE_SECRET_KEY":               stripetest.SecretKey,
-			"TILL_STRIPE_WEBHOOK_SECRETS":          "whsec_old," + webhookSecret,
-			"TILL_STRIPE_BASE_URL":                 fake.URL,
-			"TILL_DATABASE_URL":                    dbURL,
-			"TILL_HTTP_ADDR":                       "127.0.0.1:0",
-			"TILL_GRPC_ADDR":                       "127.0.0.1:0",
-			"TILL_INTERNAL_ADDR":                   "127.0.0.1:0",
-			"TILL_AUTH_ISSUER":                     issuer,
-			"TILL_AUTH_JWKS_URL":                   jwks.URL,
-			"TILL_AUTH_GATEWAY_SECRETS":            base64.StdEncoding.EncodeToString(gatewaySecret),
-			"TILL_EVENTS_ENABLED":                  "true",
-			"TILL_EVENTS_NATS_URL":                 natsURL,
-			"TILL_EVENTS_INTERVAL":                 "50ms",
-			"TILL_WEBHOOKS_INTERVAL":               "50ms",
-			"TILL_WEBHOOKS_ALLOW_PRIVATE_NETWORKS": "true",
-			"TILL_PAYMENTS_POLL_INTERVAL":          "200ms",
-			"TILL_LIFECYCLE_DRAIN_DELAY":           "0s",
-			"TILL_PUSH_ENABLED":                    "true",
-			"TILL_PUSH_NATS_URL":                   natsURL,
-			"TILL_ADMIN_CONSOLE_APP":               consoleApp,
-			"TILL_ADMIN_ADDR":                      "127.0.0.1:0",
-			"TILL_ADMIN_CORS_ORIGINS":              consoleOrigin,
-			"TILL_WARD_EVENTS_ENABLED":             "true",
-			"TILL_WARD_EVENTS_NATS_URL":            natsURL,
-			"TILL_WARD_WEBHOOK_SECRETS":            wardSecret.Encode(),
-		}
-		for _, m := range more {
-			maps.Copy(env, m)
-		}
-		v, ok := env[name]
-		return v, ok
-	}, io.Discard)
-	if err != nil {
-		t.Fatal(err)
+	for _, m := range more {
+		maps.Copy(env, m)
 	}
+	cfg := imported(t, old, `log = { level = "debug" }`, env, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan map[string]net.Addr, 1)
 	done := make(chan error, 1)
@@ -250,6 +240,32 @@ log = { level = "debug" }
 		conn:  conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
 		subs:   paymentv1.NewSubscriptionServiceClient(conn),
 		tokens: tokens, keys: ring, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg}
+}
+
+// masterKey seals the secrets in the databases of the tests.
+var masterKey = safe.GenerateKey()
+
+// imported moves the providers and the apps of an old configuration into the
+// database, as an operator does once, and returns the new one.
+func imported(t *testing.T, old, doc string, env map[string]string, now func() time.Time) till.Config {
+	t.Helper()
+	dir := t.TempDir()
+	was, file := filepath.Join(dir, "old.toml"), filepath.Join(dir, "till.toml")
+	for name, content := range map[string]string{was: old, file: doc} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lookup := func(name string) (string, bool) { v, ok := env[name]; return v, ok }
+	var out bytes.Buffer
+	if err := till.Import(t.Context(), []string{was, "-yes", "-config", file}, till.Options{Lookup: lookup, Now: now}, &out); err != nil {
+		t.Fatalf("import: %v\n%s", err, out.String())
+	}
+	cfg, err := till.Load([]string{"-config", file}, lookup, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }
 
 type lockedWriter struct {

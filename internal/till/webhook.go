@@ -6,7 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/live"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/stripe"
 )
@@ -17,7 +18,7 @@ const maxEventBytes = 1 << 20
 // stripeWebhook receives Stripe's events: it checks their signature, and
 // answers 2xx once the event is handled, so that Stripe retries the others.
 type stripeWebhook struct {
-	verifier stripe.Verifier
+	settings *live.Settings
 	service  *service.Service
 	logger   *slog.Logger
 }
@@ -28,7 +29,12 @@ func (h *stripeWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "body too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if err := h.verifier.Verify(body, r.Header.Get("Stripe-Signature")); err != nil {
+	opened, ok := h.settings.Opened(domain.Stripe)
+	if !ok {
+		absent(w, h.settings, domain.Stripe)
+		return
+	}
+	if err := opened.Webhook().Verify(body, r.Header.Get("Stripe-Signature")); err != nil {
 		h.logger.Warn("Stripe webhook refused", slog.Any("error", err))
 		http.Error(w, "invalid signature", http.StatusBadRequest)
 		return
@@ -56,22 +62,40 @@ func (h *stripeWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // provider and acts, and the channel answers so that the provider retries
 // those not handled.
 type notifications struct {
-	channel provider.Channel
-	service *service.Service
-	logger  *slog.Logger
+	from     domain.Provider
+	settings *live.Settings
+	service  *service.Service
+	logger   *slog.Logger
+}
+
+// absent answers a provider that till cannot tell the signature of: to post
+// again later while its settings cannot be used, and that there is nothing here
+// when it is not set up.
+func absent(w http.ResponseWriter, s *live.Settings, p domain.Provider) {
+	if s.Configured(p) {
+		http.Error(w, "not ready", http.StatusServiceUnavailable)
+		return
+	}
+	http.Error(w, "not found", http.StatusNotFound)
 }
 
 func (h *notifications) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	from := h.channel.Provider()
+	from := h.from
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEventBytes))
 	if err != nil {
 		http.Error(w, "body too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	n, err := h.channel.ParseNotification(r.Header, body)
+	opened, ok := h.settings.Opened(from)
+	if !ok {
+		absent(w, h.settings, from)
+		return
+	}
+	channel := opened.Channel
+	n, err := channel.ParseNotification(r.Header, body)
 	if err != nil {
 		h.logger.Warn("notification refused", slog.String("provider", string(from)), slog.Any("error", err))
-		h.channel.Acknowledge(w, err)
+		channel.Acknowledge(w, err)
 		return
 	}
 	if err := h.service.HandleNotification(r.Context(), from, n); err != nil {
@@ -81,8 +105,8 @@ func (h *notifications) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.logger.Log(r.Context(), level, "notification not handled", slog.String("provider", string(from)),
 			slog.String("notification", n.ID), slog.String("type", n.Type), slog.Any("error", err))
-		h.channel.Acknowledge(w, err)
+		channel.Acknowledge(w, err)
 		return
 	}
-	h.channel.Acknowledge(w, nil)
+	channel.Acknowledge(w, nil)
 }

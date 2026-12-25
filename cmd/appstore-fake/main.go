@@ -226,10 +226,12 @@ func tillConfig(cfg config) string {
 	if err != nil {
 		dir = cfg.keysDir
 	}
-	return fmt.Sprintf(`# The section of till.toml that points the App Store at appstore-fake, which
-# wrote this file. NOT for production: nobody pays appstore-fake.
+	return fmt.Sprintf(`# What to enter in till's console for the App Store at appstore-fake, which
+# wrote this file, or to move with till import beside [[apps]]. till's
+# channels.allow_networks has to name the fake's network. NOT for production:
+# nobody pays appstore-fake.
 #
-# The app that sells in it needs, in its [[apps]]:
+# The app that sells in it needs:
 #
 #   appstore = { bundle_id = %q, subscription_group = %q }
 #

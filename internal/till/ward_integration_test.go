@@ -186,6 +186,15 @@ func fakeWard(t *testing.T, unclear string, there ...string) *httptest.Server {
 			_, _ = io.WriteString(w, `{"error":"invalid_client"}`)
 		}
 	})
+	mux.HandleFunc("GET /oauth2/apps", func(w http.ResponseWriter, r *http.Request) {
+		apps := []map[string]string{}
+		for _, id := range r.URL.Query()["app_id"] {
+			if slices.Contains([]string{"shop", "other", "mall"}, id) {
+				apps = append(apps, map[string]string{"app_id": id, "name": "The " + id})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"apps": apps})
+	})
 	mux.HandleFunc("GET /v1/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, reason := r.PathValue("id"), "USER_NOT_FOUND"
 		if wardevent.IsMachine(id) {
@@ -234,44 +243,48 @@ func (a *app) closures() map[string]bool {
 // TestCloseByHand closes the customers whose deletion till never heard of,
 // from the command line.
 func TestCloseByHand(t *testing.T) {
-	a := start(t, map[string]string{"TILL_WARD_EVENTS_ENABLED": "false", "TILL_WARD_WEBHOOK_SECRETS": ""})
+	ward := fakeWard(t, other, stays, newcomer)
+	a := start(t, map[string]string{"TILL_WARD_EVENTS_ENABLED": "false", "TILL_WARD_WEBHOOK_SECRETS": "", "TILL_WARD_ORIGIN": ward.URL})
+	setUp := a.operator("sue", consoleApp, "till.settings")
+	wardKey := func(key string) answer {
+		return a.console(http.MethodPut, "/v1/apps/shop/ward-key", setUp, map[string]string{"key": key})
+	}
+	wardKey("sk_mall").want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	if err := till.CloseCustomers(t.Context(), a.cfg, "shop", nil, true, io.Discard); err == nil {
+		t.Error("closed without a key")
+	}
+	wardKey(appKey).ok()
 	a.subscribed(stays)
 	latest := a.subscribed(newcomer)
 	gone, machine, unsure, guest := a.subscribed(leaver), a.subscribed(oldMachine), a.subscribed(other), a.subscribed("guest-7")
-	run := func(ward *httptest.Server, key string, yes bool, ids ...string) (string, error) {
+	run := func(ward *httptest.Server, yes bool, ids ...string) (string, error) {
 		t.Helper()
 		cfg := a.cfg
-		cfg.Ward.Origin, cfg.Ward.SecretKeys = ward.URL, map[string]string{"shop": key}
+		cfg.Ward.Origin = ward.URL
 		var out strings.Builder
 		err := till.CloseCustomers(t.Context(), cfg, "shop", ids, yes, &out)
 		return out.String(), err
 	}
-	ward := fakeWard(t, other, stays, newcomer)
-
-	// Nothing is written by a list, with another app's key, or when ward has
-	// nobody.
-	out, err := run(ward, appKey, false)
+	// Nothing is written by a list, or when ward has nobody.
+	out, err := run(ward, false)
 	if !errors.Is(err, leavers.ErrIncomplete) || !strings.Contains(out, leaver) || !strings.Contains(out, gone.Id) || !strings.Contains(out, "last paid") && !strings.Contains(out, "trialing") {
 		t.Errorf("listed %q, %v", out, err)
 	}
-	if _, err := run(ward, "sk_mall", true); err == nil {
-		t.Error("closed with another app's key")
-	}
-	if _, err := run(fakeWard(t, ""), appKey, true); err == nil {
+	if _, err := run(fakeWard(t, ""), true); err == nil {
 		t.Error("closed though ward has nobody")
 	}
 	// Restored from a backup, ward lacks whoever signed up since.
-	if out, err := run(fakeWard(t, other, stays), appKey, true); !errors.Is(err, leavers.ErrOldWard) || !strings.Contains(out, newcomer) {
+	if out, err := run(fakeWard(t, other, stays), true); !errors.Is(err, leavers.ErrOldWard) || !strings.Contains(out, newcomer) {
 		t.Errorf("a ward with old data: %q, %v", out, err)
 	}
-	if out, err := run(ward, appKey, true, "0198c0de-0000-7000-8000-00000000000f", "guest-7", stays); err != nil {
+	if out, err := run(ward, true, "0198c0de-0000-7000-8000-00000000000f", "guest-7", stays); err != nil {
 		t.Errorf("nobody to close: %q, %v", out, err)
 	}
 	if list := a.closures(); len(list) != 0 {
 		t.Fatalf("closed %v", list)
 	}
 
-	if out, err := run(ward, appKey, true); !errors.Is(err, leavers.ErrIncomplete) {
+	if out, err := run(ward, true); !errors.Is(err, leavers.ErrIncomplete) {
 		t.Errorf("closed %q, %v; want that one is unclear", out, err)
 	}
 	if list := a.closures(); len(list) != 2 || list[leaver] || list[oldMachine] {
@@ -293,12 +306,8 @@ func TestCloseByHand(t *testing.T) {
 			t.Errorf("%s ends: %v, %v", sub.CustomerId, got, err)
 		}
 	}
-	cfg := a.cfg
-	cfg.Ward.SecretKeys = nil
-	for _, app := range []string{"shop", "elsewhere"} {
-		if err := till.CloseCustomers(t.Context(), cfg, app, nil, true, io.Discard); err == nil {
-			t.Errorf("%s: closed without a key", app)
-		}
+	if err := till.CloseCustomers(t.Context(), a.cfg, "elsewhere", nil, true, io.Discard); err == nil {
+		t.Error("closed in an app that till does not serve")
 	}
 }
 

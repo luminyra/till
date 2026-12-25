@@ -12,10 +12,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/luminyra/book"
@@ -40,15 +40,14 @@ import (
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/admin"
-	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/provider"
+	"github.com/luminyra/till/internal/live"
+	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/push"
 	"github.com/luminyra/till/internal/rpc"
 	"github.com/luminyra/till/internal/service"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/store/migrations"
-	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/trans"
 	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
@@ -136,36 +135,34 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return err
 	}
-	endpoints, err := webhookEndpoints(cfg.Apps)
+	id, err := workload.New(cfg.Identity, "till", logger)
 	if err != nil {
-		return srv.UsageError(err)
+		return srv.UsageError(fmt.Errorf("identity: %w", err))
 	}
-	events, err := stagedEvents(cfg, db, endpoints, hail.QueueConfig{Inject: otelhail.Inject(ins)})
+	trail, err := wake.NewSQL(db, wake.SQLConfig{Table: auditTable})
+	if err != nil {
+		return err
+	}
+	auditor, err := wake.New(trail, wake.Options{Now: now})
+	if err != nil {
+		return err
+	}
+	retries := otelresil.New(ins)
+	set, err := newSetup(cfg, db, id, tools{
+		transport: func(t http.RoundTripper) http.RoundTripper { return ins.HTTPTransport(t) },
+		retry: func(name string) resil.Retry {
+			return retries.Retry(name, resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second})
+		},
+		now: now, logger: logger, audit: auditor,
+	})
+	if err != nil {
+		return err
+	}
+	events, err := stagedEvents(cfg, db, set.live.Accepts, hail.QueueConfig{Inject: otelhail.Inject(ins)})
 	if err != nil {
 		return err
 	}
 	box, queue := events.Outbox, events.Webhooks
-	retries := otelresil.New(ins)
-	var client *stripe.Client
-	if cfg.Stripe.Enabled() {
-		client, err = stripe.New(stripe.Config{
-			SecretKey: cfg.Stripe.SecretKey, BaseURL: cfg.Stripe.BaseURL, APIVersion: cfg.Stripe.APIVersion,
-			HTTP:  &http.Client{Timeout: cfg.Stripe.Timeout, Transport: ins.HTTPTransport(http.DefaultTransport)},
-			Retry: retries.Retry("stripe", resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second}),
-		})
-		if err != nil {
-			return srv.UsageError(err)
-		}
-	}
-	chans, err := channels(cfg, ins.HTTPTransport(http.DefaultTransport), now)
-	if err != nil {
-		return srv.UsageError(err)
-	}
-	apple, err := newAppStore(cfg, ins.HTTPTransport(http.DefaultTransport),
-		retries.Retry("appstore", resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second}), now)
-	if err != nil {
-		return srv.UsageError(err)
-	}
 	metrics, err := newMetrics(ins.MeterProvider())
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
@@ -182,16 +179,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		}
 		closers = append(closers, closeNATS)
 	}
-	trail, err := wake.NewSQL(db, wake.SQLConfig{Table: auditTable})
-	if err != nil {
-		return err
-	}
-	auditor, err := wake.New(trail, wake.Options{Now: now})
-	if err != nil {
-		return err
-	}
 	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Settings: service.Fixed(serviceSettings(cfg, client, apple, chans)), Events: events, Now: now, Logger: logger, Metrics: metrics,
+		Store: store.New(db), Ledger: ledger, Settings: set.live.Use, Events: events, Now: now, Logger: logger, Metrics: metrics,
 		Layers: []writ.Layer{otelwrit.Middleware(ins)}, Audit: auditor,
 	}
 	if pusher != nil {
@@ -235,14 +224,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		addrs["internal"] = internal.Addr
 		lifecycle.Add(srv.Serve("internal", internal))
 	}
-	id, err := workload.New(cfg.Identity, "till", logger)
-	if err != nil {
-		return srv.UsageError(fmt.Errorf("identity: %w", err))
-	}
-	auth, err := newAuth(cfg, id)
-	if err != nil {
-		return srv.UsageError(err)
-	}
+	auth := newAuth(cfg, id, set.live)
 	middleware := rpc.Middleware(auth, logger)
 	var httpMiddleware []func(http.Handler) http.Handler
 	if id != nil {
@@ -260,7 +242,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
-		Handlers:        webhookHandlers(cfg, chans, apple, svc, now, logger),
+		Handlers:        webhookHandlers(set.live, svc, logger),
 	})
 	if err := paymentv1.RegisterPaymentServiceTrans(server.Gateway(), &rpc.Payments{Service: svc, Auth: auth}); err != nil {
 		return err
@@ -277,7 +259,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	addrs["http"], addrs["grpc"] = server.HTTPAddr, server.GRPCAddr
 	var console *srv.HTTPServer
 	if cfg.Admin.Enabled() {
-		h, err := adminHandler(cfg, id, svc, logger)
+		h, err := adminHandler(cfg, id, svc, set, logger)
 		if err != nil {
 			return srv.UsageError(err)
 		}
@@ -288,16 +270,14 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		addrs["admin"] = console.Addr
 	}
 
-	hooksClient, err := webhookClient(cfg.Webhooks.AllowPrivateNetworks)
+	hooksClient, err := webhookClient(cfg.Channels.AllowNetworks)
 	if err != nil {
 		return err
 	}
 	// The path of an app's URL may hold a secret, like its query.
 	hooksClient.Transport = ins.HTTPTransport(hooksClient.Transport, telemetry.WithRedactedPath())
 	sender := &hail.Sender{Client: hooksClient, UserAgent: "till", Timeout: cfg.Webhooks.Timeout}
-	dispatcher, err := hail.NewDispatcher(queue, hail.ResolverFunc(func(_ context.Context, app string) (hail.Endpoint, error) {
-		return endpoints[app], nil
-	}), hail.DispatcherConfig{
+	dispatcher, err := hail.NewDispatcher(queue, hail.ResolverFunc(set.live.Endpoint), hail.DispatcherConfig{
 		Interval: cfg.Webhooks.Interval, Timeout: cfg.Webhooks.Timeout, Lifetime: cfg.Webhooks.Lifetime,
 		Send:       sender.Send,
 		Middleware: []hail.Middleware{otelhail.Middleware(ins)},
@@ -315,6 +295,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 
 	lifecycle.Add(
 		srv.Hook("migrations", func(ctx context.Context) error { return db.Migrate(ctx, migrations.FS) }, nil),
+		srv.Hook("settings", func(ctx context.Context) error { return set.load(ctx, logger) }, nil),
+		srv.Worker("follow-settings", set.live.Run),
 		srv.Serve("webhooks", dispatcher),
 	)
 	if cfg.Events.Enabled {
@@ -338,10 +320,8 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if pusher != nil {
 		lifecycle.Add(srv.Serve("push", pusher))
 	}
-	if client != nil && plansOf(cfg, func(l Plan) bool { return l.StripePrice != "" }) {
-		lifecycle.Add(srv.Worker("prices", func(ctx context.Context) error { return refreshPrices(ctx, svc, logger) }))
-	}
 	lifecycle.Add(
+		srv.Worker("prices", func(ctx context.Context) error { return refreshPrices(ctx, svc, logger) }),
 		srv.Serve("jobs", scheduler),
 		srv.Worker("closures", svc.RunClosures),
 		srv.Serve("server", server),
@@ -358,10 +338,9 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 					logger.Info("listening", slog.String("listener", name), slog.String("address", a.String()))
 				}
 			}
-			logger.Info("serving", slog.Any("apps", cfg.AppIDs()), slog.Bool("users", auth.Verifier != nil),
-				slog.Bool("stripe", client != nil), slog.Bool("alipay", cfg.Alipay.Enabled()), slog.Bool("wechatpay", cfg.WeChatPay.Enabled()), slog.Bool("appstore", apple != nil),
+			logger.Info("serving", slog.Any("apps", set.live.IDs()), slog.Bool("users", auth.Users != nil),
 				slog.Bool("events", cfg.Events.Enabled), slog.Bool("push", cfg.Push.Enabled), slog.Bool("console", cfg.Admin.Enabled()))
-			if fakes := cfg.TestProviders(); len(fakes) > 0 {
+			if fakes := set.live.Test(); len(fakes) > 0 {
 				logger.Warn("these providers take no real money", slog.Any("providers", fakes))
 			}
 			if o.Started != nil {
@@ -377,68 +356,21 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 }
 
 // webhookHandlers are the endpoints the providers post to: Stripe's
-// webhook, and the notifications of Alipay, WeChat Pay and the App Store.
-func webhookHandlers(cfg Config, chans []provider.Channel, apple *appstore.Client, svc *service.Service, now func() time.Time, logger *slog.Logger) map[string]http.Handler {
-	out := map[string]http.Handler{}
-	if cfg.Stripe.Enabled() {
-		out["POST "+cfg.Stripe.WebhookPath] = &stripeWebhook{
-			verifier: stripe.Verifier{Secrets: cfg.Stripe.WebhookSecrets, Tolerance: cfg.Stripe.WebhookTolerance, Now: now},
-			service:  svc, logger: logger,
-		}
+// webhook, and the notifications of Alipay, WeChat Pay and the App Store. They
+// are there whether or not the provider is set up.
+func webhookHandlers(set *live.Settings, svc *service.Service, logger *slog.Logger) map[string]http.Handler {
+	at := func(p domain.Provider) string { return "POST " + providers.CallbackPath(p) }
+	return map[string]http.Handler{
+		at(domain.Stripe):    &stripeWebhook{settings: set, service: svc, logger: logger},
+		at(domain.Alipay):    &notifications{from: domain.Alipay, settings: set, service: svc, logger: logger},
+		at(domain.WeChatPay): &notifications{from: domain.WeChatPay, settings: set, service: svc, logger: logger},
+		at(domain.AppStore):  &appStoreNotifications{settings: set, service: svc, logger: logger},
 	}
-	for _, ch := range chans {
-		path := cfg.Alipay.NotifyPath
-		if ch.Provider() == domain.WeChatPay {
-			path = cfg.WeChatPay.NotifyPath
-		}
-		out["POST "+path] = &notifications{channel: ch, service: svc, logger: logger}
-	}
-	if apple != nil {
-		out["POST "+cfg.AppStore.NotifyPath] = &appStoreNotifications{client: apple, service: svc, logger: logger}
-	}
-	return out
-}
-
-func serviceSettings(cfg Config, client *stripe.Client, apple *appstore.Client, chans []provider.Channel) service.Settings {
-	apps := map[string]service.App{}
-	for _, a := range cfg.Apps {
-		currencies := make([]string, len(a.TopUp.Currencies))
-		for i, c := range a.TopUp.Currencies {
-			currencies[i] = strings.ToUpper(c)
-		}
-		plans := make([]domain.Plan, len(a.Plans))
-		for i, p := range a.Plans {
-			plans[i] = domain.Plan{ID: p.ID, Name: p.Name, StripePrice: p.StripePrice, TrialDays: p.TrialDays, UserSelectable: p.UserSelectable,
-				AppStoreProducts: p.AppStoreProducts}
-		}
-		packs := make([]domain.Pack, len(a.Packs))
-		for i, p := range a.Packs {
-			packs[i] = domain.Pack{ID: p.ID, Name: p.Name, Amount: p.Amount, Currency: strings.ToUpper(p.Currency), Credit: p.Credit,
-				CreditCurrency: strings.ToUpper(cmp.Or(p.CreditCurrency, p.Currency)), UserSelectable: p.UserSelectable,
-				AppStoreProducts: p.AppStoreProducts}
-		}
-		app := service.App{TopUpCurrencies: currencies, TopUpMin: a.TopUp.Min, TopUpMax: a.TopUp.Max, Plans: plans, Packs: packs}
-		if a.AppStore.Enabled() {
-			app.AppStore = &service.AppStoreApp{BundleID: a.AppStore.BundleID, Group: a.AppStore.SubscriptionGroup}
-		}
-		apps[a.ID] = app
-	}
-	out := service.Settings{Apps: apps, Stripe: client, AppStore: apple, Channels: map[domain.Provider]provider.Channel{}, Bills: map[domain.Provider]bool{}}
-	for _, ch := range chans {
-		out.Channels[ch.Provider()] = ch
-	}
-	out.Bills[domain.Alipay] = cfg.Alipay.Bills.Enabled
-	out.Bills[domain.WeChatPay] = cfg.WeChatPay.Bills.Enabled
-	return out
 }
 
 func serviceConfig(cfg Config) service.Config {
-	currencies := make([]string, len(cfg.Payments.Currencies))
-	for i, c := range cfg.Payments.Currencies {
-		currencies[i] = strings.ToUpper(c)
-	}
 	return service.Config{
-		Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
+		Currencies: cfg.currencies(), PollAfter: cfg.Payments.PollAfter,
 		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
 }
@@ -446,19 +378,14 @@ func serviceConfig(cfg Config) service.Config {
 // newAuth checks backends by their keys and, with an issuer, users by
 // ward's tokens or a gateway's signature. With an identity, ward's keys are
 // read with it.
-func newAuth(cfg Config, id *workload.Identity) (rpc.Auth, error) {
-	auth := rpc.Auth{Keys: map[string][][32]byte{}, Apps: cfg.AppIDs()}
-	for _, a := range cfg.Apps {
-		for _, k := range a.Keys {
-			auth.Keys[a.ID] = append(auth.Keys[a.ID], rpc.HashKey(k))
-		}
+func newAuth(cfg Config, id *workload.Identity, apps rpc.Apps) rpc.Auth {
+	auth := rpc.Auth{Apps: apps}
+	if cfg.Auth.Issuer != "" {
+		auth.Users = &rpc.Users{Apps: apps, New: func(apps []string) (*ward.Verifier, error) {
+			return newVerifier(cfg, id, apps, cfg.Auth.GatewaySecrets)
+		}}
 	}
-	if cfg.Auth.Issuer == "" {
-		return auth, nil
-	}
-	v, err := newVerifier(cfg, id, cfg.AppIDs(), cfg.Auth.GatewaySecrets)
-	auth.Verifier = v
-	return auth, err
+	return auth
 }
 
 // newVerifier checks the access tokens that ward gave to apps.
@@ -479,54 +406,17 @@ func newVerifier(cfg Config, id *workload.Identity, apps, gatewaySecrets []strin
 
 // adminHandler is the API of the console. It takes the access tokens of the
 // console's app alone: no till key, and no gateway's word.
-func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, logger *slog.Logger) (http.Handler, error) {
+func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, set *setup, logger *slog.Logger) (http.Handler, error) {
 	v, err := newVerifier(cfg, id, []string{cfg.Admin.ConsoleApp}, nil)
 	if err != nil {
 		return nil, err
 	}
 	s := &admin.Server{
-		AdminRoles: cfg.Admin.AdminRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,
-		Apps: cfg.AppIDs(), Currencies: currencies(cfg), TestProviders: cfg.TestProviders(),
+		AdminRoles: cfg.Admin.AdminRoles, SettingsRoles: cfg.Admin.SettingsRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,
+		Currencies: cfg.currencies(), Live: set.live, Settings: set.settings,
 		Service: svc, Verifier: v, Logger: logger,
 	}
 	return trans.TrustProxies(cfg.HTTP.TrustedProxies...)(s.Handler()), nil
-}
-
-// currencies are those that the configuration names: of payments, top-ups
-// and packs.
-func currencies(cfg Config) []string {
-	all := slices.Clone(cfg.Payments.Currencies)
-	for _, a := range cfg.Apps {
-		all = append(all, a.TopUp.Currencies...)
-		for _, p := range a.Packs {
-			all = append(all, p.Currency, cmp.Or(p.CreditCurrency, p.Currency))
-		}
-	}
-	for i, c := range all {
-		all[i] = strings.ToUpper(c)
-	}
-	slices.Sort(all)
-	return slices.Compact(all)
-}
-
-// webhookEndpoints returns the webhook of each app that has one enabled.
-func webhookEndpoints(apps []App) (map[string]hail.Endpoint, error) {
-	out := map[string]hail.Endpoint{}
-	for _, a := range apps {
-		if !a.Webhook.Enabled {
-			continue
-		}
-		ep := hail.Endpoint{URL: a.Webhook.URL, Types: a.Webhook.Types}
-		for _, s := range a.Webhook.Secrets {
-			secret, err := hail.ParseSecret(s)
-			if err != nil {
-				return nil, fmt.Errorf("app %s: webhook secret: %w", a.ID, err)
-			}
-			ep.Secrets = append(ep.Secrets, secret)
-		}
-		out[a.ID] = ep
-	}
-	return out, nil
 }
 
 // jobs are what till does on a schedule. The outbox's claimer runs each
@@ -626,7 +516,7 @@ func reconcile(svc *service.Service, logger *slog.Logger) http.Handler {
 
 // stagedEvents has the changes of customers stage their events in db, for the
 // relay and the dispatcher of a till that serves. queue is completed.
-func stagedEvents(cfg Config, db *cask.DB, endpoints map[string]hail.Endpoint, queue hail.QueueConfig) (service.Events, error) {
+func stagedEvents(cfg Config, db *cask.DB, accepts func(app, typ string) bool, queue hail.QueueConfig) (service.Events, error) {
 	box, err := outbox.New(db.Pool(), outbox.Config{Table: eventsTable, Dialect: outbox.Postgres})
 	if err != nil {
 		return service.Events{}, err
@@ -638,10 +528,7 @@ func stagedEvents(cfg Config, db *cask.DB, endpoints map[string]hail.Endpoint, q
 	}
 	return service.Events{
 		Outbox: box, Publish: cfg.Events.Enabled, Prefix: cfg.Events.SubjectPrefix, Webhooks: hooks,
-		HasWebhook: func(app string, t event.Type) bool {
-			ep, ok := endpoints[app]
-			return ok && ep.Accepts(string(t))
-		},
+		HasWebhook: func(app string, t event.Type) bool { return accepts(app, string(t)) },
 	}, nil
 }
 
@@ -712,15 +599,12 @@ func refreshPrices(ctx context.Context, svc *service.Service, logger *slog.Logge
 	}
 }
 
-// webhookClient follows no redirect and, unless private networks are
-// allowed, refuses internal addresses.
-func webhookClient(private bool) (*http.Client, error) {
+// webhookClient follows no redirect and refuses internal addresses, but for
+// the networks of allow.
+func webhookClient(allow []netip.Prefix) (*http.Client, error) {
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.MaxIdleConnsPerHost = hail.DefaultInFlight
-	if private {
-		return &http.Client{Transport: base, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
-	}
-	guard, err := transclient.NewGuard(transclient.GuardConfig{MaxRedirects: -1})
+	guard, err := transclient.NewGuard(transclient.GuardConfig{Allow: allow, MaxRedirects: -1})
 	if err != nil {
 		return nil, err
 	}

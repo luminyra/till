@@ -33,6 +33,9 @@ type SaveChannel struct {
 	// Overlap is how long Stripe's signing secret of now is still taken when
 	// there is a new one.
 	Overlap time.Duration
+	// Earlier is, for one that is not set up yet, a signing secret of Stripe's
+	// from before, which is taken for another week.
+	Earlier string
 }
 
 // The settings of Stripe that till sets itself.
@@ -122,6 +125,8 @@ func (s *Service) apply(c SaveChannel, now Configured) (stored.Applied, error) {
 		moved = moved || strings.TrimSpace(plain[name]) != old.Plain[name]
 	}
 	switch {
+	case c.Earlier != "" && now.Revision == 0:
+		secrets[signingOld], plain[signingUntil] = c.Earlier, s.now().Add(maxOverlap).Format(time.RFC3339)
 	case earlier == nil || moved:
 	case fresh != "" && fresh != earlier[signing]:
 		if c.Overlap > 0 {

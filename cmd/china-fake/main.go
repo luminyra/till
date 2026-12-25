@@ -226,8 +226,10 @@ func tillConfig(cfg config) string {
 		dir = cfg.keysDir
 	}
 	base := strings.TrimSuffix(cfg.publicURL, "/")
-	return fmt.Sprintf(`# The sections of till.toml that point Alipay and WeChat Pay at china-fake,
-# which wrote this file. NOT for production: china-fake moves no money.
+	return fmt.Sprintf(`# What to enter in till's console for Alipay and WeChat Pay at china-fake,
+# which wrote this file, or to move with till import beside [[apps]]. till's
+# channels.allow_networks has to name the fake's network. NOT for production:
+# china-fake moves no money.
 
 [alipay]
 app_id = %[1]q

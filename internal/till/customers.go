@@ -1,17 +1,14 @@
 package till
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/luminyra/cask"
-	"github.com/luminyra/cask/postgres"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
@@ -22,47 +19,46 @@ import (
 )
 
 // openService returns till's use cases on the database that cfg names, for a
-// command that asks no provider, and closes them.
-func openService(cfg Config) (*service.Service, *store.Store, func(), error) {
-	endpoints, err := webhookEndpoints(cfg.Apps)
+// command that asks no provider, with the settings, and closes them.
+func openService(ctx context.Context, cfg Config, app string) (*service.Service, *setup, *workload.Identity, func(), error) {
+	db, set, id, err := open(cfg, nil)
 	if err != nil {
-		return nil, nil, nil, srv.UsageError(err)
+		return nil, nil, nil, nil, err
 	}
-	db, err := cask.Open(postgres.Driver, cfg.Database, cask.Config{Dialect: cask.Postgres})
+	closeDB := func() { _ = db.Close() }
+	if err = set.live.Refresh(ctx); err == nil && !slices.Contains(set.live.Known(), app) {
+		err = srv.UsageError(fmt.Errorf("app %q is none that till serves", app))
+	}
+	var events service.Events
+	if err == nil {
+		events, err = stagedEvents(cfg, db, set.live.Accepts, hail.QueueConfig{})
+	}
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("database: %w", err)
+		closeDB()
+		return nil, nil, nil, nil, err
 	}
-	events, err := stagedEvents(cfg, db, endpoints, hail.QueueConfig{})
-	if err != nil {
-		db.Close()
-		return nil, nil, nil, err
-	}
-	st := store.New(db)
-	return service.New(service.Deps{Store: st, Events: events, Settings: service.Fixed(serviceSettings(cfg, nil, nil, nil))}, serviceConfig(cfg)), st, func() { db.Close() }, nil
+	return service.New(service.Deps{Store: set.store, Events: events, Settings: set.live.Use}, serviceConfig(cfg)), set, id, closeDB, nil
 }
 
 // CloseCustomers finds the customers of an app whom ward deleted without till
 // hearing of it, among ids or, without any, among all, and says on out what
 // each would lose. With yes it closes them; the tills that serve do the rest.
-// It asks ward with the app's key in cfg, and acts on nobody whom ward does
+// It asks ward with the app's key there, and acts on nobody whom ward does
 // not say to be gone.
 func CloseCustomers(ctx context.Context, cfg Config, app string, ids []string, yes bool, out io.Writer) error {
-	if !hasApp(cfg, app) {
-		return srv.UsageError(fmt.Errorf("app %q is none that till serves", app))
-	}
-	key, origin := cfg.Ward.SecretKeys[app], cmp.Or(cfg.Ward.Origin, cfg.Auth.Issuer)
-	if key == "" || origin == "" {
-		return srv.UsageError(fmt.Errorf("asking ward takes ward.secret_keys of %q, and ward.origin or auth.issuer", app))
-	}
-	id, err := workload.New(cfg.Identity, "till", slog.Default())
-	if err != nil {
-		return srv.UsageError(fmt.Errorf("identity: %w", err))
-	}
-	svc, st, closeDB, err := openService(cfg)
+	svc, set, id, closeDB, err := openService(ctx, cfg, app)
 	if err != nil {
 		return err
 	}
 	defer closeDB()
+	st, origin := set.store, cfg.ward()
+	key, err := set.live.WardKey(app)
+	if err != nil {
+		return fmt.Errorf("the key of %q at ward: %w", app, err)
+	}
+	if key == "" || origin == "" {
+		return srv.UsageError(fmt.Errorf("asking ward takes the key of %q at ward, which the console sets, and ward.origin or auth.issuer", app))
+	}
 	sweep := leavers.Sweep{
 		Ward: origin, App: app, Key: key, IDs: ids, Yes: yes, Out: out,
 		Known:    func(ctx context.Context) ([]string, error) { return st.OpenCustomers(ctx, app) },
@@ -80,15 +76,6 @@ func CloseCustomers(ctx context.Context, cfg Config, app string, ids []string, y
 	} else {
 		return err
 	}
-}
-
-func hasApp(cfg Config, app string) bool {
-	for _, a := range cfg.Apps {
-		if a.ID == app {
-			return true
-		}
-	}
-	return false
 }
 
 // losses says what a customer has who is to be closed, or
@@ -147,14 +134,12 @@ func losses(ctx context.Context, st *store.Store, app, customer string) (string,
 // SettleCustomers settles deleted customers of an app who wait for a person,
 // and says on out why each waited. Without yes it only says so.
 func SettleCustomers(ctx context.Context, cfg Config, app string, ids []string, yes bool, out io.Writer) error {
-	if !hasApp(cfg, app) {
-		return srv.UsageError(fmt.Errorf("app %q is none that till serves", app))
-	}
-	svc, st, closeDB, err := openService(cfg)
+	svc, set, _, closeDB, err := openService(ctx, cfg, app)
 	if err != nil {
 		return err
 	}
 	defer closeDB()
+	st := set.store
 	var errs []error
 	for _, customer := range ids {
 		c, err := st.Review(ctx, app, customer)

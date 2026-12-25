@@ -38,8 +38,8 @@ require (
 	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
-	github.com/luminyra/ward/event v0.4.1-0.20261225143237-0969fee907f8
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225153011-988d052db423
+	github.com/luminyra/ward/event v0.4.1-0.20261225145814-eff957b56131
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225173944-f47818477753
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/luminyra/writ/writsql v0.7.0
@@ -71,7 +71,7 @@ require (
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/disc v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225143231-bd36c2adb54a // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect

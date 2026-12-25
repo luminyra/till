@@ -225,6 +225,10 @@ type Store interface {
 	LockAccounts(ctx context.Context) error
 	Accounts(ctx context.Context) ([]Account, error)
 	SaveAccount(ctx context.Context, a Account) error
+	// Open counts what has not ended, of a provider or of all, and of an app or
+	// of all, and Billed the subscriptions of an app that have not, by price.
+	Open(ctx context.Context, p domain.Provider, app string) (Open, error)
+	Billed(ctx context.Context, app string) (map[string]int64, error)
 	// ProvidersUsed lists the providers that something is recorded with.
 	ProvidersUsed(ctx context.Context) ([]domain.Provider, error)
 
@@ -247,6 +251,13 @@ type Store interface {
 	// PlanUsed and PackUsed report whether anybody bought it.
 	PlanUsed(ctx context.Context, app, id string) (bool, error)
 	PackUsed(ctx context.Context, app, id string) (bool, error)
+}
+
+// Open is how much goes on that a change of the settings concerns.
+type Open struct {
+	Payments      int64 `db:"payments"`
+	Refunds       int64 `db:"refunds"`
+	Subscriptions int64 `db:"subscriptions"`
 }
 
 // Find returns a provider that is set up.

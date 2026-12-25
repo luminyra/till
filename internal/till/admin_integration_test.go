@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/luminyra/seal"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/till"
+	"google.golang.org/grpc/codes"
 )
 
 const (
@@ -115,6 +118,96 @@ var endpoints = []struct {
 	{"GET", "/v1/disputes", false}, {"GET", "/v1/reconciliations", false}, {"GET", "/v1/reconciliations/2026-12-01", false},
 	{"POST", "/v1/reconciliations/2026-12-01/runs", true}, {"GET", "/v1/ledger/accounts", false}, {"GET", "/v1/ledger/entries", false},
 	{"GET", "/v1/audit", false}, {"GET", "/v1/nothing", false},
+	{"GET", "/v1/providers", false}, {"GET", "/v1/providers/stripe/versions", false}, {"GET", "/v1/apps", false}, {"GET", "/v1/apps/shop", false},
+	{"GET", "/v1/apps/shop/prices", false},
+}
+
+// Every endpoint that changes what is set up, for which refunding is no right.
+var setUps = []struct{ method, path string }{
+	{"PUT", "/v1/providers/stripe"}, {"DELETE", "/v1/providers/stripe"}, {"POST", "/v1/providers/stripe/switch"},
+	{"POST", "/v1/providers/stripe/versions/1/restore"}, {"POST", "/v1/apps"}, {"PUT", "/v1/apps/shop"}, {"DELETE", "/v1/apps/shop"},
+	{"PUT", "/v1/apps/shop/ward-key"}, {"POST", "/v1/apps/shop/webhook-secret"}, {"POST", "/v1/apps/shop/keys"}, {"DELETE", "/v1/apps/shop/keys/x"},
+	{"PUT", "/v1/apps/shop/plans/pro"}, {"DELETE", "/v1/apps/shop/plans/pro"}, {"PUT", "/v1/apps/shop/packs/pts-100"}, {"DELETE", "/v1/apps/shop/packs/pts-100"},
+}
+
+// TestSetUp changes what till is set up with while it serves.
+func TestSetUp(t *testing.T) {
+	a := start(t)
+	admin, viewer, sue := a.operator("olive", consoleApp, "till.admin"), a.operator("vic", consoleApp, "till.viewer"), a.operator("sue", consoleApp, "till.settings")
+	for _, e := range setUps {
+		for name, token := range map[string]string{"an administrator": admin, "a viewer": viewer} {
+			if r := a.console(e.method, e.path, token, "{}"); r.code != http.StatusForbidden || r.body["code"] != "TILL_SETTINGS_ROLE_REQUIRED" {
+				t.Errorf("%s %s as %s: %d %s", e.method, e.path, name, r.code, r.raw)
+			}
+		}
+		a.console(e.method, e.path, tillKey, "{}").want(http.StatusUnauthorized, "TILL_UNAUTHENTICATED")
+	}
+	a.console(http.MethodPost, "/v1/credit/grants", sue, "{}").want(http.StatusForbidden, "TILL_ADMIN_REQUIRED")
+	if me := a.console(http.MethodGet, "/v1/me", sue, nil).ok(); me["settings"] != true || me["role"] != "viewer" {
+		t.Fatalf("me %v", me)
+	}
+
+	stripeNow := func() map[string]any {
+		return a.console(http.MethodGet, "/v1/providers", viewer, nil).list("providers")[0]
+	}
+	was := stripeNow()
+	if account := was["account"].(map[string]any); account["simulated"] != true || was["callback_url"] != "https://till.example/stripe/webhook" {
+		t.Fatalf("%v", was)
+	}
+	save := func(change map[string]any) answer {
+		body := map[string]any{"revision": stripeNow()["revision"], "enabled": true, "settings": map[string]string{"base_url": a.fake.URL}, "keep": []string{"secret_key", "webhook_secret"}}
+		maps.Copy(body, change)
+		return a.console(http.MethodPut, "/v1/providers/stripe", sue, body)
+	}
+	if r := save(map[string]any{"secrets": map[string]string{"secret_key": "sk_test_wrong"}}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT"); r.body["field"] != "secret_key" {
+		t.Fatalf("%s", r.raw)
+	}
+	save(map[string]any{"revision": 99}).want(http.StatusConflict, "TILL_SETTINGS_CHANGED")
+
+	// The account of a payment stays; another key of it is in use at once.
+	p, err := a.payments.CreatePayment(backend(t.Context()), &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER, Amount: 900, Currency: "USD", IdempotencyKey: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.fake.SetKey("sk_test_rolled")
+	if r := save(map[string]any{"secrets": map[string]string{"secret_key": "sk_test_rolled"}}); r.code != http.StatusOK || strings.Contains(r.raw, "sk_test_rolled") {
+		t.Fatalf("%d %s", r.code, r.raw)
+	}
+	if _, err := a.payments.CancelPayment(backend(t.Context()), &paymentv1.CancelPaymentRequest{Id: p.Id}); err != nil {
+		t.Fatalf("with the next key: %v", err)
+	}
+	a.fake.Account = "acct_other"
+	save(map[string]any{"secrets": map[string]string{"webhook_secret": "whsec_2"}}).want(http.StatusConflict, "TILL_ACCOUNT_IN_USE")
+	a.console(http.MethodDelete, "/v1/providers/stripe", sue, nil).want(http.StatusConflict, "TILL_IN_USE")
+	a.fake.Account = stripetest.AccountID
+
+	// A key works from the moment it is made to the moment it is revoked.
+	made := a.console(http.MethodPost, "/v1/apps/shop/keys", sue, map[string]string{"name": "worker"}).ok()
+	call := func() int {
+		return a.do(http.MethodGet, "/v1/payments", http.Header{"Authorization": {"Bearer " + made["secret"].(string)}}, nil, nil)
+	}
+	if code := call(); code != http.StatusOK {
+		t.Fatalf("a new key: %d", code)
+	}
+	a.console(http.MethodDelete, "/v1/apps/shop/keys/"+made["key"].(map[string]any)["id"].(string), sue, nil).ok()
+	if code := call(); code != http.StatusUnauthorized {
+		t.Fatalf("a revoked key: %d", code)
+	}
+	if r := a.console(http.MethodGet, "/v1/apps/shop", viewer, nil); strings.Contains(r.raw, tillKey) || strings.Contains(r.raw, hookSecret.Encode()) || strings.Contains(r.raw, made["secret"].(string)) {
+		t.Fatal("a secret shows")
+	}
+	if n := len(a.console(http.MethodGet, "/v1/audit?app=shop&action=key.create&operator_id=sue", viewer, nil).list("events")); n != 1 {
+		t.Fatalf("%d in the audit trail", n)
+	}
+
+	// Turned off, till takes nothing new with it.
+	a.console(http.MethodPost, "/v1/providers/stripe/switch", sue, map[string]bool{"enabled": false}).ok()
+	_, err = a.payments.CreatePayment(backend(t.Context()), &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER, Amount: 900, Currency: "USD", IdempotencyKey: "two"})
+	wantCode(t, err, codes.FailedPrecondition, "TILL_UNSUPPORTED")
+	var out strings.Builder
+	if err := till.Check(t.Context(), a.cfg, &out); err != nil || !strings.Contains(out.String(), "stripe ok: account "+stripetest.AccountID) {
+		t.Fatalf("check: %q, %v", out.String(), err)
+	}
 }
 
 func TestAdminAuthorization(t *testing.T) {
@@ -353,13 +446,14 @@ func TestAdminConsole(t *testing.T) {
 		t.Fatalf("entries %s", entries.raw)
 	}
 
-	// The audit trail has each change once, and no reading.
-	log := get("/v1/audit?page_size=3")
+	// The audit trail has each change of the operator once, and no reading. The
+	// import that set till up is in it too, under no operator of ward.
+	log := get("/v1/audit?operator_id=olive&page_size=3")
 	if l := log.list("events"); len(l) != 3 || l[0]["operator_id"] != "olive" || l[0]["operator_name"] != "olive-name" || l[0]["action"] != "reconciliation.run" ||
 		l[0]["client_ip"] != "127.0.0.1" || !strings.HasPrefix(l[0]["request_id"].(string), "req_") {
 		t.Fatalf("audit %s", log.raw)
 	}
-	rest := get("/v1/audit?page_size=100&page_token=" + log.body["next_page_token"].(string)).list("events")
+	rest := get("/v1/audit?operator_id=olive&page_size=100&page_token=" + log.body["next_page_token"].(string)).list("events")
 	if len(rest) != 7 { // of 2 for the run, 2 for each of 3 changes of the subscription, the grant and the refund
 		t.Fatalf("%d more events %v", len(rest), rest)
 	}
