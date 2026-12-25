@@ -11,6 +11,11 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
 
+### Changed
+
+- The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
+- In the web console the disputes begin with how many wait for an answer and by when, the credit with what customers hold of each currency, and an account of the ledger with its balance; the filters over a list are one line.
+
 ### Fixed
 
 - Capturing a negative amount says that the amount must not be negative, not that it is more than was held.

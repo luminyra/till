@@ -12,7 +12,7 @@ import { dayName } from "@/lib/format";
 const looks = {
   ok: { icon: Check, look: "bg-success/10 text-success" },
   problems: { icon: TriangleAlert, look: "bg-warning/15 text-warning ring-1 ring-warning/50" },
-  processing: { icon: LoaderCircle, look: "bg-brand-wash text-brand-ink" },
+  processing: { icon: LoaderCircle, look: "bg-info/10 text-info" },
   absent: { icon: Minus, look: "border border-dashed text-muted-foreground" },
 } as const;
 

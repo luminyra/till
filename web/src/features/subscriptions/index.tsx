@@ -12,9 +12,9 @@ import { Repeat } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Id, TitleCell } from "@/components/cells";
-import { Filters, PickFilter, TextFilter } from "@/components/filters";
+import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { State } from "@/components/state";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { subscriptionStatuses, useOptions } from "@/hooks/use-options";
 import type { Subscription } from "@/lib/api";

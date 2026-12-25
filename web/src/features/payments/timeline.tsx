@@ -10,7 +10,7 @@ import { useLabel } from "@/hooks/use-label";
 import type { Moment, Payment } from "@/lib/api";
 import { type Tone, toneOf } from "@/lib/tone";
 
-const tints: Record<Tone, string> = { ok: "bg-success/10 text-success", warn: "bg-warning/10 text-warning", bad: "bg-destructive/10 text-destructive", off: "bg-muted text-muted-foreground", info: "bg-brand-wash text-brand-ink" };
+const tints: Record<Tone, string> = { ok: "bg-success/10 text-success", warn: "bg-warning/10 text-warning", bad: "bg-destructive/10 text-destructive", off: "bg-muted text-muted-foreground", info: "bg-info/10 text-info" };
 
 // What a step of the timeline says of how things stand, and its mark.
 const steps: Record<string, [state: string, icon: LucideIcon]> = {
