@@ -116,7 +116,7 @@ func TestSubscriptionsAndPushes(t *testing.T) {
 	a.hooks.mu.Unlock()
 	var data event.InvoiceData
 	if err := json.Unmarshal(last.Data, &data); err != nil || data.Payment == nil || data.Invoice.AmountPaid != 1500 ||
-		data.Subscription.ID != sub.Id || data.Payment.Purpose != "subscription" || last.App != appID {
+		data.Subscription.ID != sub.Id || data.Payment.Purpose != "subscription" || data.AppID != appID {
 		t.Fatalf("invoice.paid %s, %v", last.Data, err)
 	}
 	var paid paymentv1.PaymentPush

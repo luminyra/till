@@ -39,7 +39,7 @@ func Mapper(prefix string, publish bool) writsql.Mapper {
 		t := ev.Type()
 		return []dove.Message{{
 			ID: ev.ID, Topic: event.Subject(prefix, ev.App, t), Key: ev.Aggregate, Payload: body, Time: ev.At,
-			Headers: map[string]string{event.HeaderType: string(t), event.HeaderApp: ev.App},
+			Headers: map[string]string{dove.HeaderContentType: "application/json", event.HeaderType: string(t), event.HeaderApp: ev.App},
 		}}, nil
 	}
 }
@@ -75,20 +75,20 @@ func Body(e *domain.Event) ([]byte, error) {
 	var data any
 	switch {
 	case e.Invoice != nil:
-		d := event.InvoiceData{Invoice: Invoice(*e.Invoice), Subscription: Subscription(*e.Subscription)}
+		d := event.InvoiceData{AppID: e.App, UserID: e.Subscription.Customer, Invoice: Invoice(*e.Invoice), Subscription: Subscription(*e.Subscription)}
 		if e.Payment != nil {
 			p := Payment(*e.Payment)
 			d.Payment = &p
 		}
 		data = d
 	case e.Refund != nil:
-		data = event.RefundData{Refund: Refund(*e.Refund), Payment: Payment(*e.Payment)}
+		data = event.RefundData{AppID: e.App, UserID: e.Payment.Customer, Refund: Refund(*e.Refund), Payment: Payment(*e.Payment)}
 	case e.Subscription != nil:
-		data = event.SubscriptionData{Subscription: Subscription(*e.Subscription)}
+		data = event.SubscriptionData{AppID: e.App, UserID: e.Subscription.Customer, Subscription: Subscription(*e.Subscription)}
 	default:
-		data = event.PaymentData{Payment: Payment(*e.Payment)}
+		data = event.PaymentData{AppID: e.App, UserID: e.Payment.Customer, Payment: Payment(*e.Payment)}
 	}
-	body, err := json.Marshal(event.Message[any]{ID: e.ID, Type: e.Type(), App: e.App, Time: e.At.UTC(), Data: data})
+	body, err := json.Marshal(event.Message[any]{Type: e.Type(), Timestamp: e.At.UTC(), Data: data})
 	if err != nil {
 		return nil, errs.Wrap(err, "till: encode event")
 	}
@@ -103,7 +103,7 @@ func Payment(p domain.Payment) event.Payment {
 		AmountRefunded: p.AmountRefunded, Fee: p.Fee, FailureCode: p.FailureCode, FailureMessage: p.FailureMessage,
 		Disputed: p.Disputed, StripePaymentIntentID: p.StripePaymentIntent, Provider: string(cmp.Or(p.Provider, domain.Stripe)),
 		ProviderTradeID: p.ProviderTrade, Pack: p.Pack, Credit: p.Credit, CreditCurrency: p.CreditCurrency,
-		CreatedAt: p.CreatedAt, SucceededAt: p.SucceededAt,
+		CreateTime: p.CreatedAt, SucceedTime: p.SucceededAt,
 	}
 }
 
@@ -112,7 +112,7 @@ func Refund(r domain.Refund) event.Refund {
 	return event.Refund{
 		ID: r.ID, PaymentID: r.PaymentID, Amount: r.Amount, Currency: r.Currency, Status: string(r.Status),
 		Reason: r.Reason, FailureReason: r.FailureReason, StripeRefundID: r.StripeRefund, ProviderRefundID: r.ProviderRefund,
-		CreatedAt: r.CreatedAt,
+		CreateTime: r.CreatedAt,
 	}
 }
 
@@ -121,8 +121,8 @@ func Subscription(s domain.Subscription) event.Subscription {
 	return event.Subscription{
 		ID: s.ID(), CustomerID: s.Customer, PlanID: s.Plan, Status: string(s.Status), Reference: s.Reference,
 		Metadata: s.Metadata, CurrentPeriodStart: s.CurrentPeriodStart, CurrentPeriodEnd: s.CurrentPeriodEnd,
-		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CanceledAt: s.CanceledAt,
-		StripeSubscriptionID: s.StripeSubscription, CreatedAt: s.CreatedAt, Provider: string(cmp.Or(s.Provider, domain.Stripe)),
+		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CancelTime: s.CanceledAt,
+		StripeSubscriptionID: s.StripeSubscription, CreateTime: s.CreatedAt, Provider: string(cmp.Or(s.Provider, domain.Stripe)),
 		ManageURL: s.ManageURL(), AppStoreOriginalTransactionID: s.AppStoreOriginal,
 	}
 }
@@ -133,7 +133,7 @@ func Invoice(i domain.Invoice) event.Invoice {
 		ID: i.ID, SubscriptionID: i.SubscriptionID, PaymentID: i.PaymentID, AmountDue: i.AmountDue,
 		AmountPaid: i.AmountPaid, Currency: i.Currency, Status: string(i.Status), PeriodStart: i.PeriodStart,
 		PeriodEnd: i.PeriodEnd, HostedInvoiceURL: i.HostedURL, AttemptCount: i.AttemptCount,
-		NextAttemptAt: i.NextAttemptAt, StripeInvoiceID: i.StripeInvoice, CreatedAt: i.CreatedAt, PaidAt: i.PaidAt,
+		NextAttemptTime: i.NextAttemptAt, StripeInvoiceID: i.StripeInvoice, CreateTime: i.CreatedAt, PaidTime: i.PaidAt,
 		AppStoreTransactionID: i.AppStoreTransaction,
 	}
 }

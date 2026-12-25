@@ -21,8 +21,8 @@ import (
 // webhooks, in the command's transaction.
 type Event struct {
 	writ.EventMeta
-	// ID identifies the event: it is the message ID on NATS, the webhook-id
-	// of a webhook and the id in the body.
+	// ID identifies the event: it is the message ID on NATS and the
+	// webhook-id of a webhook.
 	ID  string
 	App string
 	// Payment is the payment of a payment event, the payment as a refund
