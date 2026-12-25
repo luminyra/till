@@ -109,7 +109,17 @@
     "refundsTodo_other": "{{count}} 笔待完成的退款",
     "problemsTodo_one": "{{count}} 个对账问题",
     "problemsTodo_other": "{{count}} 个对账问题",
+    "disputesDueTodo_one": "{{count}} 起争议快到期",
+    "disputesDueTodo_other": "{{count}} 起争议快到期",
+    "disputesDueNote": "3 天内必须到 Stripe 提交证据，逾期会直接判输。",
+    "closuresTodo_one": "{{count}} 位已注销的客户可能还会被扣款",
+    "closuresTodo_other": "{{count}} 位已注销的客户可能还会被扣款",
+    "closuresNote": "{{customers}}：till 认为订阅还开着，但 Stripe 查不到。先核对 Stripe 密钥是否属于原来的账户，并到 Stripe 后台确认没有扣款中的订阅，再在服务器上运行 till customer settle。",
+    "refusedTodo": "{{provider}}拒绝了 till 的密钥",
+    "refusedNote": "从 {{since}} 开始，{{count}} 笔支付、退款和订阅在等。换上有效的密钥后会自动继续。",
     "fix": {
+      "refused": "更换密钥",
+      "closures": "查看订阅",
       "disputes": "查看争议",
       "pastDue": "查看订阅",
       "problems": "查看当天"
@@ -438,6 +448,7 @@
       "unknown_trade": "未知订单",
       "unknown_movement": "未知资金变动",
       "movement_conflict": "与之前的记账不一致",
+      "provider_unusable": "渠道设置不可用",
       "bill_unavailable": "账单不可用",
       "bill_invalid": "账单无法验证或读取",
       "refund_unsettled": "退款未完成",
@@ -460,6 +471,7 @@
       "unknown_trade": "服务商有一笔订单，till 中没有记录。",
       "unknown_movement": "有一笔资金变动，till 无法识别用途。",
       "movement_conflict": "与之前记入账本的内容不同。",
+      "provider_unusable": "当时用不了这个渠道的设置，这一天没有核对。请先修好设置，再重新对账。",
       "bill_unavailable": "暂时取不到服务商账单，请稍后重新对账。",
       "bill_invalid": "服务商账单无法读取或验证。",
       "refund_unsettled": "服务商还没有完成这笔退款。",
@@ -753,7 +765,10 @@
       "wechatpay": "每笔支付都会带上这个地址，不用在微信支付后台填写。",
       "appstore": "在 App Store Connect 里填为服务器通知地址，选第 2 版。"
     },
+    "refused": "渠道拒绝了当前密钥。",
+    "refusedWaits": "从 {{since}} 开始，有 {{payments}} 笔支付、{{refunds}} 笔退款和 {{subscriptions}} 个订阅在等。填入有效的密钥后会自动继续。",
     "problem": {
+      "unreadable": "数据库里保存的设置读不出来。",
       "sealed": "无法解开保存的密钥，till 的主密钥可能换过。",
       "invalid": "当前设置无法使用。"
     },
@@ -853,7 +868,7 @@
   },
   "settingHint": {
     "stripe": {
-      "secret_key": "sk_ 或 rk_ 开头。受限密钥需要能读取账户和余额。",
+      "secret_key": "以 sk_ 或 rk_ 开头。受限密钥除了收款，还要能读取账户、余额、客户、退款、订阅和 Checkout Session。",
       "webhook_secret": "在 Stripe 后台的 Webhook 端点里查看，whsec_ 开头。",
       "api_version": "留空则使用账户的默认版本。",
       "base_url": "只在使用模拟渠道时填写。"
@@ -889,7 +904,7 @@
     "import": "从配置文件导入",
     "restore": "恢复",
     "restoreTitle": "恢复第 {{version}} 版？",
-    "restoreConfirm": "till 会先向渠道核对第 {{version}} 版的密钥，仍然有效才会恢复，恢复后立即生效。",
+    "restoreConfirm": "till 会先向渠道核对第 {{version}} 版的密钥，仍然有效才会恢复，恢复后立即生效。如果 Webhook 签名密钥不同，现在这一把会再保留 24 小时。",
     "restored": "已恢复第 {{version}} 版"
   },
   "apps": {
@@ -907,7 +922,11 @@
     "on": "使用中",
     "off": "已停用",
     "attention": "需要处理",
-    "problem": "无法解开这个应用保存的密钥，请重新生成 Webhook 签名密钥并重新填写 ward 密钥。",
+    "problems": {
+      "sealed": "这个应用保存的密钥无法解开。请重新生成 Webhook 签名密钥，并重新填写 ward 密钥。",
+      "unreadable": "这个应用的设置或商品读不出来，读得出来之前的设置会继续使用。请重新保存设置、套餐和额度包。",
+      "invalid": "这个应用的密钥无法使用。请重新生成 Webhook 签名密钥，并重新填写 ward 密钥。"
+    },
     "offHint": "应用的后端和用户都不能调用 till。已有订阅继续扣款，事件照常发送。",
     "openSubscriptions": "未结束的订阅",
     "openPayments": "未完成的支付",
@@ -973,11 +992,11 @@
     "title": "后端密钥",
     "hint": "应用后端调用 till 时使用。",
     "name": "名称",
-    "nameHint": "例如使用它的服务。",
+    "nameHint": "例如使用它的服务。持有这把密钥的人可以调用退款和赠送余额的接口。",
     "create": "创建密钥",
     "empty": "还没有密钥，后端无法调用 till。",
     "made": "密钥“{{name}}”已创建",
-    "madeHint": "请现在保存，之后无法再查看。",
+    "madeHint": "请现在保存，之后无法再查看。持有它的人可以调用退款和赠送余额的接口，请只交给应用的后端。",
     "revoke": "撤销",
     "revoked": "已撤销密钥",
     "revokeConfirm": "使用“{{name}}”的后端将立即无法调用 till，无法撤回。"
@@ -1027,8 +1046,8 @@
     "editHint": "换成新价格后，已有订阅仍按原价扣款。",
     "addHint": "价格在 Stripe 里创建，金额和周期从 Stripe 读取。",
     "addReview": "将上架套餐 {{id}}，ID 之后不能修改。",
-    "repriceReview_one": "新订阅将使用新价格。现有的 {{count}} 个订阅继续按原价扣款。",
-    "repriceReview_other": "新订阅将使用新价格。现有的 {{count}} 个订阅继续按原价扣款。",
+    "repriceReview_one": "新订阅将使用新价格。现有的 {{count}} 个订阅继续按各自原来的价格扣款。",
+    "repriceReview_other": "新订阅将使用新价格。现有的 {{count}} 个订阅继续按各自原来的价格扣款。",
     "editReview": "价格不变，已有订阅不受影响。",
     "id": "套餐 ID",
     "idHint": "应用用它指定套餐，之后不能修改。",

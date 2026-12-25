@@ -25,7 +25,7 @@ import { useMaySetUp } from "@/context/session";
 import { api, appPath, type AppSettings, enc, type Plan, type PriceCheck } from "@/lib/api";
 import { dayName } from "@/lib/format";
 import { money } from "@/lib/money";
-import { dashboard, planBody, reprices } from "@/lib/offers";
+import { dashboard, planBody, reprices, subscribed } from "@/lib/offers";
 import { priceChecksQuery, providersQuery } from "@/lib/queries";
 import { offerId } from "@/lib/schemas";
 
@@ -82,7 +82,7 @@ export function Plans({ app: a }: { app: AppSettings }) {
         </span>
       ),
     }),
-    col.display({ id: "subscriptions", header: t("plans.subscriptions"), meta: { align: "right" }, cell: ({ row: { original: p } }) => [...new Map(p.prices.map((x) => [x.stripe_price, x.subscriptions])).values()].reduce((n, x) => n + x, 0) }),
+    col.display({ id: "subscriptions", header: t("plans.subscriptions"), meta: { align: "right" }, cell: ({ row: { original: p } }) => subscribed(p) }),
     ...(may
       ? [
           col.display({
@@ -177,7 +177,7 @@ function PlanDialog({ app: a, plan: p, onClose }: { app: AppSettings; plan?: Pla
       description={t(p ? "plans.editHint" : "plans.addHint")}
       submitLabel={t("common.continue")}
       review={(v) => ({
-        text: !p ? t("plans.addReview", { id: v.id }) : reprices(planBody(p), { ...planBody(p), ...v }, ["stripe_price"]) ? t("plans.repriceReview", { count: now?.subscriptions ?? 0 }) : t("plans.editReview"),
+        text: !p ? t("plans.addReview", { id: v.id }) : reprices(planBody(p), { ...planBody(p), ...v }, ["stripe_price"]) ? t("plans.repriceReview", { count: subscribed(p) }) : t("plans.editReview"),
         confirmLabel: t(p ? "plans.save" : "plans.add"),
       })}
       done={t("common.saved")}

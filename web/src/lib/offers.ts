@@ -14,6 +14,10 @@ export const packBody = (p: Pack) => ({ revision: p.revision, name: p.name, user
 // that who bought before keeps theirs.
 export const reprices = <T extends object>(before: T | undefined, after: T, keys: (keyof T)[]) => !!before && keys.some((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
 
+// subscribed counts the subscriptions of a plan over all its prices. Versions
+// with the same price at Stripe have the same subscriptions.
+export const subscribed = (p: Plan) => [...new Map(p.prices.map((x) => [x.stripe_price, x.subscriptions])).values()].reduce((n, x) => n + x, 0);
+
 // dashboard is where Stripe shows a price.
 export const dashboard = (price: string, live: boolean) => `https://dashboard.stripe.com/${live ? "" : "test/"}prices/${encodeURIComponent(price)}`;
 

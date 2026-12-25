@@ -53,7 +53,7 @@ function Shown({ app: a }: { app: AppSettings }) {
         avatar={<AppMark {...known} />}
         label={t("apps.facts")}
         status={<StatusPill tone={a.problem ? "bad" : a.enabled ? "ok" : "warn"}>{t(a.problem ? "apps.attention" : a.enabled ? "apps.on" : "apps.off")}</StatusPill>}
-        about={a.problem ? t("apps.problem") : a.enabled ? undefined : t("apps.offHint")}
+        about={a.problem ? t(`apps.problems.${a.problem as "sealed"}`) : a.enabled ? undefined : t("apps.offHint")}
         facts={[
           [t("apps.id"), <code key="id" className="text-xs break-all">{a.id}</code>],
           [t("apps.openSubscriptions"), String(open.subscriptions)],

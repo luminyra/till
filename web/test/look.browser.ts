@@ -121,9 +121,9 @@ describe("what the overview says", { concurrency: 3 }, () => {
   test("its figures are till's, and pending refunds lead nowhere", async () => {
     const { page, close } = await open("");
     const todo = page.getByRole("region", { name: "To do" });
-    assert.deepEqual(await todo.locator("li p.font-medium").allInnerTexts(), ["2 open disputes", "2 reconciliation problems", "1 past-due subscription", "3 pending refunds"]);
+    assert.deepEqual(await todo.locator("li p.font-medium").allInnerTexts(), ["WeChat Pay refuses till's key", "1 deleted customer may still be charged", "1 dispute due soon", "1 open dispute", "2 reconciliation problems", "1 past-due subscription", "3 pending refunds"]);
     assert.equal(await todo.locator("li", { hasText: "pending refunds" }).locator("a, button").count(), 0);
-    assert.deepEqual(await todo.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href"))), ["/#/disputes?state=open", `/#/reconciliation/${day(1)}`, "/#/subscriptions?status=past_due"]);
+    assert.deepEqual(await todo.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href"))), ["/#/providers/wechatpay", "/#/subscriptions?q=customer-1031&app=01a2a202-8d43-7a49-bd6d-8588e016ad4d", "/#/disputes?state=open", "/#/disputes?state=open", `/#/reconciliation/${day(1)}`, "/#/subscriptions?status=past_due"]);
     await close();
   });
 
@@ -165,7 +165,7 @@ test("apps have the names and icons of ward, and their IDs without ward", async 
 describe("by the keyboard", { concurrency: 3 }, () => {
   test("every control of the overview is reached in turn, and shows that it has the focus", async () => {
     const { page, close } = await open("");
-    await page.getByRole("link", { name: "See disputes" }).waitFor();
+    await page.getByRole("link", { name: "See disputes" }).first().waitFor();
     const reached: string[] = [];
     for (let i = 0; i < 60; i++) {
       await page.keyboard.press("Tab");

@@ -53,7 +53,7 @@ function Shown({ provider: p }: { provider: Provider }) {
         name={name}
         avatar={<ProviderTile provider={p.provider} className="size-12 rounded-xl" />}
         label={t("providerSettings.facts")}
-        status={<StatusPill tone={p.problem ? "bad" : p.enabled ? "ok" : p.set_up ? "warn" : "off"}>{t(p.problem ? "providerSettings.attention" : p.enabled ? "providerSettings.on" : p.set_up ? "providerSettings.off" : "providerSettings.notSetUp")}</StatusPill>}
+        status={<StatusPill tone={p.problem || p.refused ? "bad" : p.enabled ? "ok" : p.set_up ? "warn" : "off"}>{t(p.problem || p.refused ? "providerSettings.attention" : p.enabled ? "providerSettings.on" : p.set_up ? "providerSettings.off" : "providerSettings.notSetUp")}</StatusPill>}
         about={t(`providerSettings.about.${p.provider}`)}
         factsClassName={p.set_up ? undefined : "hidden"}
         facts={
@@ -83,7 +83,7 @@ function Shown({ provider: p }: { provider: Provider }) {
           ) : undefined
         }
       />
-      {p.problem && <div className="mb-5"><Broken provider={p} /></div>}
+      {(p.problem || p.refused) && <div className="mb-5"><Broken provider={p} /></div>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <SettingsForm key={p.revision} provider={p} readOnly={!may} />
         <div className="flex min-w-0 flex-col gap-5">

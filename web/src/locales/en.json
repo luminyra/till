@@ -109,7 +109,17 @@
     "refundsTodo_other": "{{count}} pending refunds",
     "problemsTodo_one": "{{count}} reconciliation problem",
     "problemsTodo_other": "{{count}} reconciliation problems",
+    "disputesDueTodo_one": "{{count}} dispute due soon",
+    "disputesDueTodo_other": "{{count}} disputes due soon",
+    "disputesDueNote": "Give the evidence in Stripe within 3 days. A dispute answered late is lost.",
+    "closuresTodo_one": "{{count}} deleted customer may still be charged",
+    "closuresTodo_other": "{{count}} deleted customers may still be charged",
+    "closuresNote": "{{customers}}: till has a subscription as open that Stripe does not know. Check that the Stripe key is of the same account as before, and in Stripe's dashboard that no subscription is charging. Then run till customer settle on the server.",
+    "refusedTodo": "{{provider}} refuses till's key",
+    "refusedNote": "Since {{since}}. {{count}} payments, refunds and subscriptions wait, and go on by themselves once there is a valid key.",
     "fix": {
+      "refused": "Replace the key",
+      "closures": "See subscriptions",
       "disputes": "See disputes",
       "pastDue": "See subscriptions",
       "problems": "See the day"
@@ -439,6 +449,7 @@
       "unknown_trade": "Unknown order",
       "unknown_movement": "Unknown movement",
       "movement_conflict": "Posted before with other contents",
+      "provider_unusable": "Provider settings not usable",
       "bill_unavailable": "Bill not available",
       "bill_invalid": "Bill not proved or readable",
       "refund_unsettled": "Refund not settled yet",
@@ -461,6 +472,7 @@
       "unknown_trade": "The provider has an order that till does not know.",
       "unknown_movement": "Money moved for a reason till does not know.",
       "movement_conflict": "It differs from what was posted before.",
+      "provider_unusable": "The provider's settings could not be used, so nothing of the day was compared. Put them right, then run the day again.",
       "bill_unavailable": "The provider's bill cannot be had yet. Run the day again later.",
       "bill_invalid": "The provider's bill cannot be read or trusted.",
       "refund_unsettled": "The provider has not finished the refund.",
@@ -754,7 +766,10 @@
       "wechatpay": "Sent with every payment. Nothing to enter at WeChat Pay.",
       "appstore": "Enter it in App Store Connect as the server notification URL, version 2."
     },
+    "refused": "The provider refuses this key.",
+    "refusedWaits": "Since {{since}}. Payments waiting: {{payments}}, refunds: {{refunds}}, subscriptions: {{subscriptions}}. They go on by themselves once there is a valid key.",
     "problem": {
+      "unreadable": "The settings in the database cannot be read.",
       "sealed": "The stored keys cannot be opened. till's own key may have changed.",
       "invalid": "The settings cannot be used."
     },
@@ -854,7 +869,7 @@
   },
   "settingHint": {
     "stripe": {
-      "secret_key": "Starts with sk_ or rk_. A restricted key must be able to read the account and the balance.",
+      "secret_key": "Starts with sk_ or rk_. A restricted key must be able to read the account, the balance, customers, refunds, subscriptions and Checkout Sessions, besides making payments.",
       "webhook_secret": "Shown with the webhook endpoint in Stripe's dashboard; starts with whsec_.",
       "api_version": "Leave empty for the account's default.",
       "base_url": "Only for a simulated provider."
@@ -890,7 +905,7 @@
     "import": "Imported from the configuration file",
     "restore": "Restore",
     "restoreTitle": "Restore version {{version}}?",
-    "restoreConfirm": "till first checks with the provider that the keys of version {{version}} still work. If they do, it applies at once.",
+    "restoreConfirm": "till first checks with the provider that the keys of version {{version}} still work. If they do, it applies at once. If the webhook signing secret differs, the one of now is taken for another 24 hours.",
     "restored": "Version {{version}} is in use"
   },
   "apps": {
@@ -908,7 +923,11 @@
     "on": "On",
     "off": "Off",
     "attention": "Needs attention",
-    "problem": "The stored secrets of this app cannot be opened. Make a new webhook signing secret and enter the ward key again.",
+    "problems": {
+      "sealed": "The stored secrets of this app cannot be opened. Make a new webhook signing secret and enter the ward key again.",
+      "unreadable": "Settings, plans or packs of this app cannot be read. Those from before stay in use, if there are any. Save them again.",
+      "invalid": "The secrets of this app cannot be used. Make a new webhook signing secret and enter the ward key again."
+    },
     "offHint": "The app's backend and users cannot call till. Open subscriptions go on being charged, and events are still sent.",
     "openSubscriptions": "Open subscriptions",
     "openPayments": "Unfinished payments",
@@ -974,11 +993,11 @@
     "title": "Backend keys",
     "hint": "The app's backend calls till with these.",
     "name": "Name",
-    "nameHint": "Such as the service that uses it.",
+    "nameHint": "Such as the service that uses it. Whoever has this key can refund payments and grant credit.",
     "create": "Create key",
     "empty": "No keys yet, so the backend cannot call till.",
     "made": "Key “{{name}}” created",
-    "madeHint": "Store it now. It cannot be shown again.",
+    "madeHint": "Store it now. It cannot be shown again. Whoever has it can refund payments and grant credit: give it to the app's backend alone.",
     "revoke": "Revoke",
     "revoked": "Key revoked",
     "revokeConfirm": "Backends that use “{{name}}” can no longer call till, at once. This cannot be undone."
@@ -1028,8 +1047,8 @@
     "editHint": "With a new price, open subscriptions keep the one they have.",
     "addHint": "Create the price in Stripe. Its amount and period are read from there.",
     "addReview": "The plan {{id}} goes on sale. Its ID cannot be changed later.",
-    "repriceReview_one": "New subscriptions get the new price. The {{count}} open subscription keeps the one it has.",
-    "repriceReview_other": "New subscriptions get the new price. The {{count}} open subscriptions keep the one they have.",
+    "repriceReview_one": "New subscriptions get the new price. The {{count}} open subscription keeps the price it has.",
+    "repriceReview_other": "New subscriptions get the new price. The {{count}} open subscriptions keep the prices they have.",
     "editReview": "The price stays, and open subscriptions are not affected.",
     "id": "Plan ID",
     "idHint": "The app names the plan by it. It cannot be changed later.",
