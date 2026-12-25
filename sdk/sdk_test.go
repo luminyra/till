@@ -169,13 +169,13 @@ func TestEvents(t *testing.T) {
 	var r recorder
 	e := r.events()
 	ctx := t.Context()
-	pay := event.PaymentData{Payment: event.Payment{ID: "pay_1"}}
+	pay := event.PaymentData{AppID: "shop", Payment: event.Payment{ID: "pay_1"}}
 	for _, typ := range []event.Type{event.PaymentSucceeded, event.PaymentFailed, event.PaymentDisputed, "payment.unknown"} {
 		if err := e.Handle(ctx, "d1", message(typ, pay)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := e.Handle(ctx, "", message(event.RefundSucceeded, event.RefundData{Refund: event.Refund{ID: "re_1"}})); err != nil {
+	if err := e.Handle(ctx, "", message(event.RefundSucceeded, event.RefundData{AppID: "shop", Refund: event.Refund{ID: "re_1"}})); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Handle(ctx, "d2", message(event.PaymentCanceled, pay)); err == nil {
@@ -195,13 +195,13 @@ func TestEvents(t *testing.T) {
 		t    event.Type
 		data any
 	}{
-		{event.SubscriptionCreated, event.SubscriptionData{Subscription: sub}},
-		{event.SubscriptionUpdated, event.SubscriptionData{Subscription: sub}},
-		{event.SubscriptionCanceled, event.SubscriptionData{Subscription: sub}},
-		{event.SubscriptionTrialEnding, event.SubscriptionData{Subscription: sub}},
-		{event.SubscriptionCancellationNeeded, event.SubscriptionData{Subscription: sub}},
-		{event.InvoicePaid, event.InvoiceData{Invoice: event.Invoice{ID: "inv_1"}, Subscription: sub, Payment: &event.Payment{ID: "pay_2"}}},
-		{event.InvoicePaymentFailed, event.InvoiceData{Invoice: event.Invoice{ID: "inv_2"}, Subscription: sub}},
+		{event.SubscriptionCreated, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.SubscriptionUpdated, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.SubscriptionCanceled, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.SubscriptionTrialEnding, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.SubscriptionCancellationNeeded, event.SubscriptionData{AppID: "shop", Subscription: sub}},
+		{event.InvoicePaid, event.InvoiceData{AppID: "shop", Invoice: event.Invoice{ID: "inv_1"}, Subscription: sub, Payment: &event.Payment{ID: "pay_2"}}},
+		{event.InvoicePaymentFailed, event.InvoiceData{AppID: "shop", Invoice: event.Invoice{ID: "inv_2"}, Subscription: sub}},
 	} {
 		if err := e.Handle(ctx, "d3", message(m.t, m.data)); err != nil {
 			t.Fatal(err)
@@ -217,7 +217,7 @@ func TestEvents(t *testing.T) {
 	}
 	// A body that is not an event is never delivered again; a function's
 	// error is.
-	for _, body := range []string{`nope`, `{"type":5}`, `{"type":"payment.succeeded","data":[]}`, `{"type":"payment.succeeded","data":{"payment":{"id":1}}}`} {
+	for _, body := range []string{`nope`, `{"type":5}`, `{"type":"payment.succeeded","data":[]}`, `{"type":"payment.succeeded","data":{"appId":"shop","payment":{"id":1}}}`} {
 		if err := h(ctx, dove.Message{Payload: []byte(body)}); !resil.IsStop(err) {
 			t.Fatalf("%s: %v is not permanent", body, err)
 		}
@@ -285,7 +285,7 @@ func TestWebhook(t *testing.T) {
 		h.ServeHTTP(w, req)
 		return w.Code
 	}
-	pay := event.PaymentData{Payment: event.Payment{ID: "pay_1"}}
+	pay := event.PaymentData{AppID: "shop", Payment: event.Payment{ID: "pay_1"}}
 	if code := post(http.MethodPost, message(event.PaymentSucceeded, pay), secret); code != http.StatusNoContent {
 		t.Fatalf("signed: %d", code)
 	}

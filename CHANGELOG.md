@@ -45,6 +45,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Added
 
+- `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - till stops charging the users and machines that ward deletes: see [Deleted customers](README.md#deleted-customers). Subscriptions at Stripe end with the period that was paid, without a refund, unpaid ones at once; payments that are not paid are canceled, also at Alipay and WeChat Pay; held credit is released; the ledger and the payments stay. A provider that is away is asked again until it answers. Nothing new is sold to them: requests fail with `TILL_CUSTOMER_DELETED`. Turn on `ward.events`, over NATS, or `ward.webhook`, on the internal listener; it needs a ward whose events are on their app's subject. No credit is granted to them either, also not from the console. A subscription whose period is paid keeps it, also when another invoice of the period is open.
 - The event `subscription.cancellation_needed` tells of a deleted customer's subscription in the App Store, which only they can cancel.
 - `till customer close APP [ID...]` finds the customers whose deletion till never heard of: it asks ward, lists what each would lose, and closes them with `-yes`. `POST /closures` on the internal listener closes one.
@@ -54,6 +55,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 ### Changed
 
 - **Breaking:** events have the body of Luminyra's other services, `{"type","timestamp","data"}` with `data.appId` and `data.userId`, on NATS and in webhooks, and names in camel case: see [event/CHANGELOG.md](event/CHANGELOG.md). Replace till and what receives its events together, once `till_events` and `till_webhooks` hold nothing that waits: what was queued before goes out with the old body.
+- The SDK takes no event without `data.appId`, such as one of a till up to v0.13.0 with its other body: it fails, so that till or the broker sends it again, and says so in the log. It would have come without its customer and plan.
 - Events on NATS say their `content-type`. An app whose ID has a dot, or another character that is no letter, digit, `-` or `_`, gets its events on a subject with that character as `%XX`.
 - The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 - In the web console the disputes begin with how many wait for an answer and by when, the credit with what customers hold of each currency, and an account of the ledger with its balance; the filters over a list are one line.
