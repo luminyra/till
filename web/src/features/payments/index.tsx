@@ -8,6 +8,7 @@ import { When } from "@luminyra/console/when";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { Id, TitleCell } from "@/components/cells";
 import { RangeFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { ProviderTile } from "@/components/marks";
@@ -64,7 +65,7 @@ export function Payments() {
         </span>
       ),
     }),
-    col.display({ id: "customer", header: t("common.customer"), cell: ({ row: { original: p } }) => <TitleCell title={<Id>{p.customer_id}</Id>} sub={p.app} /> }),
+    col.display({ id: "customer", header: t("common.customer"), cell: ({ row: { original: p } }) => <TitleCell title={<Id>{p.customer_id}</Id>} sub={<AppName app={p.app} />} /> }),
     col.display({ id: "provider", header: t("payments.provider"), meta: { className: "whitespace-nowrap" }, cell: ({ row: { original: p } }) => label("providers", p.provider) }),
     col.display({ id: "time", header: t("common.created"), cell: ({ row }) => <When value={row.original.create_time} /> }),
   ]);

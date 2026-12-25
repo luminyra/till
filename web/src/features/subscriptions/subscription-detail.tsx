@@ -19,6 +19,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
+import { AppName } from "@/components/app-name";
 import { Id } from "@/components/cells";
 import { Detail } from "@/components/detail";
 import { FormDialog } from "@/components/form-dialog";
@@ -67,7 +68,7 @@ export function SubscriptionDetailPage() {
             }
             label={t("subscriptions.facts")}
             facts={[
-              [t("common.app"), s.app],
+              [t("common.app"), <AppName key="app" app={s.app} />],
               [
                 t("common.customer"),
                 <Link key="customer" to="/payments" search={{ customer: s.customer_id, app: s.app }} className="font-mono text-[13px] text-link break-all">

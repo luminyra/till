@@ -11,6 +11,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Repeat } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { AppName } from "@/components/app-name";
 import { Id, TitleCell } from "@/components/cells";
 import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { State } from "@/components/state";
@@ -51,7 +52,7 @@ export function Subscriptions() {
         </span>
       ),
     }),
-    col.display({ id: "customer", header: t("common.customer"), cell: ({ row: { original: s } }) => <TitleCell title={<Id>{s.customer_id}</Id>} sub={s.app} /> }),
+    col.display({ id: "customer", header: t("common.customer"), cell: ({ row: { original: s } }) => <TitleCell title={<Id>{s.customer_id}</Id>} sub={<AppName app={s.app} />} /> }),
     col.display({ id: "period", header: t("subscriptions.periodEnd"), cell: ({ row }) => <When value={row.original.current_period_end} /> }),
     col.display({ id: "time", header: t("common.created"), cell: ({ row }) => <When value={row.original.create_time} /> }),
   ]);

@@ -10,6 +10,7 @@ import { Coins, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
+import { AppName } from "@/components/app-name";
 import { TitleCell } from "@/components/cells";
 import { Money } from "@/components/money";
 import { useMayChange } from "@/context/session";
@@ -52,7 +53,7 @@ export function Credit() {
       header: t("common.customer"),
       cell: ({ row: { original: a } }) => (
         <Link to="/credit/$app/$customer" params={{ app: a.app, customer: a.customer_id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
-          <TitleCell icon={Wallet} title={<span className="font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere] group-hover:text-brand-ink">{a.customer_id}</span>} sub={a.app} />
+          <TitleCell icon={Wallet} title={<span className="font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere] group-hover:text-brand-ink">{a.customer_id}</span>} sub={<AppName app={a.app} />} />
         </Link>
       ),
     }),
