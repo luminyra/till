@@ -297,7 +297,7 @@ Alipay and WeChat Pay have no subscriptions in till, only single payments, so no
 
 till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list.
 
-**When a person has to look.** till may have a subscription, a checkout or a payment as open that Stripe says it does not have. Then till has the key of another Stripe account, or it was removed there. Trying again does not help, and calling it done could have the customer charged once the key is right again. So the customer stays in `GET /closures` with a `reviewTime` and what is missing in `lastError`, an error is logged, and till looks again once a day and whenever it starts. Put the key right and restart till, and the rest goes by itself. If the account is right and nothing there charges the customer, settle them:
+**When a person has to look.** till may have a subscription, a checkout or a payment as open that Stripe says it does not have. Then till has the key of another Stripe account, or it was removed there. Trying again does not help, and calling it done could have the customer charged once the key is right again. So the customer stays in `GET /closures` with a `reviewTime` and what is missing in `lastError`, an error is logged, and till looks again once a day and whenever it starts. Put the key right and restart till, and the rest goes by itself. Make sure first that the key is the right account's: with the wrong one, everything looks missing, and who is settled then goes on being charged by the right one. If it is, and nothing there charges the customer, settle them:
 
 ```sh
 till customer settle shop CUSTOMER... -config till.toml        # why each waits; changes nothing
@@ -325,8 +325,11 @@ It takes nobody for deleted whom ward does not say to be gone, by the [rules all
 - ward has to confirm that the key is this app's. till asks at `ward.origin`, or else `auth.issuer`.
 - Only an ID as ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others, such as an app's own `guest-7`, are left alone.
 - Only ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
-- When ward knows not a single one of the app's customers, it stops, since then more likely something else is wrong.
+- When ward knows not a single one of the app's customers, it stops, also for IDs you name, since then more likely something else is wrong.
+- When somebody whom ward does not have was made after everyone whom it has, it lists them and stops: ward may run on old data. If it does not, and it was the newest who left, name their IDs to close them.
 - An ID that till has nothing of is skipped, and an app that it does not serve is refused.
+
+**After ward was restored from a backup, do not use `-yes`** before you compared the lines, which say when each ID was made: ward does not know who signed up between the backup and the restore, and they are not deleted. Once somebody signs up at the restored ward, the check of when they were made no longer notices. Nor use it with the address of a ward that is not the live one, such as a copy for tests.
 
 `POST /closures` on the internal listener closes one customer without asking ward, for a program that knows of the deletion: `{"app":"shop","customer":"…"}` as `application/json`, with a `deleteTime` that is not in the future if you know it. It says whether that was news, and answers 404 for a customer till has nothing of.
 

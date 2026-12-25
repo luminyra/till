@@ -176,7 +176,7 @@ func SettleCustomers(ctx context.Context, cfg Config, app string, ids []string, 
 		}
 	}
 	if !yes {
-		if _, err := fmt.Fprintln(out, "Nothing was changed. Once nothing at Stripe charges them, run it again with -yes."); err != nil {
+		if _, err := fmt.Fprintln(out, "Nothing was changed. Make sure that the key is the right Stripe account's and that nothing there charges them, then run it again with -yes."); err != nil {
 			return err
 		}
 	}

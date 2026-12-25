@@ -172,6 +172,7 @@ const (
 	leaver     = "0198c0de-0000-7000-8000-000000000002"
 	other      = "0198c0de-0000-7000-8000-000000000003"
 	oldMachine = "machine_0198c0de-0000-7000-8000-000000000004"
+	newcomer   = "0198c0df-0000-7000-8000-000000000005" // made after the others
 	appKey     = "sk_shop"
 )
 
@@ -235,6 +236,7 @@ func (a *app) closures() map[string]bool {
 func TestCloseByHand(t *testing.T) {
 	a := start(t, map[string]string{"TILL_WARD_EVENTS_ENABLED": "false", "TILL_WARD_WEBHOOK_SECRETS": ""})
 	a.subscribed(stays)
+	latest := a.subscribed(newcomer)
 	gone, machine, unsure, guest := a.subscribed(leaver), a.subscribed(oldMachine), a.subscribed(other), a.subscribed("guest-7")
 	run := func(ward *httptest.Server, key string, yes bool, ids ...string) (string, error) {
 		t.Helper()
@@ -244,7 +246,7 @@ func TestCloseByHand(t *testing.T) {
 		err := till.CloseCustomers(t.Context(), cfg, "shop", ids, yes, &out)
 		return out.String(), err
 	}
-	ward := fakeWard(t, other, stays)
+	ward := fakeWard(t, other, stays, newcomer)
 
 	// Nothing is written by a list, with another app's key, or when ward has
 	// nobody.
@@ -257,6 +259,10 @@ func TestCloseByHand(t *testing.T) {
 	}
 	if _, err := run(fakeWard(t, ""), appKey, true); err == nil {
 		t.Error("closed though ward has nobody")
+	}
+	// Restored from a backup, ward lacks whoever signed up since.
+	if out, err := run(fakeWard(t, other, stays), appKey, true); !errors.Is(err, leavers.ErrOldWard) || !strings.Contains(out, newcomer) {
+		t.Errorf("a ward with old data: %q, %v", out, err)
 	}
 	if out, err := run(ward, appKey, true, "0198c0de-0000-7000-8000-00000000000f", "guest-7", stays); err != nil {
 		t.Errorf("nobody to close: %q, %v", out, err)
@@ -282,7 +288,7 @@ func TestCloseByHand(t *testing.T) {
 	for _, sub := range []*paymentv1.Subscription{waker, gone, machine} {
 		a.ended(sub.Id)
 	}
-	for _, sub := range []*paymentv1.Subscription{unsure, guest} {
+	for _, sub := range []*paymentv1.Subscription{unsure, guest, latest} {
 		if got, err := a.subs.GetSubscription(backend(t.Context()), &paymentv1.GetSubscriptionRequest{Id: sub.Id}); err != nil || got.CancelAtPeriodEnd {
 			t.Errorf("%s ends: %v, %v", sub.CustomerId, got, err)
 		}
