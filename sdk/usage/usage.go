@@ -7,7 +7,8 @@
 // once and none is lost, whatever stops in between: till, the meter, the
 // database or the app itself.
 //
-// The package knows no meter. Weir, a model gateway, is one of them.
+// The package knows no meter. That of weir, a model gateway, is
+// github.com/luminyra/weir/sdk/meter.
 package usage
 
 import (
@@ -184,7 +185,7 @@ type Config struct {
 	Grace time.Duration
 	// UnknownGrace is how long the meter may not know the cost before the
 	// charge ends Unpriced: longer than a meter that was cut off from its
-	// database takes to catch up. The default is 5 minutes.
+	// database takes to catch up. The default is DefaultUnknownGrace.
 	UnknownGrace time.Duration
 	// GiveUp is how long after the call its cost may be pending before the
 	// charge ends Unpriced. The default is 24 hours; CallTimeout and GiveUp
@@ -202,6 +203,10 @@ type Config struct {
 	// slog.Default.
 	Logger *slog.Logger
 }
+
+// DefaultUnknownGrace is the UnknownGrace of a Config that has none, for a
+// Meter that has to know it.
+const DefaultUnknownGrace = 5 * time.Minute
 
 const (
 	// batch is how many charges are settled at a time.
@@ -241,7 +246,7 @@ func New(credits Credits, meter Meter, store Store, cfg Config) (*Charges, error
 	}
 	cfg.CallTimeout = cmp.Or(cfg.CallTimeout, 10*time.Minute)
 	cfg.Grace = cmp.Or(cfg.Grace, 2*time.Minute)
-	cfg.UnknownGrace = cmp.Or(cfg.UnknownGrace, 5*time.Minute)
+	cfg.UnknownGrace = cmp.Or(cfg.UnknownGrace, DefaultUnknownGrace)
 	cfg.GiveUp = cmp.Or(cfg.GiveUp, 24*time.Hour)
 	cfg.Interval = cmp.Or(cfg.Interval, 500*time.Millisecond)
 	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())

@@ -67,7 +67,18 @@ defer charges.Done(ctx, c)
 // Make the call, over by c.EndsAt.
 ```
 
-**The meter** is yours: a function from a charge to a `Reading`. The package knows no gateway, and the cost is in the charge's currency, so rounding is up to you.
+**The meter** says what a charge did cost. For calls to models through [weir](https://github.com/luminyra/weir), take that of [`weir/sdk/meter`](https://github.com/luminyra/weir/tree/main/sdk#charging-with-till), which finds the cost by the trace that weir's SDK gives each call:
+
+```go
+costs, err := weir.New(weir.ClientConfig{URL: "https://models.example.com", Tokens: machine})
+cfg := usage.Config{} // the same for both
+m, err := meter.New(costs, meter.Config{Price: meter.RoundUp(toll.Cent)}, cfg)
+charges, err := usage.New(client.Credits, m, usage.NewPostgres(db), cfg)
+
+trace := weir.NewTrace() // its ID is the charge's Ref, and weir.WithTrace gives it to the call
+```
+
+For anything else, write a `MeterFunc`, a function from a charge to a `Reading`. The package knows no gateway and requires none, and the cost is in the charge's currency, so rounding is up to you.
 
 | Reading | Meaning | What happens |
 | --- | --- | --- |
@@ -95,7 +106,7 @@ defer charges.Done(ctx, c)
 - **An ID** is good for one charge, up to 123 letters, digits and `._:@/+=-` that do not end in `:rest`, except that a refused hold may be tried again under its ID. It is the ID of a spend in till too, so give the spends you make yourself, and those of another app or store with the same till app, other IDs. A hold under an ID that till has for another spend fails with `ErrExists` and leaves that spend alone.
 - **Clocks.** The times are by the clocks of your machines. Keep them in step, as NTP does: one that is ahead by more than `Grace` may give a hold back before the meter has its record, and that call is not charged. Seconds do no harm.
 
-[quay's chain example](https://github.com/luminyra/quay/tree/main/examples/chain) uses it with weir as the meter.
+[quay's chain example](https://github.com/luminyra/quay/tree/main/examples/chain) is a whole app that charges for models this way.
 
 ## Hearing from till
 

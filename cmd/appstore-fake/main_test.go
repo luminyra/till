@@ -52,9 +52,13 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// fresh connects anew for each request: a connection kept from before the
+// fake restarted would fail a POST, which is not tried again.
+var fresh = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+
 func post(t *testing.T, target string, form url.Values, want int) view {
 	t.Helper()
-	resp, err := http.PostForm(target, form)
+	resp, err := fresh.PostForm(target, form)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +210,7 @@ database = { url = "postgres://till@localhost/till" }
 		"transactions/1/refund?percent=101": 400, "subscriptions/1/renew": 404, "subscriptions/1/upgrade?product=points": 404} {
 		post(t, base+"/fake/"+target, nil, want)
 	}
-	resp, err := http.Get(base + "/fake/transactions")
+	resp, err := fresh.Get(base + "/fake/transactions")
 	if err != nil {
 		t.Fatal(err)
 	}
