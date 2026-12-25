@@ -1,14 +1,15 @@
 import { moreLink, Todo } from "@luminyra/console/overview";
 import { Link } from "@tanstack/react-router";
-import { CalendarCheck, KeyRound, Repeat, Scale, Undo2, UserX } from "lucide-react";
+import { CalendarCheck, CopyX, KeyRound, Repeat, Scale, Undo2, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { Overview } from "@/lib/api";
 import { dayName, time } from "@/lib/format";
+import { money } from "@/lib/money";
 
 function counts(o?: Overview) {
-  const { open_disputes: disputes = 0, past_due: pastDue = 0, pending_refunds: refunds = 0, disputes_due: due = 0, closures = 0 } = o?.attention ?? {};
-  return { refused: o?.refusals?.length ?? 0, closures, due, disputes: disputes - due, pastDue, refunds, problems: o?.reconciliation?.problems ?? 0 };
+  const { open_disputes: disputes = 0, past_due: pastDue = 0, pending_refunds: refunds = 0, disputes_due: due = 0, closures = 0, refunds_due: twice = 0 } = o?.attention ?? {};
+  return { refused: o?.refusals?.length ?? 0, closures, twice, due, disputes: disputes - due, pastDue, refunds, problems: o?.reconciliation?.problems ?? 0 };
 }
 
 // waiting is how many kinds of things wait for somebody.
@@ -17,8 +18,8 @@ export const waiting = (o?: Overview) => Object.values(counts(o)).filter((n) => 
 // Waiting is what waits behind an overview's figures and where each is dealt
 // with. till has no list of pending refunds, so theirs leads nowhere.
 export function Waiting({ overview: o, app }: { overview?: Overview; app?: string }) {
-  const { t } = useTranslation();
-  const { closures, due, disputes, pastDue, refunds, problems } = counts(o);
+  const { t, i18n } = useTranslation();
+  const { closures, twice, due, disputes, pastDue, refunds, problems } = counts(o);
   const r = o?.reconciliation;
   const first = o?.closures?.[0];
   return (
@@ -31,6 +32,16 @@ export function Waiting({ overview: o, app }: { overview?: Overview; app?: strin
       {closures > 0 && (
         <Todo icon={<UserX />} tone="bad" title={t("overview.closuresTodo", { count: closures })} action={<Link to="/subscriptions" search={{ q: first?.customer, app: first?.app ?? app }} className={moreLink}>{t("overview.fix.closures")}</Link>}>
           {t("overview.closuresNote", { customers: (o?.closures ?? []).map((c) => c.customer).join(", ") + (closures > (o?.closures?.length ?? 0) ? "…" : "") })}
+        </Todo>
+      )}
+      {o?.refunds_due?.map((x) => (
+        <Todo key={x.payment_id} icon={<CopyX />} tone="bad" title={t("overview.twiceTodo", { customer: x.customer, amount: money(x.amount, x.currency, i18n.resolvedLanguage) })} action={<Link to="/payments/$payment" params={{ payment: x.payment_id }} aria-label={`${t("overview.fix.twice")} ${x.payment_id}`} className={moreLink}>{t("overview.fix.twice")}</Link>}>
+          {t("overview.twiceNote", { time: time(x.succeed_time) })}
+        </Todo>
+      ))}
+      {twice > (o?.refunds_due?.length ?? 0) && (
+        <Todo icon={<CopyX />} tone="bad" title={t("overview.twiceMore", { count: twice - (o?.refunds_due?.length ?? 0) })}>
+          {t("overview.twiceMoreNote")}
         </Todo>
       )}
       {due > 0 && (

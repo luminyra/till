@@ -383,6 +383,11 @@ var httpsURL = veto.HTTPS(veto.Loopback)
 // machine.
 func absoluteURL(s string) bool { return httpsURL(s) == nil }
 
+// SecondSubscription is the metadata of a payment that a second subscription at
+// Stripe charged, one that was made for a subscription of till's that had one
+// already. Its value is the second one's ID at Stripe. Only till sets it.
+const SecondSubscription = "till_second_subscription"
+
 // ValidMetadata checks metadata against Stripe's limits, keeping the till_
 // keys for till.
 func ValidMetadata(m map[string]string) error {

@@ -18,7 +18,8 @@ import { build, preview, type PreviewServer } from "vite";
 const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const payment = "pay_01kd4x7m0001q8r2v5w9z3";
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-const pages = ["", "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "apps", "apps/01a2a202-8d43-7a49-bd6d-8588e016ad4d", "apps/01a2a202-8d51-76f5-a2d8-edf9261bb394", "providers", "providers/stripe", "providers/wechatpay", "providers/appstore", "nowhere"];
+const twice = "pay_01kd4x7m0777q8r2v5w9z3";
+const pages = ["", `payments/${twice}`, "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "apps", "apps/01a2a202-8d43-7a49-bd6d-8588e016ad4d", "apps/01a2a202-8d51-76f5-a2d8-edf9261bb394", "providers", "providers/stripe", "providers/wechatpay", "providers/appstore", "nowhere"];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -121,10 +122,21 @@ describe("what the overview says", { concurrency: 3 }, () => {
   test("its figures are till's, and pending refunds lead nowhere", async () => {
     const { page, close } = await open("");
     const todo = page.getByRole("region", { name: "To do" });
-    assert.deepEqual(await todo.locator("li p.font-medium").allInnerTexts(), ["WeChat Pay refuses till's key", "1 deleted customer may still be charged", "1 dispute due soon", "1 open dispute", "2 reconciliation problems", "1 past-due subscription", "3 pending refunds"]);
+    assert.deepEqual(await todo.locator("li p.font-medium").allInnerTexts(), ["WeChat Pay refuses till's key", "1 deleted customer may still be charged", "Refund 19.99 USD to customer-1054", "1 more payment to refund", "1 dispute due soon", "1 open dispute", "2 reconciliation problems", "1 past-due subscription", "3 pending refunds"]);
     assert.equal(await todo.locator("li", { hasText: "pending refunds" }).locator("a, button").count(), 0);
-    assert.deepEqual(await todo.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href"))), ["/#/providers/wechatpay", "/#/subscriptions?q=customer-1031&app=01a2a202-8d43-7a49-bd6d-8588e016ad4d", "/#/disputes?state=open", "/#/disputes?state=open", `/#/reconciliation/${day(1)}`, "/#/subscriptions?status=past_due"]);
+    assert.deepEqual(await todo.getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href"))), ["/#/providers/wechatpay", "/#/subscriptions?q=customer-1031&app=01a2a202-8d43-7a49-bd6d-8588e016ad4d", `/#/payments/${twice}`, "/#/disputes?state=open", "/#/disputes?state=open", `/#/reconciliation/${day(1)}`, "/#/subscriptions?status=past_due"]);
     await close();
+  });
+
+  test("a payment charged twice leads to its refund, for who may refund", async () => {
+    for (const [state, may] of [["", true], ["viewer", false]] as const) {
+      const { page, problems, close } = await open("", {}, state);
+      await page.getByRole("link", { name: `See the payment ${twice}` }).click();
+      await page.getByText("The customer was charged twice.").waitFor();
+      assert.equal(await page.getByRole("button", { name: "Refund" }).count(), may ? 1 : 0);
+      assert.deepEqual(problems, []);
+      await close();
+    }
   });
 
   test("amounts have the decimals of their currency", async () => {

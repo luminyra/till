@@ -89,8 +89,9 @@ func (s *Service) applyMade(ctx context.Context, ss stripe.Subscription, a *audi
 	if err == nil && sub.StripeSubscription != ss.ID {
 		if sub.StripeSubscription == "" {
 			// It ended, and there may be another that goes on.
-			sub, _, err = s.findSubscription(ctx, sub)
-			return sub, err
+			if sub, _, err = s.findSubscription(ctx, sub); err != nil || sub.StripeSubscription == "" || sub.StripeSubscription == ss.ID {
+				return sub, err
+			}
 		}
 		return sub, s.applyTwin(ctx, sub, ss, pi)
 	}
@@ -107,6 +108,7 @@ func (s *Service) applyMade(ctx context.Context, ss stripe.Subscription, a *audi
 // what it charged.
 func (s *Service) applyTwin(ctx context.Context, sub domain.Subscription, ss stripe.Subscription, pi *stripe.PaymentIntent) error {
 	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoicePaid {
+		inv.Subscription = ss.ID
 		if _, err := s.cmd.applyInvoice.Handle(ctx, ApplyInvoice{Subscription: sub.ID(), Invoice: *inv, Intent: pi}); err != nil {
 			return err
 		}
@@ -115,6 +117,23 @@ func (s *Service) applyTwin(ctx context.Context, sub domain.Subscription, ss str
 		return nil
 	}
 	return s.cancelTwin(ctx, sub, ss.ID)
+}
+
+// recordTwin records what a second subscription charged, as far as till has not
+// heard of it. What fails here is recorded by Stripe's webhook or the
+// reconciliation.
+func (s *Service) recordTwin(ctx context.Context, sub domain.Subscription, id string) {
+	paid, err := s.use(ctx).Stripe.PaidInvoices(ctx, id, 0)
+	for _, inv := range paid {
+		if known, kerr := s.store.InvoiceByStripe(ctx, inv.ID); kerr == nil && known.Status == domain.InvoicePaid {
+			continue
+		}
+		err = errors.Join(err, s.handleInvoice(ctx, inv.ID))
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "what a second subscription charged is not recorded yet", slog.String("subscription", sub.ID()),
+			slog.String("stripe_subscription", id), slog.Any("error", err))
+	}
 }
 
 // applySubscriptionLocked brings a subscription, locked in the transaction
@@ -232,7 +251,11 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 	if inv.Status == domain.InvoicePaid && old.Status != domain.InvoicePaid {
 		inv.PaidAt = cmp.Or(unix(si.PaidAt), now)
 		if inv.AmountPaid > 0 && inv.PaymentID == "" {
-			p, err := s.invoicePaymentLocked(ctx, sub, inv, pi)
+			second := ""
+			if sub.StripeSubscription != "" && si.Subscription != "" && si.Subscription != sub.StripeSubscription {
+				second = si.Subscription
+			}
+			p, err := s.invoicePaymentLocked(ctx, sub, inv, pi, second)
 			if err != nil {
 				return inv, nil, nil, err
 			}
@@ -257,8 +280,9 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 }
 
 // invoicePaymentLocked records and posts the payment of a paid invoice,
-// once: its idempotency key is the Stripe invoice's.
-func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscription, inv domain.Invoice, pi *stripe.PaymentIntent) (domain.Payment, error) {
+// once: its idempotency key is the Stripe invoice's. second is the subscription
+// at Stripe that charged it when that is not till's own, but one made besides.
+func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscription, inv domain.Invoice, pi *stripe.PaymentIntent, second string) (domain.Payment, error) {
 	key := "stripe:" + inv.StripeInvoice
 	if p, err := s.store.PaymentByKey(ctx, sub.App, key, true); !errors.Is(err, domain.ErrNotFound) {
 		return p, err
@@ -273,6 +297,12 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 		Amount: inv.AmountPaid, Currency: inv.Currency, Status: domain.Succeeded, Description: description,
 		Reference: sub.ID(), Metadata: maps.Clone(sub.Metadata), IdempotencyKey: key, RequestHash: key,
 		CreatedAt: now, UpdatedAt: now, SucceededAt: now, CheckedAt: now,
+	}
+	if second != "" {
+		if p.Metadata == nil {
+			p.Metadata = map[string]string{}
+		}
+		p.Metadata[domain.SecondSubscription] = second
 	}
 	var bt *stripe.BalanceTransaction
 	if pi != nil {

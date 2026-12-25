@@ -196,6 +196,39 @@ type Attention struct {
 	// Closures are the deleted customers who may still be charged, and wait for
 	// a person.
 	Closures int64 `db:"closures" json:"closures"`
+	// RefundsDue are the payments that a second subscription charged and that
+	// nobody has refunded.
+	RefundsDue int64 `db:"refunds_due" json:"refunds_due"`
+}
+
+// secondCharges selects the payments that a second subscription charged, with
+// what is left to refund. One that is being refunded is not among them, nor one
+// that the customer's bank took back, or may.
+const secondCharges = `SELECT id, app, customer, currency, succeeded_at, left_over FROM (
+		SELECT p.id, p.app, p.customer, p.currency, p.succeeded_at, p.amount - p.amount_refunded
+			- (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending') AS left_over
+		FROM payments p WHERE p.purpose = 'subscription' AND p.status = 'succeeded' AND p.metadata->>'` + domain.SecondSubscription + `' <> ''
+			AND (@app = '' OR p.app = @app)
+			AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.payment_id = p.id AND d.status IN ('needs_response', 'under_review', 'lost'))
+	) AS second WHERE left_over > 0`
+
+// SecondCharge is a payment that a second subscription charged, and that waits to
+// be refunded.
+type SecondCharge struct {
+	Payment  string `db:"id"`
+	App      string `db:"app"`
+	Customer string `db:"customer"`
+	// Amount is what is left to refund.
+	Amount   int64     `db:"left_over"`
+	Currency string    `db:"currency"`
+	PaidAt   time.Time `db:"succeeded_at"`
+}
+
+// SecondCharges returns the payments that a second subscription charged and that
+// wait to be refunded, of an app or of all, the oldest first.
+func (s *Store) SecondCharges(ctx context.Context, app string, limit int) ([]SecondCharge, error) {
+	list, err := s.db.List[SecondCharge](ctx, secondCharges+` ORDER BY succeeded_at, id LIMIT @limit`, cask.Args{"app": app, "limit": limit})
+	return list, errs.Wrap(err, "till: read second charges")
 }
 
 // disputeSoon is how long before its evidence is due a dispute counts as due
@@ -212,7 +245,8 @@ func (s *Store) Attention(ctx context.Context, app string, now time.Time) (Atten
 		(SELECT COUNT(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid') AND (@app = '' OR app = @app)) AS past_due,
 		(SELECT COUNT(*) FROM disputes WHERE status IN ('needs_response', 'warning_needs_response')
 			AND due_at > @now AND due_at < @soon AND (@app = '' OR app = @app)) AS disputes_due,
-		(SELECT COUNT(*) FROM customer_closures WHERE settled_at IS NULL AND review_since IS NOT NULL AND (@app = '' OR app = @app)) AS closures`,
+		(SELECT COUNT(*) FROM customer_closures WHERE settled_at IS NULL AND review_since IS NOT NULL AND (@app = '' OR app = @app)) AS closures,
+		(SELECT COUNT(*) FROM (`+secondCharges+`) AS due) AS refunds_due`,
 		cask.Args{"app": app, "now": now, "soon": now.Add(disputeSoon)})
 	return a, errs.Wrap(err, "till: count what is open")
 }

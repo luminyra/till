@@ -92,6 +92,11 @@ func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription)
 			return sub, true, err
 		}
 	}
+	for _, ss := range made {
+		if ss.ID != keep {
+			s.recordTwin(ctx, sub, ss.ID)
+		}
+	}
 	if sub.Flow != domain.CheckoutFlow {
 		return sub, keep != "", nil
 	}
@@ -168,7 +173,7 @@ func (s *Service) cancelTwin(ctx context.Context, sub domain.Subscription, id st
 			return fmt.Errorf("cancel the second subscription %s of %s: %w", id, sub.ID(), err)
 		}
 	}
-	s.log.ErrorContext(ctx, "Stripe had two subscriptions for one; the second is canceled: see whether it was paid, and refund it",
+	s.log.ErrorContext(ctx, "Stripe had two subscriptions for one; the second is canceled; what it charged waits in the console to be refunded",
 		slog.String("subscription", sub.ID()), slog.String("stripe_subscription", id))
 	return nil
 }

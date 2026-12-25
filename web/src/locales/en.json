@@ -109,6 +109,11 @@
     "refundsTodo_other": "{{count}} pending refunds",
     "problemsTodo_one": "{{count}} reconciliation problem",
     "problemsTodo_other": "{{count}} reconciliation problems",
+    "twiceTodo": "Refund {{amount}} to {{customer}}",
+    "twiceNote": "Charged by a second subscription on {{time}}. Stripe had two for one; the second is canceled, and till does not refund by itself.",
+    "twiceMore_one": "{{count}} more payment to refund",
+    "twiceMore_other": "{{count}} more payments to refund",
+    "twiceMoreNote": "Shown here once those above are refunded.",
     "disputesDueTodo_one": "{{count}} dispute due soon",
     "disputesDueTodo_other": "{{count}} disputes due soon",
     "disputesDueNote": "Give the evidence in Stripe within 3 days. A dispute answered late is lost.",
@@ -118,6 +123,7 @@
     "refusedTodo": "{{provider}} refuses till's key",
     "refusedNote": "Since {{since}}. {{count}} payments, refunds and subscriptions wait, and go on by themselves once there is a valid key.",
     "fix": {
+      "twice": "See the payment",
       "refused": "Replace the key",
       "closures": "See subscriptions",
       "disputes": "See disputes",
@@ -143,6 +149,9 @@
     "totalsHint": "Each currency apart; days are in UTC."
   },
   "payments": {
+    "twice": "The customer was charged twice.",
+    "twiceNote": "A second subscription at Stripe made this payment, and is canceled. Refund what is left of it.",
+    "twiceAsk": "A second subscription at Stripe made this payment, and is canceled. Ask someone with the role till.admin to refund it.",
     "description": "Payments of customers, newest first.",
     "payment": "Payment",
     "empty": "No payments yet.",

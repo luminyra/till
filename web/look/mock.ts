@@ -60,11 +60,13 @@ for (let i = 0; i < 460; i++) {
 }
 payments.sort((a, b) => b.create_time.localeCompare(a.create_time));
 const first = payments.find((p) => p.reference === "order-88213")!;
+// twice is a payment that a second subscription charged.
+const twice: Payment = payment(777, "USD", 1999, "succeeded", { purpose: "subscription", description: "Studio", customer_id: "customer-1054", reference: "sub_01kd4x7m0002", provider_id: "pi_3QmockTwice", charge_id: "ch_3QmockTwice", create_time: at(0.7), update_time: at(0.7), succeed_time: at(0.7) });
 const dispute = (n: number, status: string, open: boolean): Dispute => ({ id: `dp_1Qmock${n}`, app: shop, payment_id: first.id, amount: 4890, currency: "USD", reason: n % 2 ? "product_not_received" : "fraudulent", status, open, ...(open ? { due_time: at(-6) } : {}), create_time: at(3 * n), check_time: at(0.1) });
 const disputes = [dispute(1, "needs_response", true), dispute(2, "under_review", true), dispute(3, "won", false)];
 const detail = (p: Payment): PaymentDetail => ({
   payment: p,
-  metadata: p.reference ? { campaign: "winter-2026" } : {},
+  metadata: p === twice ? { till_second_subscription: "sub_1QmockSecond" } : p.reference ? { campaign: "winter-2026" } : {},
   refundable: p.status === "succeeded" ? p.amount - p.amount_refunded : 0,
   refunds: p.amount_refunded ? [{ id: "ref_01kd4x7m0001a", payment_id: p.id, amount: p.amount_refunded, currency: p.currency, status: "pending", category: "requested_by_customer", provider_id: "re_3QmockA1", external: false, create_time: at(0.4), update_time: at(0.4) }] : [],
   disputes: p.disputed ? disputes.slice(0, 1) : [],
@@ -134,8 +136,9 @@ function overview(span: number, app: string): Overview {
     from, to: date(0),
     totals: [...totals.values()].sort((x, y) => x.currency.localeCompare(y.currency) || x.provider.localeCompare(y.provider)),
     days: [...range.values()].sort((x, y) => x.day.localeCompare(y.day)),
-    attention: app === notes ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1, disputes_due: 1, closures: 1 },
+    attention: app === notes ? { open_disputes: 0, pending_refunds: 0, past_due: 0 } : { open_disputes: 2, pending_refunds: 3, past_due: 1, disputes_due: 1, closures: 1, refunds_due: 2 },
     refusals: [{ provider: "wechatpay", since: at(1.2), payments: 3, refunds: 1, subscriptions: 0 }],
+    refunds_due: app === notes ? [] : [{ payment_id: twice.id, app: shop, customer: twice.customer_id, amount: twice.amount, currency: "USD", succeed_time: at(0.7) }],
     closures: app === notes ? [] : [{ app: shop, customer: "customer-1031", since: at(0.3) }],
     reconciliation: { day: days[0].day, status: days[0].status!, problems: days[0].problems.length },
   };
@@ -157,7 +160,7 @@ function answer(method: string, url: URL): unknown {
   if (method !== "GET") return {};
   if (p === "/overview") return overview(Number(q.get("days") ?? 30), q.get("app") ?? "");
   if (p === "/payments") return search(q);
-  if (p.startsWith("/payments/")) { const x = payments.find((x) => p.endsWith(x.id)); return x && detail(x); }
+  if (p.startsWith("/payments/")) { const x = [...payments, twice].find((x) => p.endsWith(x.id)); return x && detail(x); }
   if (p === "/subscriptions") return { subscriptions: subscriptions.filter(matches) };
   if (p.startsWith("/subscriptions/")) { const x = subscriptions.find((x) => p.endsWith(x.id)); return x && { subscription: x, metadata: { seats: "3" }, invoices }; }
   if (p === "/credit") return { accounts: credit.filter(matches) };
@@ -174,7 +177,7 @@ function answer(method: string, url: URL): unknown {
 
 // empty is what a till that has just started answers.
 function empty(v: object): object {
-  if ("attention" in v) return { ...v, totals: [], days: [], attention: { open_disputes: 0, pending_refunds: 0, past_due: 0 }, refusals: [], closures: [], reconciliation: undefined };
+  if ("attention" in v) return { ...v, totals: [], days: [], attention: { open_disputes: 0, pending_refunds: 0, past_due: 0 }, refusals: [], closures: [], refunds_due: [], reconciliation: undefined };
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Array.isArray(x) ? [] : x]));
 }
 

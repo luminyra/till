@@ -7,6 +7,7 @@ import { Badge } from "@luminyra/console/ui/badge";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppName } from "@/components/app-name";
@@ -21,7 +22,7 @@ import { useMayChange } from "@/context/session";
 import { RefundDialog } from "@/features/payments/refund-dialog";
 import { Failure, Timeline } from "@/features/payments/timeline";
 import { useLabel } from "@/hooks/use-label";
-import type { Dispute, Payment, Refund, Transfer } from "@/lib/api";
+import { type Dispute, type Payment, type Refund, secondSubscription, type Transfer } from "@/lib/api";
 import { money } from "@/lib/money";
 import { paymentQuery } from "@/lib/queries";
 
@@ -67,6 +68,12 @@ export function PaymentDetailPage() {
               ...(p.status === "succeeded" ? [[t("payments.refundable"), <Money key="refundable" amount={refundable} currency={p.currency} />] as [string, React.ReactNode]] : []),
             ]}
           />
+          {metadata[secondSubscription] && refundable > 0 && (
+            <div role="status" className="mb-5 flex gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+              <p className="min-w-0 text-pretty"><span className="font-medium">{t("payments.twice")}</span> {t(mayChange ? "payments.twiceNote" : "payments.twiceAsk")}</p>
+            </div>
+          )}
           {p.status === "succeeded" && (
             <Section title={t("payments.money")} description={t("payments.moneyHint")} className="mb-5">
               <Split

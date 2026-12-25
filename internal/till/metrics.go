@@ -55,9 +55,11 @@ func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) 
 		metric.WithDescription("Deleted customers who may still be charged and wait for a person."))
 	due, err2 := meter.Int64ObservableGauge("till.disputes.due", metric.WithUnit("{dispute}"),
 		metric.WithDescription("Open disputes whose evidence is due within three days and not given."))
+	refunds, err4 := meter.Int64ObservableGauge("till.refunds.due", metric.WithUnit("{payment}"),
+		metric.WithDescription("Payments that a second subscription charged and that nobody has refunded."))
 	refused, err3 := meter.Int64ObservableGauge("till.provider.key_refused", metric.WithUnit("s"),
 		metric.WithDescription("For how long a provider has refused till's key, by provider; 0 while it does not."))
-	if err := errors.Join(err, err2, err3); err != nil {
+	if err := errors.Join(err, err2, err3, err4); err != nil {
 		return err
 	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
@@ -67,6 +69,7 @@ func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) 
 		}
 		o.ObserveInt64(closures, a.Closures)
 		o.ObserveInt64(due, a.DisputesDue)
+		o.ObserveInt64(refunds, a.RefundsDue)
 		list, err := refusals(ctx)
 		if err != nil {
 			return err
@@ -81,7 +84,7 @@ func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) 
 			o.ObserveInt64(refused, seconds, metric.WithAttributes(attribute.String("provider", string(p))))
 		}
 		return nil
-	}, closures, due, refused)
+	}, closures, due, refunds, refused)
 	return err
 }
 

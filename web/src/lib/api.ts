@@ -143,11 +143,14 @@ export interface Overview {
   to: string;
   totals: Total[];
   days: DayTotal[];
-  attention: { open_disputes: number; pending_refunds: number; past_due: number; disputes_due?: number; closures?: number };
+  attention: { open_disputes: number; pending_refunds: number; past_due: number; disputes_due?: number; closures?: number; refunds_due?: number };
   // refusals are the providers that refuse till's key, and closures the first
   // of the deleted customers who may still be charged.
   refusals?: Refusal[];
   closures?: { app: string; customer: string; since: string }[];
+  // refunds_due are the first of the payments that a second subscription
+  // charged, with what is left to refund.
+  refunds_due?: { payment_id: string; app: string; customer: string; amount: number; currency: string; succeed_time: string }[];
   reconciliation?: { day: string; status: string; problems: number };
 }
 
@@ -177,6 +180,10 @@ export interface DayTotal {
   amount: number;
   refunded: number;
 }
+
+// secondSubscription is the metadata with which till marks a payment that a
+// second subscription at Stripe charged.
+export const secondSubscription = "till_second_subscription";
 
 export interface Payment {
   id: string;

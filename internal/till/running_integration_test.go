@@ -74,7 +74,7 @@ func TestDeleteTestDataOfARunningTill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"till_closures_review", "till_disputes_due", "till_provider_key_refused"} {
+	for _, name := range []string{"till_closures_review", "till_disputes_due", "till_refunds_due", "till_provider_key_refused"} {
 		if !strings.Contains(string(body), "\n"+name) {
 			t.Errorf("no metric %s", name)
 		}

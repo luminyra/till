@@ -275,6 +275,9 @@ type Overview struct {
 	Attention store.Attention
 	// Closures are the first few deleted customers who wait for a person.
 	Closures []store.Closure
+	// SecondCharges are the first few payments that a second subscription charged
+	// and that wait to be refunded.
+	SecondCharges []store.SecondCharge
 	// Refusals are the providers that refuse till's key, for whatever app.
 	Refusals []store.Refusal
 	// Latest is the latest day reconciled, nil when none is.
@@ -298,6 +301,9 @@ func (s *Service) Overview(ctx context.Context, app string, days int) (Overview,
 		return o, err
 	}
 	if o.Closures, err = s.store.Reviews(ctx, app, 3); err != nil {
+		return o, err
+	}
+	if o.SecondCharges, err = s.store.SecondCharges(ctx, app, 5); err != nil {
 		return o, err
 	}
 	if o.Refusals, err = s.Refusals(ctx); err != nil {
