@@ -67,6 +67,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Fixed
 
+- A request that is sent again with its idempotency key returns what it made, also when the plan, the pack or the flow is no longer offered. A subscription that Stripe did not answer for is asked for again with the price and the trial that it was first asked for with.
 - A payment, refund or subscription is no longer given up when Stripe, WeChat Pay or the App Store does not take the key, as after it was rolled: it waits, and goes through with the next key.
 - Canceling a payment or a checkout is sent to Stripe without an idempotency key. With one, a cancellation that Stripe once refused, or failed, was answered with that for a day.
 - Capturing a negative amount says that the amount must not be negative, not that it is more than was held.
