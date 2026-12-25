@@ -71,8 +71,9 @@ defer charges.Done(ctx, c)
 
 ```go
 costs, err := weir.New(weir.ClientConfig{URL: "https://models.example.com", Tokens: machine})
-m, err := meter.New(costs, meter.Config{Price: meter.RoundUp(toll.Cent)})
-charges, err := usage.New(client.Credits, m, usage.NewPostgres(db), usage.Config{})
+cfg := usage.Config{} // the same for both
+m, err := meter.New(costs, meter.Config{Price: meter.RoundUp(toll.Cent)}, cfg)
+charges, err := usage.New(client.Credits, m, usage.NewPostgres(db), cfg)
 
 trace := weir.NewTrace() // its ID is the charge's Ref, and weir.WithTrace gives it to the call
 ```
