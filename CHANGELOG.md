@@ -9,11 +9,13 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Added
 
+- `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - `SettleSpend`, `POST /v1/spends/{id}:settle`, ends a hold by what was used: it takes `amount` and returns the rest, and 0 returns it all. `amount` may not be left out. `CaptureSpend` still takes the whole hold for 0. Requires till/api with `SettleSpend`.
 
 ### Changed
 
 - **Breaking:** events have the body of Luminyra's other services, `{"type","timestamp","data"}` with `data.appId` and `data.userId`, on NATS and in webhooks, and names in camel case: see [event/CHANGELOG.md](event/CHANGELOG.md). Replace till and what receives its events together, once `till_events` and `till_webhooks` hold nothing that waits: what was queued before goes out with the old body.
+- The SDK takes no event without `data.appId`, such as one of a till up to v0.13.0 with its other body: it fails, so that till or the broker sends it again, and says so in the log. It would have come without its customer and plan.
 - Events on NATS say their `content-type`. An app whose ID has a dot, or another character that is no letter, digit, `-` or `_`, gets its events on a subject with that character as `%XX`.
 - The web console is green until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 - In the web console the disputes begin with how many wait for an answer and by when, the credit with what customers hold of each currency, and an account of the ledger with its balance; the filters over a list are one line.
