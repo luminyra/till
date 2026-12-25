@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math/bits"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -20,6 +21,52 @@ type Pack struct {
 	// AppStoreProducts are the App Store's consumable products that sell
 	// it, at Apple's price of the customer's storefront.
 	AppStoreProducts []string
+	// Retired packs are not sold any more.
+	Retired bool
+	// Earlier are what the pack was before, the latest first.
+	Earlier []PackVersion
+}
+
+// PackVersion is what a pack cost and credited until it was changed.
+type PackVersion struct {
+	Until            time.Time
+	Amount           int64
+	Currency         string
+	Credit           int64
+	CreditCurrency   string
+	AppStoreProducts []string
+}
+
+// SoldAs returns the pack as it was when an App Store product sold it at a
+// time, and false when the product never did. A customer who paid gets what was
+// offered then, also when till hears of it later. A purchase of a time when the
+// product did not sell the pack yet, or no longer, gets the latest version that
+// it sold.
+func (p Pack) SoldAs(product string, at time.Time) (Pack, bool) {
+	now := PackVersion{Amount: p.Amount, Currency: p.Currency, Credit: p.Credit, CreditCurrency: p.CreditCurrency, AppStoreProducts: p.AppStoreProducts}
+	versions := append([]PackVersion{now}, p.Earlier...)
+	found := -1
+	for i, v := range versions {
+		if !slices.Contains(v.AppStoreProducts, product) {
+			continue
+		}
+		if found < 0 {
+			found = i
+		}
+		// The version was in force from the end of the one before it.
+		if i+1 == len(versions) || !at.Before(versions[i+1].Until) {
+			if i == 0 || at.Before(v.Until) {
+				found = i
+			}
+			break
+		}
+	}
+	if found < 0 {
+		return Pack{}, false
+	}
+	v := versions[found]
+	p.Amount, p.Currency, p.Credit, p.CreditCurrency = v.Amount, v.Currency, v.Credit, v.CreditCurrency
+	return p, true
 }
 
 var packPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)

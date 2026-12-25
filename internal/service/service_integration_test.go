@@ -85,7 +85,24 @@ func (p *pushes) take() []string {
 	return out
 }
 
+func shopSettings(fake *stripetest.Server) service.Settings {
+	return service.Settings{Stripe: fake.Client(), Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000, Plans: []domain.Plan{
+		{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true},
+		{ID: "team", Name: "Team", StripePrice: "price_team"},
+		{ID: "euro", Name: "Euro", StripePrice: "price_euro", UserSelectable: true},
+		{ID: "trial", Name: "Trial", StripePrice: "price_trial", TrialDays: 14, UserSelectable: true},
+	}, Packs: []domain.Pack{
+		{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true},
+		{ID: "pts-staff", Name: "Staff points", Amount: 100, Currency: "USD", Credit: 1000, CreditCurrency: "PTS"},
+	}}, "mall": {Plans: []domain.Plan{{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true}}}, "other": {}}}
+}
+
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	return newEnvWith(t, func(fake *stripetest.Server) func() *service.Settings { return service.Fixed(shopSettings(fake)) })
+}
+
+func newEnvWith(t *testing.T, settings func(*stripetest.Server) func() *service.Settings) *env {
 	t.Helper()
 	db := casktest.Open(t, "TILL_TEST_DATABASE_URL", migrations.FS)
 	clk := newClock(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC))
@@ -120,18 +137,8 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), Events: events, Now: clk.Now,
-		Logger: slog.New(slog.DiscardHandler), Push: push, Audit: auditor}, service.Config{
-		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"USD"}, TopUpMin: 500, TopUpMax: 50_000, Plans: []domain.Plan{
-			{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true},
-			{ID: "team", Name: "Team", StripePrice: "price_team"},
-			{ID: "euro", Name: "Euro", StripePrice: "price_euro", UserSelectable: true},
-			{ID: "trial", Name: "Trial", StripePrice: "price_trial", TrialDays: 14, UserSelectable: true},
-		}, Packs: []domain.Pack{
-			{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true},
-			{ID: "pts-staff", Name: "Staff points", Amount: 100, Currency: "USD", Credit: 1000, CreditCurrency: "PTS"},
-		}}, "mall": {Plans: []domain.Plan{{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true}}}, "other": {}},
-	})
+	svc := service.New(service.Deps{Store: st, Ledger: ledger, Settings: settings(fake), Events: events, Now: clk.Now,
+		Logger: slog.New(slog.DiscardHandler), Push: push, Audit: auditor}, service.Config{})
 	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 }
 

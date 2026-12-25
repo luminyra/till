@@ -31,25 +31,20 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 	if err := r.Validate(); err != nil {
 		return domain.Subscription{}, err
 	}
-	plan, ok := s.plan(c.App, r.Plan)
-	if !ok {
-		return domain.Subscription{}, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", r.Plan, c.App)
-	}
-	if plan.StripePrice == "" {
-		return domain.Subscription{}, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
-	}
-	if !c.Backend {
-		switch {
-		case !plan.UserSelectable:
-			return domain.Subscription{}, domain.Fail(domain.ErrForbidden, "Users may not subscribe themselves to this plan.", "user plan %s", plan.ID)
-		case r.TrialDays != 0:
-			return domain.Subscription{}, domain.Fail(domain.ErrForbidden, "Only the app's backend sets trial_days.", "user trial of %d days", r.TrialDays)
-		}
-	}
 	sub, err := s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
+		plan, err := h.offered(ctx, c, r)
+		if err != nil {
+			return domain.Subscription{}, err
+		}
 		sub = domain.NewSubscription(c.App, r, s.now())
+		// What it is asked for with stays as it is now, whatever becomes of the
+		// plan: Stripe takes a request again only as it was.
+		sub.StripePrice = plan.StripePrice
+		if sub.TrialDays == 0 {
+			sub.TrialDays = cmp.Or(plan.TrialDays, -1)
+		}
 		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub}); errors.Is(err, cask.ErrConflict) {
 			// Another request with the key won the race.
 			sub, err = s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)
@@ -67,4 +62,29 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 		return s.submitSubscription(ctx, sub)
 	}
 	return sub, nil
+}
+
+// offered returns the plan that a request is for, if the caller may subscribe
+// to it.
+func (h createSubscription) offered(ctx context.Context, c Caller, r domain.SubscriptionRequest) (domain.Plan, error) {
+	s := h.s
+	if !s.use(ctx).takes(c.App, domain.Stripe) {
+		return domain.Plan{}, domain.Fail(domain.ErrUnsupported, "This till takes no new subscriptions for the app now.", "subscriptions closed to %s", c.App)
+	}
+	plan, ok := s.plan(ctx, c.App, r.Plan)
+	if !ok || plan.Retired {
+		return domain.Plan{}, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", r.Plan, c.App)
+	}
+	if plan.StripePrice == "" {
+		return domain.Plan{}, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
+	}
+	if !c.Backend {
+		switch {
+		case !plan.UserSelectable:
+			return domain.Plan{}, domain.Fail(domain.ErrForbidden, "Users may not subscribe themselves to this plan.", "user plan %s", plan.ID)
+		case r.TrialDays != 0:
+			return domain.Plan{}, domain.Fail(domain.ErrForbidden, "Only the app's backend sets trial_days.", "user trial of %d days", r.TrialDays)
+		}
+	}
+	return plan, nil
 }

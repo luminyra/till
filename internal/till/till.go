@@ -191,7 +191,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		return err
 	}
 	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Stripe: client, AppStore: apple, Channels: chans, Events: events, Now: now, Logger: logger, Metrics: metrics,
+		Store: store.New(db), Ledger: ledger, Settings: service.Fixed(serviceSettings(cfg, client, apple, chans)), Events: events, Now: now, Logger: logger, Metrics: metrics,
 		Layers: []writ.Layer{otelwrit.Middleware(ins)}, Audit: auditor,
 	}
 	if pusher != nil {
@@ -399,7 +399,7 @@ func webhookHandlers(cfg Config, chans []provider.Channel, apple *appstore.Clien
 	return out
 }
 
-func serviceConfig(cfg Config) service.Config {
+func serviceSettings(cfg Config, client *stripe.Client, apple *appstore.Client, chans []provider.Channel) service.Settings {
 	apps := map[string]service.App{}
 	for _, a := range cfg.Apps {
 		currencies := make([]string, len(a.TopUp.Currencies))
@@ -423,20 +423,22 @@ func serviceConfig(cfg Config) service.Config {
 		}
 		apps[a.ID] = app
 	}
+	out := service.Settings{Apps: apps, Stripe: client, AppStore: apple, Channels: map[domain.Provider]provider.Channel{}, Bills: map[domain.Provider]bool{}}
+	for _, ch := range chans {
+		out.Channels[ch.Provider()] = ch
+	}
+	out.Bills[domain.Alipay] = cfg.Alipay.Bills.Enabled
+	out.Bills[domain.WeChatPay] = cfg.WeChatPay.Bills.Enabled
+	return out
+}
+
+func serviceConfig(cfg Config) service.Config {
 	currencies := make([]string, len(cfg.Payments.Currencies))
 	for i, c := range cfg.Payments.Currencies {
 		currencies[i] = strings.ToUpper(c)
 	}
-	var bills []domain.Provider
-	if cfg.Alipay.Bills.Enabled {
-		bills = append(bills, domain.Alipay)
-	}
-	if cfg.WeChatPay.Bills.Enabled {
-		bills = append(bills, domain.WeChatPay)
-	}
 	return service.Config{
-		Bills: bills,
-		Apps:  apps, Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
+		Currencies: currencies, PollAfter: cfg.Payments.PollAfter,
 		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
 }

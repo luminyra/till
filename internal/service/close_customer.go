@@ -65,7 +65,8 @@ func renews(sub domain.Subscription) bool { return !sub.Status.Final() && !sub.C
 // of an app. One of an app that till does not serve, or whose ID no customer
 // can have, changes nothing.
 func (s *Service) CustomerDeleted(ctx context.Context, app, customer string, at time.Time) error {
-	if _, ok := s.cfg.Apps[app]; !ok || !domain.ValidKey(customer) {
+	ctx = s.pin(ctx)
+	if _, ok := s.use(ctx).Apps[app]; !ok || !domain.ValidKey(customer) {
 		return nil
 	}
 	_, err := s.cmd.closeCustomer.Handle(ctx, CloseCustomer{App: app, Customer: customer, DeletedAt: at})
@@ -78,7 +79,8 @@ func (s *Service) CustomerDeleted(ctx context.Context, app, customer string, at 
 // an ID that till has nothing of, such as a mistyped one. Nothing opens a
 // closed customer again.
 func (s *Service) CloseCustomer(ctx context.Context, app, customer string, at time.Time) (bool, error) {
-	if _, ok := s.cfg.Apps[app]; !ok {
+	ctx = s.pin(ctx)
+	if _, ok := s.use(ctx).Apps[app]; !ok {
 		return false, domain.Fail(domain.ErrInvalid, "app must be one that till serves.", "close customer in app %q", app)
 	}
 	if !domain.ValidKey(customer) {

@@ -46,10 +46,10 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 			"refund of App Store payment %s", p.ID())
 	}
 	if trades(p) {
-		if _, err := s.channel(p); err != nil {
+		if _, err := s.channel(ctx, p); err != nil {
 			return domain.Refund{}, err
 		}
-	} else if err := s.stripeOff(p); err != nil {
+	} else if err := s.stripeOff(ctx, p); err != nil {
 		return domain.Refund{}, err
 	}
 	if existing, err := s.store.RefundByKey(ctx, c.App, r.IdempotencyKey); err == nil {

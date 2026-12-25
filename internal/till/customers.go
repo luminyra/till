@@ -37,7 +37,7 @@ func openService(cfg Config) (*service.Service, *store.Store, func(), error) {
 		return nil, nil, nil, err
 	}
 	st := store.New(db)
-	return service.New(service.Deps{Store: st, Events: events}, serviceConfig(cfg)), st, func() { db.Close() }, nil
+	return service.New(service.Deps{Store: st, Events: events, Settings: service.Fixed(serviceSettings(cfg, nil, nil, nil))}, serviceConfig(cfg)), st, func() { db.Close() }, nil
 }
 
 // CloseCustomers finds the customers of an app whom ward deleted without till

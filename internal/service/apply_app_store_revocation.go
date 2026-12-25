@@ -32,7 +32,7 @@ func (h applyAppStoreRevocation) Handle(ctx context.Context, in ApplyAppStoreRev
 // recorded in [start, end): a refund that no notification told of is
 // recorded, and a payment that Apple tells otherwise of is reported.
 func (s *Service) reconcileAppStore(ctx context.Context, start, end time.Time, r *store.Reconciliation) error {
-	if s.appstore == nil {
+	if s.use(ctx).AppStore == nil {
 		return nil
 	}
 	payments, err := s.store.PaymentsCreated(ctx, domain.AppStore, start, end)
@@ -40,7 +40,7 @@ func (s *Service) reconcileAppStore(ctx context.Context, start, end time.Time, r
 		return err
 	}
 	for _, p := range payments {
-		app, err := s.appStoreApp(p.App)
+		app, err := s.appStoreApp(ctx, p.App)
 		if err != nil {
 			// The app sells there no more: nothing to ask with.
 			continue
@@ -49,7 +49,7 @@ func (s *Service) reconcileAppStore(ctx context.Context, start, end time.Time, r
 		report := func(kind, format string, args ...any) {
 			r.Problems = append(r.Problems, store.Problem{Kind: kind, Object: p.ProviderTrade, Payment: p.ID(), Detail: fmt.Sprintf(format, args...)})
 		}
-		t, err := s.appstore.Transaction(ctx, app.BundleID, p.ProviderTrade)
+		t, err := s.use(ctx).AppStore.Transaction(ctx, app.BundleID, p.ProviderTrade)
 		if appstore.IsNotFound(err) {
 			report("status_mismatch", "the payment succeeded, but the App Store does not know the transaction")
 			continue

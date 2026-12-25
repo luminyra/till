@@ -61,7 +61,7 @@ func (s *Service) applyIntent(ctx context.Context, pi stripe.PaymentIntent) (dom
 	p, err := s.cmd.applyIntent.Handle(ctx, ApplyIntent{Intent: intentState(pi), Payment: pi.Metadata["till_payment"]})
 	if err == nil && p.Status == domain.Canceled && pi.Status != stripe.Canceled && pi.Status != stripe.Succeeded {
 		// Canceled here while it was being made at Stripe.
-		if _, cerr := s.stripe.CancelPaymentIntent(ctx, pi.ID, ""); cerr != nil {
+		if _, cerr := s.use(ctx).Stripe.CancelPaymentIntent(ctx, pi.ID, ""); cerr != nil {
 			s.log.WarnContext(ctx, "intent of a canceled payment not canceled", slog.String("payment", p.ID()), slog.Any("error", cerr))
 		}
 	}
@@ -153,13 +153,13 @@ func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (
 		return p, err
 	}
 	if p.Status == domain.Canceled && cs.Status == "open" {
-		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
+		if _, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
 			s.log.WarnContext(ctx, "session of a canceled payment not expired", slog.String("payment", p.ID()), slog.Any("error", err))
 		}
 	}
 	// The intent says whether, and how, it was paid.
 	if cs.PaymentIntent != "" && cs.Status != "expired" {
-		pi, err := s.stripe.PaymentIntent(ctx, cs.PaymentIntent)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, cs.PaymentIntent)
 		if err != nil {
 			return p, domain.Fail(domain.ErrStripeUnavailable, "", "intent of %s: %v", p.ID(), err)
 		}
@@ -173,18 +173,18 @@ func (s *Service) refresh(ctx context.Context, p domain.Payment) (domain.Payment
 	switch {
 	case trades(p):
 		return s.refreshTrade(ctx, p)
-	case s.stripe == nil:
-		return p, s.stripeOff(p)
+	case s.use(ctx).Stripe == nil:
+		return p, s.stripeOff(ctx, p)
 	case p.Status == domain.Pending:
 		return s.submit(ctx, p)
 	case p.StripeCheckoutSession != "" && p.Flow == domain.CheckoutFlow:
-		cs, err := s.stripe.CheckoutSession(ctx, p.StripeCheckoutSession)
+		cs, err := s.use(ctx).Stripe.CheckoutSession(ctx, p.StripeCheckoutSession)
 		if err != nil {
 			return p, err
 		}
 		return s.applySession(ctx, cs)
 	case p.StripePaymentIntent != "":
-		pi, err := s.stripe.PaymentIntent(ctx, p.StripePaymentIntent)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, p.StripePaymentIntent)
 		if err != nil {
 			return p, err
 		}
@@ -208,14 +208,14 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 	case e.Type == "customer.subscription.trial_will_end":
 		return s.trialEnding(ctx, obj.ID)
 	case obj.Object == "payment_intent":
-		pi, err := s.stripe.PaymentIntent(ctx, obj.ID)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, obj.ID)
 		if err != nil {
 			return err
 		}
 		_, err = s.applyIntent(ctx, pi)
 		return err
 	case obj.Object == "checkout.session":
-		cs, err := s.stripe.CheckoutSession(ctx, obj.ID)
+		cs, err := s.use(ctx).Stripe.CheckoutSession(ctx, obj.ID)
 		if err != nil {
 			return err
 		}
@@ -226,7 +226,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 		}
 		return err
 	case obj.Object == "subscription":
-		ss, err := s.stripe.Subscription(ctx, obj.ID)
+		ss, err := s.use(ctx).Stripe.Subscription(ctx, obj.ID)
 		if err != nil {
 			return err
 		}
@@ -237,7 +237,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 	case obj.Object == "invoice_payment" && obj.Invoice != "":
 		return s.handleInvoice(ctx, obj.Invoice)
 	case obj.Object == "refund":
-		r, err := s.stripe.Refund(ctx, obj.ID)
+		r, err := s.use(ctx).Stripe.Refund(ctx, obj.ID)
 		if err != nil {
 			return err
 		}
@@ -255,7 +255,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 		if intent == "" {
 			return nil
 		}
-		pi, err := s.stripe.PaymentIntent(ctx, intent)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, intent)
 		if err != nil {
 			return err
 		}
@@ -275,6 +275,7 @@ func (s *Service) handle(ctx context.Context, e stripe.Event) error {
 // subscriptions that were not paid within AbandonAfter. limit bounds each kind; it returns how many it
 // looked at.
 func (s *Service) Check(ctx context.Context, limit int) (int, error) {
+	ctx = s.pin(ctx)
 	now := s.now()
 	var errs []error
 	n := 0
@@ -315,13 +316,13 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 			errs = append(errs, err)
 		}
 	}
-	if s.stripe != nil {
+	if s.use(ctx).Stripe != nil {
 		d, err := s.checkDisputes(ctx, now, limit)
 		n, errs = n+d, append(errs, err)
 	}
 	missed, err := s.checkAppStore(ctx, now)
 	errs = append(errs, err)
-	if s.stripe == nil && s.appstore == nil {
+	if s.use(ctx).Stripe == nil && s.use(ctx).AppStore == nil {
 		return n + missed, errors.Join(errs...)
 	}
 	m, err := s.checkSubscriptions(ctx, now, limit)

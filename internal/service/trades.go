@@ -22,22 +22,26 @@ import (
 // the providers' clocks and ours differ a little.
 const tradeGrace = time.Minute
 
-// available reports whether a payment may be made with a flow.
-func (s *Service) available(f domain.Flow) error {
+// available reports whether an app may take a new payment with a flow.
+func (s *Service) available(ctx context.Context, app string, f domain.Flow) error {
+	in := s.use(ctx)
+	if !in.takes(app, f.Provider()) {
+		return domain.Fail(domain.ErrUnsupported, "This till takes no payments with "+string(f)+" for the app now.", "flow %s closed to %s", f, app)
+	}
 	switch p := f.Provider(); {
-	case p == domain.Stripe && s.stripe != nil:
+	case p == domain.Stripe && s.use(ctx).Stripe != nil:
 		return nil
 	case p == domain.Stripe:
 		return domain.Fail(domain.ErrUnsupported, "This till takes no payments with Stripe.", "flow %s without Stripe", f)
-	case s.channels[p] == nil || !s.channels[p].Supports(f):
+	case s.use(ctx).Channels[p] == nil || !s.use(ctx).Channels[p].Supports(f):
 		return domain.Fail(domain.ErrUnsupported, "This till takes no payments with "+string(f)+".", "flow %s not configured", f)
 	}
 	return nil
 }
 
 // channel returns the channel of a payment's provider.
-func (s *Service) channel(p domain.Payment) (provider.Channel, error) {
-	if ch := s.channels[p.Provider]; ch != nil {
+func (s *Service) channel(ctx context.Context, p domain.Payment) (provider.Channel, error) {
+	if ch := s.use(ctx).Channels[p.Provider]; ch != nil {
 		return ch, nil
 	}
 	return nil, domain.Fail(domain.ErrUnsupported, "", "payment %s of %s, which is not configured", p.ID(), p.Provider)
@@ -50,8 +54,8 @@ func trades(p domain.Payment) bool {
 
 // stripeOff fails a payment of Stripe's when till has no Stripe account,
 // as after a configuration changed.
-func (s *Service) stripeOff(p domain.Payment) error {
-	if s.stripe == nil {
+func (s *Service) stripeOff(ctx context.Context, p domain.Payment) error {
+	if s.use(ctx).Stripe == nil {
 		return domain.Fail(domain.ErrUnsupported, "This till is not configured with Stripe.", "payment %s of Stripe without Stripe", p.ID())
 	}
 	return nil
@@ -76,7 +80,7 @@ func providerFailure(p domain.Payment, what string, err error) error {
 // submitTrade asks the provider for the payment's trade, or for it again,
 // and records what the customer pays with.
 func (s *Service) submitTrade(ctx context.Context, p domain.Payment) (domain.Payment, error) {
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return p, err
 	}
@@ -159,7 +163,7 @@ func (s *Service) refreshTrade(ctx context.Context, p domain.Payment) (domain.Pa
 	if p.Status == domain.Pending {
 		return s.submitTrade(ctx, p)
 	}
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return p, err
 	}
@@ -205,7 +209,7 @@ func (s *Service) refreshTradeCheckout(ctx context.Context, p domain.Payment) (d
 	} else if err != nil {
 		return p, err
 	}
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return p, err
 	}
@@ -259,7 +263,7 @@ func (s *Service) handleNotification(ctx context.Context, from domain.Provider, 
 		return domain.Fail(domain.ErrNotFound, "", "payment %s is not of %s", p.ID(), from)
 	}
 	if p.Status != domain.Succeeded {
-		ch, err := s.channel(p)
+		ch, err := s.channel(ctx, p)
 		if err != nil {
 			return err
 		}
@@ -289,7 +293,7 @@ func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p dom
 		// Made by hand at the provider: till never asks for it.
 		return rf, nil
 	}
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return rf, err
 	}
@@ -315,7 +319,7 @@ func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p dom
 // again for one the provider does not have, unless it was made in the
 // provider's console.
 func (s *Service) refreshTradeRefund(ctx context.Context, rf domain.Refund, p domain.Payment) error {
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return err
 	}

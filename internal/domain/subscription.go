@@ -27,6 +27,16 @@ const (
 	Year  Interval = "year"
 )
 
+// Bills reports whether the plan bills, or once billed, a Stripe Price.
+func (p Plan) Bills(price string) bool {
+	return price != "" && (p.StripePrice == price || slices.Contains(p.OldPrices, price))
+}
+
+// Sells reports whether an App Store product sells, or once sold, the plan.
+func (p Plan) Sells(product string) bool {
+	return slices.Contains(p.AppStoreProducts, product) || slices.Contains(p.OldProducts, product)
+}
+
 // Plan is a price an app offers: configured in till, and priced by Stripe
 // or, inside an app, by the App Store.
 type Plan struct {
@@ -43,6 +53,12 @@ type Plan struct {
 	TrialDays int
 	// UserSelectable lets users subscribe themselves to the plan.
 	UserSelectable bool
+	// Retired plans take no new subscription. Those there are go on.
+	Retired bool
+	// OldPrices are the Stripe Prices that the plan billed before StripePrice,
+	// and OldProducts the products that sold it before AppStoreProducts: a
+	// subscription that has one of them still is of the plan.
+	OldPrices, OldProducts []string
 
 	// Read from the price at Stripe; Priced is false until it is.
 	Priced        bool

@@ -254,6 +254,14 @@ func (s *Server) Client() *stripe.Client {
 
 func id(prefix string) string { return prefix + strings.ToLower(rand.Text())[:24] }
 
+// SetKey changes the key that the fake takes while it serves: the one before is
+// refused from now on.
+func (s *Server) SetKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Key = key
+}
+
 // Fail makes the next times requests whose path starts with prefix fail
 // with status and Stripe's error body of type and code.
 func (s *Server) Fail(prefix string, status int, errType, code, message string, times int) {
@@ -271,7 +279,10 @@ func (s *Server) Requests() []Request {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+s.Key {
+	s.mu.Lock()
+	key := s.Key
+	s.mu.Unlock()
+	if r.Header.Get("Authorization") != "Bearer "+key {
 		writeError(w, http.StatusUnauthorized, "invalid_request_error", "", "Invalid API Key provided.")
 		return
 	}
@@ -283,7 +294,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.OnRequest(r.URL.Path)
 	}
 	form := r.Form
-	key := r.Header.Get("Idempotency-Key")
+	key = r.Header.Get("Idempotency-Key")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, IdempotencyKey: key, Form: form})

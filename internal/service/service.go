@@ -22,9 +22,7 @@ import (
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/till/event"
-	"github.com/luminyra/till/internal/appstore"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/provider"
 	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/wake"
@@ -45,11 +43,12 @@ type App struct {
 	Packs []domain.Pack
 	// AppStore is the app in the App Store; nil for an app without one.
 	AppStore *AppStoreApp
+	// Providers are those the app takes new payments with; empty is all.
+	Providers []domain.Provider
 }
 
 // Config configures the service.
 type Config struct {
-	Apps map[string]App
 	// Currencies are the currencies payments may be made in; empty takes
 	// any that Stripe takes.
 	Currencies []string
@@ -65,8 +64,6 @@ type Config struct {
 	// TradeTimeout is how long a trade of Alipay or WeChat Pay may be paid,
 	// its time_expire; till closes it after.
 	TradeTimeout time.Duration
-	// Bills are the providers whose daily bills the reconciliation reads.
-	Bills []domain.Provider
 }
 
 // Metrics observes the service. Every method is called with the outcome,
@@ -90,12 +87,8 @@ type Service struct {
 	db     *cask.DB
 	store  *store.Store
 	ledger *book.Ledger
-	// stripe is nil without a Stripe account.
-	stripe *stripe.Client
-	// appstore is nil without the App Store.
-	appstore *appstore.Client
-	channels map[domain.Provider]provider.Channel
-	bills    map[domain.Provider]bool
+	// settings returns those of now; use and pin read them.
+	settings func() *Settings
 	cfg      Config
 	now      func() time.Time
 	log      *slog.Logger
@@ -134,15 +127,9 @@ type Events struct {
 type Deps struct {
 	Store  *store.Store
 	Ledger *book.Ledger
-	// Stripe, when set, takes the payments of the Stripe flows and bills
-	// the subscriptions.
-	Stripe *stripe.Client
-	// AppStore, when set, reads the purchases that customers make in the
-	// apps that have an AppStore.
-	AppStore *appstore.Client
-	// Channels take the payments of the other providers' flows, one per
-	// provider.
-	Channels []provider.Channel
+	// Settings returns the providers and the apps of now, nil before there are
+	// any. Fixed makes it of some that never change.
+	Settings func() *Settings
 	Events   Events
 	// Layers are the outermost layers of every command, such as otelwrit's
 	// middleware.
@@ -175,19 +162,9 @@ func New(d Deps, cfg Config) *Service {
 	if metrics == nil {
 		metrics = noMetrics{}
 	}
-	channels := map[domain.Provider]provider.Channel{}
-	for _, ch := range d.Channels {
-		channels[ch.Provider()] = ch
-	}
-	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, stripe: d.Stripe, appstore: d.AppStore, channels: channels, cfg: cfg,
+	s := &Service{db: d.Store.DB(), store: d.Store, ledger: d.Ledger, settings: d.Settings, cfg: cfg,
 		now: func() time.Time { return now().UTC().Truncate(time.Microsecond) }, log: logger, metrics: metrics, push: d.Push,
 		audit: d.Audit, reconciles: make(chan reconcileRun, maxReconcileRuns), closures: make(chan struct{}, 1)}
-	s.bills = map[domain.Provider]bool{}
-	for _, p := range cfg.Bills {
-		if channels[p] != nil {
-			s.bills[p] = true
-		}
-	}
 	s.buildCommands(d)
 	return s
 }
@@ -267,8 +244,8 @@ func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentR
 	return s.cmd.createPayment.Handle(ctx, CreatePayment{Caller: c, Request: r})
 }
 
-func (s *Service) checkTopUp(app string, r domain.PaymentRequest) error {
-	policy := s.cfg.Apps[app]
+func (s *Service) checkTopUp(ctx context.Context, app string, r domain.PaymentRequest) error {
+	policy := s.use(ctx).Apps[app]
 	switch {
 	case r.Purpose != domain.TopUp:
 		return domain.Fail(domain.ErrForbidden, "A user may only top up their credit; orders are created by the app's backend.", "user payment for %s", r.Purpose)
@@ -303,7 +280,7 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 	if trades(p) {
 		return s.submitTrade(ctx, p)
 	}
-	if err := s.stripeOff(p); err != nil {
+	if err := s.stripeOff(ctx, p); err != nil {
 		return p, err
 	}
 	if p, err := s.refuseClosed(ctx, p); err != nil {
@@ -325,7 +302,7 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 			// currency, which till checks, not a converted one.
 			Set("adaptive_pricing[enabled]", "false").
 			Metadata("metadata", metadata(p)).Metadata("payment_intent_data[metadata]", metadata(p))
-		session, err := s.stripe.CreateCheckoutSession(ctx, params, stripeKey(p.ID(), "create"))
+		session, err := s.use(ctx).Stripe.CreateCheckoutSession(ctx, params, stripeKey(p.ID(), "create"))
 		if err != nil {
 			return s.submitFailed(ctx, p, err)
 		}
@@ -335,7 +312,7 @@ func (s *Service) submit(ctx context.Context, p domain.Payment) (domain.Payment,
 			Set("automatic_payment_methods[enabled]", "true").
 			Set("description", p.Description).Set("receipt_email", p.ReceiptEmail).
 			Metadata("metadata", metadata(p))
-		pi, err := s.stripe.CreatePaymentIntent(ctx, params, stripeKey(p.ID(), "create"))
+		pi, err := s.use(ctx).Stripe.CreatePaymentIntent(ctx, params, stripeKey(p.ID(), "create"))
 		if err != nil {
 			return s.submitFailed(ctx, p, err)
 		}
@@ -410,29 +387,29 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 	case p.Status == domain.Succeeded:
 		return p, domain.Fail(domain.ErrNotCancelable, "", "payment %s succeeded", p.ID())
 	case trades(p) && p.Status != domain.Pending:
-		ch, err := s.channel(p)
+		ch, err := s.channel(ctx, p)
 		if err != nil {
 			return p, err
 		}
 		return s.cancelOutcome(s.closeTrade(ctx, ch, p))
-	case (p.StripePaymentIntent != "" || p.StripeCheckoutSession != "") && s.stripe == nil:
-		return p, s.stripeOff(p)
+	case (p.StripePaymentIntent != "" || p.StripeCheckoutSession != "") && s.use(ctx).Stripe == nil:
+		return p, s.stripeOff(ctx, p)
 	case p.StripePaymentIntent != "" && p.Flow == domain.IntentFlow:
 		// Canceling is idempotent, so a retry needs no key; a key would
 		// replay a failure of Stripe's for a day.
-		pi, err := s.stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, "")
+		pi, err := s.use(ctx).Stripe.CancelPaymentIntent(ctx, p.StripePaymentIntent, "")
 		if err != nil {
 			// The intent may have moved on, as when the customer just paid:
 			// what Stripe says now decides.
-			if pi, err = s.stripe.PaymentIntent(ctx, p.StripePaymentIntent); err != nil {
+			if pi, err = s.use(ctx).Stripe.PaymentIntent(ctx, p.StripePaymentIntent); err != nil {
 				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
 			}
 		}
 		return s.cancelOutcome(s.applyIntent(ctx, pi))
 	case p.StripeCheckoutSession != "":
-		session, err := s.stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, "")
+		session, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, "")
 		if err != nil {
-			if session, err = s.stripe.CheckoutSession(ctx, p.StripeCheckoutSession); err != nil {
+			if session, err = s.use(ctx).Stripe.CheckoutSession(ctx, p.StripeCheckoutSession); err != nil {
 				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
 			}
 		}

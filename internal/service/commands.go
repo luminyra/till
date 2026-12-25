@@ -91,15 +91,15 @@ func (s *Service) buildCommands(d Deps) {
 	commit := writsql.CommitTo(s.db, sinks...)
 	log := writ.Log(s.log, writ.RefusedWhen(refused))
 	useCase := func(extra ...writ.Layer) []writ.Layer {
-		l := append(slices.Clone(d.Layers), log)
+		l := append(slices.Clone(d.Layers), s.pinned(), log)
 		return append(l, extra...)
 	}
 	change := func() []writ.Layer {
-		return append(slices.Clone(d.Layers), commit)
+		return append(slices.Clone(d.Layers), s.pinned(), commit)
 	}
 	validate := writ.Validate()
 	billing := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		if err := s.billing(); err != nil {
+		if err := s.billing(ctx); err != nil {
 			return err
 		}
 		return next(ctx)
@@ -107,7 +107,7 @@ func (s *Service) buildCommands(d Deps) {
 	// A till with the App Store alone has subscriptions too, that it cannot
 	// change: their use cases say so.
 	billed := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		if err := s.billing(); err != nil && s.appstore == nil {
+		if err := s.billing(ctx); err != nil && s.use(ctx).AppStore == nil {
 			return err
 		}
 		return next(ctx)

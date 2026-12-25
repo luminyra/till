@@ -55,9 +55,9 @@ func appStoreState(st appstore.Subscription, plan string) domain.AppStoreState {
 }
 
 // planOfProduct returns the plan of an app that an App Store product sells.
-func (s *Service) planOfProduct(app, product string) string {
-	for _, p := range s.cfg.Apps[app].Plans {
-		if slices.Contains(p.AppStoreProducts, product) {
+func (s *Service) planOfProduct(ctx context.Context, app, product string) string {
+	for _, p := range s.use(ctx).Apps[app].Plans {
+		if p.Sells(product) {
 			return p.ID
 		}
 	}
@@ -69,11 +69,11 @@ func (s *Service) planOfProduct(app, product string) string {
 // charged a period, and returns it. heard is the transaction as a
 // notification had it, if one did.
 func (s *Service) syncAppStoreSubscription(ctx context.Context, app, original string, heard *appstore.Transaction) (domain.Subscription, error) {
-	a, err := s.appStoreApp(app)
+	a, err := s.appStoreApp(ctx, app)
 	if err != nil {
 		return domain.Subscription{}, err
 	}
-	st, err := s.appstore.Subscription(ctx, a.BundleID, original)
+	st, err := s.use(ctx).AppStore.Subscription(ctx, a.BundleID, original)
 	if err != nil {
 		return domain.Subscription{}, appStoreFailure("subscription "+original, err)
 	}
@@ -92,7 +92,7 @@ func (s *Service) syncAppStoreSubscription(ctx context.Context, app, original st
 	if err != nil {
 		return domain.Subscription{}, err
 	}
-	in := ApplyAppStoreSubscription{App: app, Customer: owner, State: appStoreState(st, s.planOfProduct(app, t.ProductID))}
+	in := ApplyAppStoreSubscription{App: app, Customer: owner, State: appStoreState(st, s.planOfProduct(ctx, app, t.ProductID))}
 	if in.Charge, err = s.appStoreCharge(ctx, t); err != nil {
 		return domain.Subscription{}, err
 	}
@@ -135,7 +135,7 @@ func (s *Service) appStoreCharge(ctx context.Context, t appstore.Transaction) (A
 func (s *Service) syncAppStoreHistory(ctx context.Context, a AppStoreApp, sub domain.Subscription) error {
 	var charges []AppStoreCharge
 	var failed error
-	err := s.appstore.Transactions(ctx, a.BundleID, a.Group, sub.AppStoreOriginal, func(list []appstore.Transaction) (more bool, err error) {
+	err := s.use(ctx).AppStore.Transactions(ctx, a.BundleID, a.Group, sub.AppStoreOriginal, func(list []appstore.Transaction) (more bool, err error) {
 		page, news, err := s.pageCharges(ctx, sub, list)
 		if err != nil {
 			failed = err
@@ -221,7 +221,7 @@ func (s *Service) applyAppStoreSubscription(ctx context.Context, in ApplyAppStor
 // clearUnpaid cancels the customer's subscriptions at Stripe that never got
 // a payment, such as a checkout left open, and reports whether it did any.
 func (s *Service) clearUnpaid(ctx context.Context, app, customer string) (bool, error) {
-	if s.stripe == nil {
+	if s.use(ctx).Stripe == nil {
 		return false, nil
 	}
 	open, err := s.store.OpenSubscriptions(ctx, app, customer)
@@ -284,8 +284,8 @@ func (s *Service) chargeLocked(ctx context.Context, sub *domain.Subscription, c 
 	if c.Purchase.Amount > 0 {
 		p := domain.NewAppStorePayment(sub.App, sub.Customer, domain.SubscriptionPurpose, c.Purchase, now)
 		p.Reference, p.Description = sub.ID(), "Subscription "+sub.Plan
-		id := s.planOfProduct(sub.App, t.ProductID)
-		if plan, ok := s.plan(sub.App, id); ok && plan.Name != "" {
+		id := s.planOfProduct(ctx, sub.App, t.ProductID)
+		if plan, ok := s.plan(ctx, sub.App, id); ok && plan.Name != "" {
 			p.Description = plan.Name
 		}
 		if err := s.recordAppStorePayment(ctx, &p); err != nil {

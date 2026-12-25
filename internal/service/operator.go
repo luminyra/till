@@ -100,6 +100,7 @@ const maxGrant = 1_000_000_000
 // GrantCredit grants a customer of an app credit for an operator, once per
 // key.
 func (s *Service) GrantCredit(ctx context.Context, op Operator, r OperatorGrant) (Balance, error) {
+	ctx = s.pin(ctx)
 	reason, err := reasonOf(r.Reason, true)
 	if err != nil {
 		return Balance{}, err
@@ -108,7 +109,7 @@ func (s *Service) GrantCredit(ctx context.Context, op Operator, r OperatorGrant)
 	if err != nil {
 		return Balance{}, err
 	}
-	if _, ok := s.cfg.Apps[r.App]; !ok {
+	if _, ok := s.use(ctx).Apps[r.App]; !ok {
 		return Balance{}, domain.Fail(domain.ErrInvalid, "app must be one that till serves.", "grant in app %q", r.App)
 	}
 	if r.Amount > maxGrant {
@@ -402,7 +403,7 @@ func (s *Service) SearchCredit(ctx context.Context, app, customer, currency, aft
 	case app != "":
 		prefixes = []string{"credit:" + app + ":" + customer}
 	case customer != "":
-		for id := range s.cfg.Apps {
+		for id := range s.use(ctx).Apps {
 			prefixes = append(prefixes, "credit:"+id+":"+customer)
 		}
 		slices.Sort(prefixes)

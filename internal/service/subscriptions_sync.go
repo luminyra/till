@@ -53,7 +53,7 @@ func (s *Service) invoiceIntent(ctx context.Context, inv *stripe.Invoice) (*stri
 	if inv == nil || inv.Status != stripe.InvoicePaid || inv.AmountPaid <= 0 || inv.PaymentIntent == "" {
 		return nil, nil
 	}
-	pi, err := s.stripe.PaymentIntent(ctx, inv.PaymentIntent)
+	pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, inv.PaymentIntent)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription,
 	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, audit: a})
 	if err == nil && sub.Status.Final() && ss.Status != stripe.SubCanceled && ss.Status != stripe.SubIncompleteExpired {
 		// Ended here while it was being made at Stripe.
-		if _, cerr := s.stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
+		if _, cerr := s.use(ctx).Stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
 			s.log.WarnContext(ctx, "Stripe subscription of an ended one not canceled", slog.String("subscription", sub.ID()), slog.Any("error", cerr))
 		}
 	}
@@ -97,7 +97,7 @@ func (s *Service) applySubscriptionLocked(ctx context.Context, sub *domain.Subsc
 		TrialEnd: unix(ss.TrialEnd), CanceledAt: unix(ss.CanceledAt), CancelAtPeriodEnd: ss.CancelAtPeriodEnd,
 	}
 	if ss.Price != "" {
-		st.Plan = s.planOfPrice(sub.App, ss.Price)
+		st.Plan = s.planOfPrice(ctx, sub.App, ss.Price)
 	}
 	var (
 		inv      domain.Invoice
@@ -233,7 +233,7 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 	}
 	now := s.now()
 	description := "Subscription " + sub.Plan
-	if plan, ok := s.plan(sub.App, sub.Plan); ok && plan.Name != "" {
+	if plan, ok := s.plan(ctx, sub.App, sub.Plan); ok && plan.Name != "" {
 		description = plan.Name
 	}
 	p := domain.Payment{
@@ -273,14 +273,14 @@ func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscript
 // and the invoice, up to date. An invoice of no subscription of till's
 // changes nothing.
 func (s *Service) handleInvoice(ctx context.Context, id string) error {
-	si, err := s.stripe.Invoice(ctx, id)
+	si, err := s.use(ctx).Stripe.Invoice(ctx, id)
 	if err != nil {
 		return err
 	}
 	if si.Subscription == "" {
 		return nil
 	}
-	ss, err := s.stripe.Subscription(ctx, si.Subscription)
+	ss, err := s.use(ctx).Stripe.Subscription(ctx, si.Subscription)
 	if err != nil {
 		return err
 	}
@@ -309,12 +309,12 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 		return sub, err
 	}
 	if sub.Status.Final() && cs.Status == "open" {
-		if _, err := s.stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
+		if _, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, cs.ID, ""); err != nil {
 			s.log.WarnContext(ctx, "session of an ended subscription not expired", slog.String("subscription", sub.ID()), slog.Any("error", err))
 		}
 	}
 	if cs.Subscription != "" {
-		ss, err := s.stripe.Subscription(ctx, cs.Subscription)
+		ss, err := s.use(ctx).Stripe.Subscription(ctx, cs.Subscription)
 		if err != nil {
 			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %v", sub.ID(), err)
 		}
@@ -329,18 +329,18 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 	switch {
 	case sub.Provider == domain.AppStore:
 		return s.syncAppStoreSubscription(ctx, sub.App, sub.AppStoreOriginal, nil)
-	case s.stripe == nil:
+	case s.use(ctx).Stripe == nil:
 		return sub, domain.Fail(domain.ErrUnsupported, "", "subscription %s of Stripe without Stripe", sub.ID())
 	case sub.Status == domain.SubPending && sub.StripeCheckoutSession == "":
 		return s.submitSubscription(ctx, sub)
 	case sub.StripeSubscription != "":
-		ss, err := s.stripe.Subscription(ctx, sub.StripeSubscription)
+		ss, err := s.use(ctx).Stripe.Subscription(ctx, sub.StripeSubscription)
 		if err != nil {
 			return sub, err
 		}
 		return s.applySubscription(ctx, ss, nil)
 	case sub.StripeCheckoutSession != "":
-		cs, err := s.stripe.CheckoutSession(ctx, sub.StripeCheckoutSession)
+		cs, err := s.use(ctx).Stripe.CheckoutSession(ctx, sub.StripeCheckoutSession)
 		if err != nil {
 			return sub, err
 		}
@@ -384,7 +384,7 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 			errs = append(errs, err)
 		}
 	}
-	if s.stripe == nil {
+	if s.use(ctx).Stripe == nil {
 		return n, errors.Join(errs...)
 	}
 	invoices, err := s.store.InvoicesToCheck(ctx, now.Add(-s.cfg.PollAfter), limit)
@@ -404,7 +404,7 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 // soon, three days before, and tells the app while it is still trialing.
 // HandleEvent handles Stripe's event once, so each warning is told once.
 func (s *Service) trialEnding(ctx context.Context, stripeID string) error {
-	ss, err := s.stripe.Subscription(ctx, stripeID)
+	ss, err := s.use(ctx).Stripe.Subscription(ctx, stripeID)
 	if err != nil {
 		return err
 	}

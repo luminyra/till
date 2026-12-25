@@ -30,7 +30,7 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if sub.Status.Final() {
 		return sub, nil
 	}
-	if err := s.manages(sub, "cancel it"); err != nil {
+	if err := s.manages(ctx, sub, "cancel it"); err != nil {
 		return sub, err
 	}
 	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
@@ -42,13 +42,13 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 		// Setting either is idempotent, so a retry needs no key; a key
 		// would replay an earlier answer after a resume.
 		if atPeriodEnd && sub.Status != domain.SubIncomplete {
-			ss, err = s.stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().Set("cancel_at_period_end", "true"), "")
+			ss, err = s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().Set("cancel_at_period_end", "true"), "")
 		} else {
-			ss, err = s.stripe.CancelSubscription(ctx, sub.StripeSubscription, "")
+			ss, err = s.use(ctx).Stripe.CancelSubscription(ctx, sub.StripeSubscription, "")
 		}
 		if err != nil {
 			// It may have ended already: what Stripe says now decides.
-			now, rerr := s.stripe.Subscription(ctx, sub.StripeSubscription)
+			now, rerr := s.use(ctx).Stripe.Subscription(ctx, sub.StripeSubscription)
 			if rerr != nil || now.Status != stripe.SubCanceled && now.Status != stripe.SubIncompleteExpired && !(atPeriodEnd && now.CancelAtPeriodEnd) {
 				return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "cancel", err))
 			}
@@ -56,9 +56,9 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 		}
 		return s.applySubscription(ctx, ss, in.audit)
 	case sub.StripeCheckoutSession != "":
-		cs, err := s.stripe.ExpireCheckoutSession(ctx, sub.StripeCheckoutSession, "")
+		cs, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, sub.StripeCheckoutSession, "")
 		if err != nil {
-			if cs, err = s.stripe.CheckoutSession(ctx, sub.StripeCheckoutSession); err != nil {
+			if cs, err = s.use(ctx).Stripe.CheckoutSession(ctx, sub.StripeCheckoutSession); err != nil {
 				return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "cancel", err))
 			}
 		}

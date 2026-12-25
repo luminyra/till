@@ -142,7 +142,7 @@ func (s *Payments) ListPacks(ctx context.Context, _ *paymentv1.ListPacksRequest)
 	if err != nil {
 		return nil, err
 	}
-	packs, flows := s.Service.Packs(c)
+	packs, flows := s.Service.Packs(ctx, c)
 	out := &paymentv1.ListPacksResponse{Packs: make([]*paymentv1.Pack, len(packs))}
 	for i, p := range packs {
 		out.Packs[i] = &paymentv1.Pack{Id: p.ID, Name: p.Name, Amount: p.Amount, Currency: p.Currency, Credit: p.Credit,
