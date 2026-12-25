@@ -38,6 +38,9 @@ type invoice struct {
 	id, status, currency, customer, subscription, intent string
 	amountDue, amountPaid                                int64
 	attempted, held                                      bool
+	// extra is an invoice made within a period, for reason subscription_update.
+	extra                                                bool
+	reason                                               string
 	attemptCount                                         int
 	nextAttempt, periodStart, periodEnd, created, paidAt int64
 }
@@ -127,7 +130,10 @@ func (s *Server) newInvoice(sub *subscription, amount int64) *invoice {
 	now := s.Now().Unix()
 	p := s.prices[sub.price]
 	inv := &invoice{id: id("in_"), status: stripe.InvoiceOpen, currency: p.currency, customer: sub.customer, subscription: sub.id,
-		amountDue: amount, periodStart: sub.periodStart, periodEnd: sub.periodEnd, created: now}
+		amountDue: amount, periodStart: sub.periodStart, periodEnd: sub.periodEnd, created: now, reason: "subscription_create"}
+	if sub.latestInvoice != "" {
+		inv.reason = "subscription_cycle"
+	}
 	s.invoices[inv.id] = inv
 	sub.latestInvoice = inv.id
 	if amount == 0 {
@@ -191,10 +197,11 @@ func (s *Server) invoiceView(inv *invoice, expand []string) map[string]any {
 		"id": inv.id, "object": "invoice", "status": inv.status, "currency": inv.currency, "customer": inv.customer,
 		"amount_due": inv.amountDue, "amount_paid": inv.amountPaid, "attempted": inv.attempted, "attempt_count": inv.attemptCount,
 		"next_payment_attempt": nullable(inv.nextAttempt), "hosted_invoice_url": "https://invoice.stripe.com/i/" + inv.id,
-		"created": inv.created, "period_start": inv.created, "period_end": inv.created,
+		"created": inv.created, "billing_reason": inv.reason, "period_start": inv.created, "period_end": inv.created,
 		"parent": map[string]any{"type": "subscription_details", "subscription_details": map[string]any{"subscription": inv.subscription}},
 		"lines": map[string]any{"object": "list", "data": []any{map[string]any{
 			"period": map[string]any{"start": inv.periodStart, "end": inv.periodEnd},
+			"parent": map[string]any{"type": "subscription_item_details", "subscription_item_details": map[string]any{"proration": inv.extra}},
 		}}},
 		"status_transitions": map[string]any{"paid_at": nullable(inv.paidAt)},
 	}
@@ -306,11 +313,17 @@ func (s *Server) cancelSubscription(w http.ResponseWriter, subID string, expand 
 	writeJSON(w, http.StatusOK, s.subscriptionView(sub, expand))
 }
 
-// end ends a subscription and voids its open invoice.
+// end ends a subscription. Its open invoice is not charged by itself any
+// more, and is void when the subscription never began. Otherwise it stays
+// open, and whoever has its page can pay it.
 func (s *Server) end(sub *subscription, status string) {
 	sub.status, sub.cancelAtPeriodEnd, sub.canceledAt = status, false, s.Now().Unix()
-	if inv := s.invoices[sub.latestInvoice]; inv != nil && inv.status == stripe.InvoiceOpen {
-		inv.status, inv.nextAttempt = stripe.InvoiceVoid, 0
+	inv := s.invoices[sub.latestInvoice]
+	if inv != nil {
+		inv.nextAttempt = 0
+	}
+	if inv != nil && inv.status == stripe.InvoiceOpen && status == stripe.SubIncompleteExpired {
+		inv.status = stripe.InvoiceVoid
 		if pi := s.intents[inv.intent]; pi != nil && pi.Status != stripe.Succeeded {
 			pi.Status = stripe.Canceled
 		}

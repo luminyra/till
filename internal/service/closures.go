@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/resil"
@@ -80,16 +82,18 @@ func (s *Service) RunClosures(ctx context.Context) error {
 
 // SettleClosures makes a pass over each closure that is due, and returns how
 // many it made. A pass that failed is logged and made again later; an error
-// is one of the database's.
+// is one of the database's. One whose outcome cannot be written does not keep
+// the others from being looked at, and is due again when its lease runs out.
 func (s *Service) SettleClosures(ctx context.Context) (int, error) {
+	var errs []error
 	for n := 0; ; n++ {
 		started := s.now()
 		c, ok, err := s.store.ClaimClosure(ctx, started, started.Add(closureLease))
 		if err != nil || !ok || ctx.Err() != nil {
-			return n, err
+			return n, errors.Join(append(errs, err)...)
 		}
 		if err := s.settleClosure(ctx, c, started); err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("customer %s of %s: %w", c.Customer, c.App, err))
 		}
 	}
 }
@@ -121,8 +125,14 @@ func (s *Service) settleClosure(ctx context.Context, c store.Closure, started ti
 		s.log.InfoContext(ctx, "deleted customer settled", slog.String("app", c.App), slog.String("customer", c.Customer))
 	}
 	s.metrics.Closure(ctx, outcome)
+	return s.store.FinishClosure(ctx, c, outcome == ClosureSettled, next, now, storable(text))
+}
+
+// storable returns the beginning of a provider's text as PostgreSQL takes it:
+// without half a character at the end, and without NUL.
+func storable(text string) string {
 	const most = 2000
-	return s.store.FinishClosure(ctx, c, outcome == ClosureSettled, next, now, text[:min(len(text), most)])
+	return strings.ReplaceAll(strings.ToValidUTF8(text[:min(len(text), most)], ""), "\x00", "")
 }
 
 // closing is one pass over a closure. Its steps do not depend on one
@@ -280,12 +290,22 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 		}
 		return
 	}
+	var live []stripe.Subscription
+	if customer != "" {
+		live, err = s.stripe.LiveSubscriptions(ctx, customer)
+		if noCustomer(err) {
+			// Such as after a change of Stripe account: nothing there can
+			// charge them.
+			s.log.WarnContext(ctx, "Stripe does not have a deleted customer", slog.String("app", c.App), slog.String("customer", c.Customer),
+				slog.String("stripe_customer", customer))
+			customer, err = "", nil
+		}
+		c.fail("Stripe's subscriptions", err)
+	}
 	if customer != "" {
 		// What Stripe has, whether till heard of it or not.
 		c.stopCheckouts(ctx, customer)
 		c.voidInvoices(ctx, customer)
-		live, err := s.stripe.LiveSubscriptions(ctx, customer)
-		c.fail("Stripe's subscriptions", err)
 		for _, ss := range live {
 			known[ss.ID] = true
 		}
@@ -297,6 +317,13 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 		// After the subscriptions, which can be changed until they end.
 		c.dropItems(ctx, customer)
 	}
+}
+
+// noCustomer reports whether err is Stripe's answer that it does not have the
+// customer whose things were asked for.
+func noCustomer(err error) bool {
+	e, ok := errors.AsType[*stripe.Error](err)
+	return ok && e.Code == "resource_missing" && (e.Param == "customer" || strings.HasPrefix(e.Message, "No such customer"))
 }
 
 // expireCheckout ends a subscription that waits in Stripe's checkout.
@@ -416,7 +443,10 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 		}
 		return s.endWithPeriod(ctx, ss)
 	}
-	paid := ss.LatestInvoice == nil || ss.LatestInvoice.Status == stripe.InvoicePaid
+	paid, err := s.periodPaid(ctx, ss)
+	if err != nil {
+		return ss, err
+	}
 	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoiceDraft {
 		// The period has just begun, and is not charged yet.
 		held, err := s.stripe.HoldInvoice(ctx, inv.ID)
@@ -425,19 +455,35 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 		}
 		switch held.Status {
 		case stripe.InvoicePaid:
-			paid = true
+			paid = paid || held.Bills(ss.CurrentPeriodStart, ss.CurrentPeriodEnd)
 		case stripe.InvoiceOpen:
 			return ss, fmt.Errorf("invoice %s was charged meanwhile", inv.ID)
 		}
 	}
-	if paid && (ss.Status == stripe.SubActive || ss.Status == stripe.SubTrialing) {
-		return s.endWithPeriod(ctx, ss)
+	if paid {
+		// Also one that is past due for something else than its period.
+		switch ss.Status {
+		case stripe.SubActive, stripe.SubTrialing, stripe.SubPastDue, stripe.SubUnpaid:
+			return s.endWithPeriod(ctx, ss)
+		}
 	}
 	ended, err := s.stripe.CancelSubscription(ctx, ss.ID, "")
 	if err != nil {
 		return s.endedMeanwhile(ctx, ss, err)
 	}
 	return ended, nil
+}
+
+// periodPaid reports whether the current period of a subscription is paid.
+// Its latest invoice does not always say so: one made in the middle of the
+// period, as in Stripe's dashboard, may be open while the period is paid.
+func (s *Service) periodPaid(ctx context.Context, ss stripe.Subscription) (bool, error) {
+	inv := ss.LatestInvoice
+	if inv == nil || inv.Status == stripe.InvoicePaid && inv.Bills(ss.CurrentPeriodStart, ss.CurrentPeriodEnd) {
+		return true, nil
+	}
+	paid, err := s.stripe.PaidInvoices(ctx, ss.ID, ss.CurrentPeriodStart)
+	return slices.ContainsFunc(paid, func(i stripe.Invoice) bool { return i.Bills(ss.CurrentPeriodStart, ss.CurrentPeriodEnd) }), err
 }
 
 // endWithPeriod has a subscription end with its period.

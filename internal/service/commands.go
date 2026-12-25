@@ -74,7 +74,7 @@ type commands struct {
 	applyInvoice   writ.Command[ApplyInvoice, struct{}]
 	endPending     writ.Command[EndPending, domain.Subscription]
 	warnTrialEnds  writ.Command[WarnTrialEnding, struct{}]
-	closeCustomer  writ.Command[CloseCustomer, struct{}]
+	closeCustomer  writ.Command[CloseCustomer, bool]
 
 	recordAppStore   writ.Command[RecordAppStorePurchase, domain.Payment]
 	applyAppStoreSub writ.Command[ApplyAppStoreSubscription, AppStoreApplied]

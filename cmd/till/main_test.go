@@ -16,6 +16,11 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("key: %q, %v", out.String(), err)
 	}
 	lookup := func(string) (string, bool) { return "", false }
+	for _, args := range [][]string{{"customer"}, {"customer", "close", "shop"}, {"customer", "open", "shop", "u"}, {"customer", "close", "shop", "u"}, {"customer", "close", "shop", "-config", "x"}} {
+		if err := run(t.Context(), args, &out, lookup); err == nil {
+			t.Fatalf("%q: want an error", args)
+		}
+	}
 	if err := run(t.Context(), []string{"check"}, &out, lookup); err == nil {
 		t.Fatal("check without a configuration: want an error")
 	}

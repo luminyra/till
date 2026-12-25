@@ -5,6 +5,9 @@
 //	till check -config till.toml  validate the configuration, the plans'
 //	                              prices at Stripe and the key of the App
 //	                              Store when they answer, and exit
+//	till customer close APP ID... -config till.toml
+//	                              stop charging users and machines whom ward
+//	                              deleted without till hearing of it, for good
 //	till key                      print a new till key for an app's backend
 //	till version                  print the version
 package main
@@ -17,6 +20,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/luminyra/srv"
 	"github.com/luminyra/till/internal/rpc"
@@ -35,6 +40,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	switch command {
 	case "check":
 		return check(ctx, args[1:], stdout, lookup)
+	case "customer":
+		return closeCustomers(ctx, args[1:], stdout, lookup)
 	case "key":
 		_, err := fmt.Fprintln(stdout, newKey())
 		return err
@@ -61,6 +68,22 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
 	return err
+}
+
+// closeCustomers takes "close APP ID..." and the flags after them.
+func closeCustomers(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
+	if n < 0 {
+		n = len(args)
+	}
+	if n < 3 || args[0] != "close" {
+		return srv.UsageError(errors.New("usage: till customer close APP ID... [flags]"))
+	}
+	cfg, err := till.Load(args[n:], lookup, stdout)
+	if err != nil {
+		return err
+	}
+	return till.CloseCustomers(ctx, cfg, args[1], args[2:n], stdout)
 }
 
 // newKey returns a till key: the prefix and 32 random characters.

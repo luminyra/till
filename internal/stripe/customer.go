@@ -51,6 +51,14 @@ func (c *Client) OpenInvoices(ctx context.Context, customer string) ([]Invoice, 
 	}, func(i Invoice) string { return i.ID })
 }
 
+// PaidInvoices lists the paid invoices of a subscription that were made at
+// since, in Unix time, or later.
+func (c *Client) PaidInvoices(ctx context.Context, subscription string, since int64) ([]Invoice, error) {
+	return list(ctx, c, "/v1/invoices", func() Params {
+		return NewParams().Set("subscription", subscription).Set("status", InvoicePaid).Int("created[gte]", since)
+	}, func(i Invoice) string { return i.ID })
+}
+
 // VoidInvoice makes an open invoice one that nobody can pay any more. Stripe
 // refuses for one that is paid, or whose payment is under way.
 func (c *Client) VoidInvoice(ctx context.Context, id string) (Invoice, error) {

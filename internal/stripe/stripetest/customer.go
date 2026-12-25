@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/luminyra/till/internal/stripe"
@@ -43,7 +44,44 @@ func writeList(w http.ResponseWriter, path string, data []any) {
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "url": path, "data": data, "has_more": false})
 }
 
+// hasCustomer answers a list of the things of a customer whom Stripe does not
+// have, as Stripe does.
+func (s *Server) hasCustomer(w http.ResponseWriter, form url.Values) bool {
+	id := form.Get("customer")
+	if _, ok := s.customers[id]; ok || id == "" {
+		return true
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing",
+		"message": "No such customer: '" + id + "'", "param": "customer"}})
+	return false
+}
+
+// ForgetCustomers has Stripe know none of its customers and subscriptions,
+// like another account.
+func (s *Server) ForgetCustomers() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.customers)
+	clear(s.subs)
+}
+
+// InvoiceNow bills an amount in the middle of a period, as a change made and
+// invoiced at once in Stripe's dashboard does, and charges method. It returns
+// the invoice's ID.
+func (s *Server) InvoiceNow(subID string, amount int64, method string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub := s.subs[subID]
+	inv := s.newInvoice(sub, amount)
+	inv.reason, inv.extra, inv.periodStart = "subscription_update", true, s.Now().Unix()
+	s.pay(s.intents[inv.intent], method)
+	return inv.id
+}
+
 func (s *Server) listSubscriptions(w http.ResponseWriter, form url.Values) {
+	if !s.hasCustomer(w, form) {
+		return
+	}
 	data := []any{}
 	for _, sub := range s.subs {
 		if sub.customer == form.Get("customer") && sub.status != stripe.SubCanceled && sub.status != stripe.SubIncompleteExpired {
@@ -54,6 +92,9 @@ func (s *Server) listSubscriptions(w http.ResponseWriter, form url.Values) {
 }
 
 func (s *Server) listSessions(w http.ResponseWriter, form url.Values) {
+	if !s.hasCustomer(w, form) {
+		return
+	}
 	data := []any{}
 	for _, cs := range s.sessions {
 		if cs.customer == form.Get("customer") && cs.Status == form.Get("status") {
@@ -64,13 +105,18 @@ func (s *Server) listSessions(w http.ResponseWriter, form url.Values) {
 }
 
 func (s *Server) listInvoices(w http.ResponseWriter, form url.Values) {
+	if !s.hasCustomer(w, form) {
+		return
+	}
+	since, _ := strconv.ParseInt(form.Get("created[gte]"), 10, 64)
+	matches := func(key, value string) bool { return !form.Has(key) || form.Get(key) == value }
 	var nested []string
 	for _, e := range form["expand[]"] {
 		nested = append(nested, strings.TrimPrefix(e, "data."))
 	}
 	data := []any{}
 	for _, inv := range s.invoices {
-		if inv.customer == form.Get("customer") && inv.status == form.Get("status") {
+		if matches("customer", inv.customer) && matches("subscription", inv.subscription) && matches("status", inv.status) && inv.created >= since {
 			data = append(data, s.invoiceView(inv, nested))
 		}
 	}
@@ -112,6 +158,9 @@ func (s *Server) voidInvoice(w http.ResponseWriter, invID string) {
 }
 
 func (s *Server) listInvoiceItems(w http.ResponseWriter, form url.Values) {
+	if !s.hasCustomer(w, form) {
+		return
+	}
 	data := []any{}
 	for _, i := range s.items {
 		if i.customer == form.Get("customer") {
