@@ -619,7 +619,9 @@ func TestDeletedCustomerUnknownToStripe(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- e.svc.RunClosures(ctx) }()
 	deadline := time.Now().Add(10 * time.Second)
-	for !e.subscription(sub.ID()).CancelAtPeriodEnd && time.Now().Before(deadline) {
+	// The customer is settled after the subscription ends, which a canceled
+	// pass would leave for later.
+	for len(e.open()) > 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	cancel()
