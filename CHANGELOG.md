@@ -235,6 +235,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Fixed
 
+- Turning an app on or adding one while ward is out of reach no longer locks out the users of every app until it is back: till keeps the keys of ward that it has. It checks tokens, app IDs and ward keys with `ward/sdk/apps` now, as lark, crate and murmur do.
 - till starts while NATS is down, and connects in the background. Its payment API no longer waits for NATS, and its events stay in the outbox until they are published.
 - A refund or a subscription that Stripe did not answer for is looked for at Stripe before it is asked for again. Stripe forgets idempotency keys after a day, and a request sent again after that, as once a refused key was replaced, refunded or subscribed twice.
 - Canceling a subscription that Stripe made, but whose answer was lost, cancels it at Stripe at once, and no longer only when a webhook tells of it. While Stripe cannot be asked, it fails with `TILL_STRIPE_UNAVAILABLE` and may be sent again.

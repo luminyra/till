@@ -17,8 +17,8 @@ import (
 
 // Ward is what the use cases ask of ward.
 type Ward interface {
-	// HasApp reports whether ward has an app.
-	HasApp(ctx context.Context, app string) (bool, error)
+	// Has reports whether ward has an app.
+	Has(ctx context.Context, app string) (bool, error)
 	// CheckKey reports whether key is one of an app's secret keys.
 	CheckKey(ctx context.Context, app, key string) (bool, error)
 }

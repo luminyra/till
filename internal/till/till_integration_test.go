@@ -129,6 +129,7 @@ type app struct {
 	tokens   *seal.Signer
 	keys     *seal.KeyRing
 	gateway  *pass.Signer
+	jwks     *httptest.Server // ward's keys.
 	nats     string
 	hooks    *receiver
 	db       *cask.DB
@@ -244,7 +245,7 @@ stripe = { secret_key = %q, webhook_secrets = [%q, "whsec_old"], base_url = %q }
 		admin: "http://" + addrs["admin"].String(),
 		conn:  conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
 		subs:   paymentv1.NewSubscriptionServiceClient(conn),
-		tokens: tokens, keys: ring, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg}
+		tokens: tokens, keys: ring, jwks: jwks, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg}
 }
 
 // masterKey seals the secrets in the databases of the tests.

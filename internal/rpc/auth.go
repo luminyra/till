@@ -6,10 +6,11 @@ package rpc
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
@@ -17,6 +18,7 @@ import (
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 )
 
 // ErrorDomain qualifies till's error reasons.
@@ -70,36 +72,7 @@ type Auth struct {
 	Apps Apps
 	// Users checks access tokens and gateway signatures; nil admits
 	// backends alone.
-	Users *Users
-}
-
-// Users verifies the access tokens of the apps that till serves, which may
-// change. It makes a verifier anew when an app has come; one that has gone
-// Auth.Caller refuses.
-type Users struct {
-	Apps Apps
-	// New returns a verifier of the tokens of apps.
-	New func(apps []string) (*ward.Verifier, error)
-
-	mu   sync.Mutex
-	apps []string
-	now  *ward.Verifier
-}
-
-// verifier returns that of the apps of now, nil while there is none.
-func (u *Users) verifier() (*ward.Verifier, error) {
-	apps := u.Apps.IDs()
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if !slices.ContainsFunc(apps, func(app string) bool { return !slices.Contains(u.apps, app) }) {
-		return u.now, nil
-	}
-	now, err := u.New(apps)
-	if err != nil {
-		return nil, err
-	}
-	u.now, u.apps = now, apps
-	return now, nil
+	Users *apps.Verifier
 }
 
 type backendKey struct{}
@@ -117,14 +90,11 @@ func (a Auth) Authenticate(ctx context.Context, authorization string) (context.C
 	if a.Users == nil {
 		return ctx, errNoVerifier
 	}
-	v, err := a.Users.verifier()
-	if err != nil {
-		return ctx, err
+	verified, err := a.Users.Authenticate(ctx, authorization)
+	if errors.Is(err, apps.ErrNotServed) {
+		err = fmt.Errorf("%w: %w", errNoApp, err)
 	}
-	if v == nil {
-		return ctx, errNoApp // there is no app yet.
-	}
-	return v.Authenticate(ctx, authorization)
+	return verified, err
 }
 
 // Caller returns the caller of an authenticated call.
