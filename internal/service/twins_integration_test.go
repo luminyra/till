@@ -4,6 +4,9 @@ package service_test
 
 import (
 	"net/http"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,6 +52,7 @@ func (o *operated) lost(flow domain.Flow) (domain.Subscription, string) {
 // was sent again after a day did, and returns its ID.
 func (o *operated) twin(sub domain.Subscription, cus, price string, trial int64) string {
 	o.t.Helper()
+	o.clock.Add(time.Second) // of two that are alike, the older one stays.
 	p := stripe.NewParams().Set("customer", cus).Set("items[0][price]", price).Set("payment_behavior", "default_incomplete").
 		Set("metadata[till_subscription]", sub.ID()).Set("metadata[till_app]", "shop")
 	if trial > 0 {
@@ -257,6 +261,81 @@ func TestNoSuchCustomerAtAnotherAccount(t *testing.T) {
 		// Gone at its own account.
 		if got, err := o.svc.CancelSubscription(o.ctx, backend, sub.ID(), false); err != nil || !got.Status.Final() {
 			t.Fatalf("gone at the account: %+v, %v", got, err)
+		}
+	}
+}
+
+// A webhook that records the second subscription just as a look cancels it does not
+// have both canceled.
+func TestSecondSubscriptionToldOfWhileCanceled(t *testing.T) {
+	o := newOperated(t)
+	var twin atomic.Pointer[string]
+	o.fake.OnRequest = func(path string) {
+		if id := twin.Load(); id != nil && path == "/v1/subscriptions/"+*id && twin.CompareAndSwap(id, nil) {
+			o.deliver("customer.subscription.updated", *id)
+		}
+	}
+	sub, cus := o.lost(domain.IntentFlow)
+	id := o.twin(sub, cus, "price_trial", 0)
+	twin.Store(&id)
+	if _, err := o.subscribeAgain(); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "told of meanwhile", twin.Load() == nil, true)
+	got := o.subscription(sub.ID())
+	if live := o.charging(cus); len(live) != 1 || live[0] != got.StripeSubscription {
+		t.Fatalf("goes on: %v; till has %s", live, got.StripeSubscription)
+	}
+	want(t, "status", got.Status, domain.SubTrialing)
+	want(t, "told of once", count(o.events("shop"), "subscription.created"), 1)
+}
+
+// However webhooks, requests that are sent again and the poller meet, one of two
+// subscriptions stays, and it is the one that till has.
+func TestOneOfTwoSubscriptionsStays(t *testing.T) {
+	o := newOperated(t)
+	for round := range 40 {
+		key := "k" + strconv.Itoa(round)
+		o.fake.Lose("/v1/subscriptions")
+		_, _ = o.subscribe(key, "trial")
+		o.fake.Recover()
+		sub, err := o.store.SubscriptionByKey(o.ctx, "shop", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cus, err := o.store.StripeCustomer(o.ctx, "shop", sub.Customer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := o.charging(cus)[0]
+		twin := o.twin(sub, cus, "price_trial", 14)
+		again := func(do func() error) func() {
+			return func() {
+				for range 20 {
+					if do() == nil {
+						return
+					}
+				}
+				t.Error("never went through")
+			}
+		}
+		tell := func(id string) func() {
+			ev, err := stripe.ParseEvent(o.fake.Event("customer.subscription.updated", id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return again(func() error { return o.svc.HandleEvent(o.ctx, ev) })
+		}
+		var wg sync.WaitGroup
+		for _, do := range []func(){tell(first), tell(twin), tell(twin),
+			again(func() error { _, err := o.subscribe(key, "trial"); return err }),
+			again(func() error { _, err := o.subscribe(key, "trial"); return err })} {
+			wg.Go(do)
+		}
+		wg.Wait()
+		got := o.subscription(sub.ID())
+		if live := o.charging(cus); len(live) != 1 || live[0] != got.StripeSubscription || got.Status != domain.SubTrialing {
+			t.Fatalf("round %d: goes on %v; till has %s, %s", round, live, got.StripeSubscription, got.Status)
 		}
 	}
 }
