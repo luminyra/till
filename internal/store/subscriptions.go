@@ -267,6 +267,18 @@ func (s *Store) SubscriptionsAbandoned(ctx context.Context, createdBefore, check
 		cask.Args{"created": createdBefore, "checked": checkedBefore, "limit": limit})
 }
 
+// ClaimSubscription records which subscription at Stripe is till's, unless one is
+// recorded, and returns the one that is. The row decides among all that ask at
+// once, and what it says never changes.
+func (s *Store) ClaimSubscription(ctx context.Context, id, stripeID string) (string, error) {
+	if _, err := s.db.Exec(ctx, `UPDATE subscriptions SET stripe_subscription = @stripe, version = version + 1
+		WHERE id = @id AND stripe_subscription = ''`, cask.Args{"id": id, "stripe": stripeID}); err != nil {
+		return "", errs.Wrap(err, "till: claim subscription")
+	}
+	claimed, err := s.db.Get[string](ctx, `SELECT stripe_subscription FROM subscriptions WHERE id = @id`, cask.Args{"id": id})
+	return claimed, errs.Wrap(err, "till: read claimed subscription")
+}
+
 // RecordChange records a change of plan under an app's idempotency key, and
 // returns the change recorded under it, which may be an earlier one.
 func (s *Store) RecordChange(ctx context.Context, app, key, subscriptionID, plan string, now time.Time) (string, string, error) {

@@ -359,7 +359,8 @@ func (s *Subscription) Apply(st SubscriptionState, now time.Time, invoice func(S
 		s.ClientSecret = ""
 	}
 	changed := s.looked(old, now)
-	s.tellChanges(old, old.StripeSubscription == "", now)
+	// One that is pending may have its ID already, and nothing else.
+	s.tellChanges(old, old.StripeSubscription == "" || old.Status == SubPending, now)
 	return changed, nil
 }
 

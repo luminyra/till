@@ -45,8 +45,10 @@ func (s *Service) findRefund(ctx context.Context, rf domain.Refund, p domain.Pay
 // findSubscription brings a subscription up to what earlier requests for it made
 // at Stripe, and reports whether there is anything. Two requests may have made
 // two, of which one alone may charge the customer: the one that till has stays, or
-// else the one that is furthest, and the others are canceled. When one of them
-// cannot be, it fails, and is to be asked again.
+// else the one that is furthest, and the others are canceled. Which one stays is
+// recorded before any is canceled, so that a webhook that comes meanwhile does not
+// have another one stay. When one of them cannot be canceled, it fails, and is to
+// be asked again: a pending subscription stays pending until then.
 func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription) (domain.Subscription, bool, error) {
 	customer, err := s.store.StripeCustomer(ctx, sub.App, sub.Customer)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -70,13 +72,7 @@ func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription)
 	})
 	keep := sub.StripeSubscription
 	if keep == "" && len(made) > 0 {
-		keep = made[0].ID
-	}
-	var kept stripe.Subscription
-	if keep != sub.StripeSubscription {
-		// With its invoice, which the list leaves out. It is read before the
-		// others are canceled, for till to have it before Stripe tells of them.
-		if kept, err = s.use(ctx).Stripe.Subscription(ctx, keep); err != nil {
+		if keep, err = s.store.ClaimSubscription(ctx, sub.ID(), made[0].ID); err != nil {
 			return sub, false, err
 		}
 	}
@@ -87,7 +83,12 @@ func (s *Service) findSubscription(ctx context.Context, sub domain.Subscription)
 			}
 		}
 	}
-	if kept.ID != "" {
+	if keep != "" && (sub.StripeSubscription == "" || sub.Status == domain.SubPending) {
+		// With its invoice, which the list leaves out.
+		kept, err := s.use(ctx).Stripe.Subscription(ctx, keep)
+		if err != nil {
+			return sub, false, err
+		}
 		if sub, err = s.applyKnown(ctx, kept, nil); err != nil {
 			return sub, true, err
 		}
@@ -116,11 +117,12 @@ func (s *Service) findSession(ctx context.Context, sub domain.Subscription, cust
 	keep := sub.StripeCheckoutSession
 	if sub.StripeSubscription == "" && keep == "" && len(made) > 0 {
 		cs := made[max(0, slices.IndexFunc(made, func(cs stripe.CheckoutSession) bool { return cs.Status == "open" }))]
-		keep = cs.ID
 		// First, so that the others that expire do not end the subscription.
 		if sub, err = s.applySubscriptionSession(ctx, cs); err != nil {
 			return sub, true, err
 		}
+		// Another one, if a webhook had it recorded meanwhile.
+		keep = sub.StripeCheckoutSession
 	}
 	for _, cs := range made {
 		if cs.ID == keep || cs.Status != "open" {
