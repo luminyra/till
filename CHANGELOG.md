@@ -221,6 +221,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 - till starts while NATS is down, and connects in the background. Its payment API no longer waits for NATS, and its events stay in the outbox until they are published.
 - A refund or a subscription that Stripe did not answer for is looked for at Stripe before it is asked for again. Stripe forgets idempotency keys after a day, and a request sent again after that, as once a refused key was replaced, refunded or subscribed twice.
+- Canceling a subscription that Stripe made, but whose answer was lost, cancels it at Stripe at once, and no longer only when a webhook tells of it. While Stripe cannot be asked, it fails with `TILL_STRIPE_UNAVAILABLE` and may be sent again.
 - A change of plan that is asked for again with its idempotency key goes through also when the plan has been taken off sale since, and does not undo a later change.
 - A deleted customer is not settled while the settings of Stripe cannot be used.
 - The console counts the days until a dispute is due the same way over the list as in it, and shows subscriptions on trial in the same color in both places.
