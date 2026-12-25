@@ -47,6 +47,13 @@ func (c *Client) CreateCustomer(ctx context.Context, p Params, idempotencyKey st
 	return out, err
 }
 
+// Customer reads a customer. Of one that was deleted Stripe has the ID alone.
+func (c *Client) Customer(ctx context.Context, id string) (Customer, error) {
+	var out Customer
+	err := c.do(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(id), Params{}, "", &out)
+	return out, err
+}
+
 // The statuses of a Subscription.
 const (
 	SubIncomplete        = "incomplete"

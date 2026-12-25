@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/till/internal/store"
+	"github.com/luminyra/till/internal/stripe"
 	"github.com/luminyra/till/internal/stripe/stripetest"
 )
 
@@ -352,4 +353,15 @@ func TestDeleteTestDataWhileServing(t *testing.T) {
 	}))
 	e.ok(<-started)
 	e.ok(serves.Close())
+}
+
+// A customer at Stripe tells the account too, when nothing was paid yet.
+func TestImportLooksForCustomers(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`INSERT INTO stripe_customers VALUES ('shop', 'alice', 'cus_of_another_account', now())`)
+	e.fails(e.saveStripe(stripetest.SecretKey, nil), domain.ErrAccountInUse, "alice")
+	made, err := e.stripe.Client().CreateCustomer(e.ctx, stripe.NewParams(), "")
+	e.ok(err)
+	e.exec(`UPDATE stripe_customers SET stripe_customer = '` + made.ID + `'`)
+	e.ok(e.saveStripe(stripetest.SecretKey, nil))
 }

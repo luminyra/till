@@ -271,13 +271,16 @@ type Store interface {
 // others are not affected.
 var ErrUnreadable = errors.New("what is stored cannot be read")
 
-// Sample is a payment or a subscription that is recorded with a provider.
+// Sample is a payment, a subscription or a customer that is recorded with a
+// provider.
 type Sample struct {
-	// ID is till's, and Trade the App Store's transaction.
+	// ID is till's, the app's of a customer, and Trade the App Store's
+	// transaction.
 	ID                  string `db:"id"`
 	App                 string `db:"app"`
 	StripePaymentIntent string `db:"stripe_payment_intent"`
 	StripeSubscription  string `db:"stripe_subscription"`
+	StripeCustomer      string `db:"stripe_customer"`
 	Trade               string `db:"provider_trade"`
 }
 

@@ -24,6 +24,10 @@ func (h applySubscriptionSession) Handle(ctx context.Context, in ApplySubscripti
 	sub, err := s.store.SubscriptionBySession(ctx, in.Session.ID, true)
 	if errors.Is(err, domain.ErrNotFound) && in.Subscription != "" {
 		sub, err = s.store.Subscription(ctx, in.Subscription, true)
+		if err == nil && sub.StripeCheckoutSession != "" {
+			// A second one that was made for it. What it sold says so itself.
+			return sub, nil
+		}
 	}
 	if err != nil {
 		return domain.Subscription{}, err

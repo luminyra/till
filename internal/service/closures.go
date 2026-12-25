@@ -332,7 +332,12 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 			// open is looked for all the same.
 			s.log.WarnContext(ctx, "Stripe does not have a deleted customer", slog.String("app", c.App), slog.String("customer", c.Customer),
 				slog.String("stripe_customer", customer))
-			customer, err = "", nil
+			err = nil
+			if len(known) == 0 {
+				// Nothing else tells whether they are at another account.
+				err = s.sameAccount(ctx, customer)
+			}
+			customer = ""
 		}
 		c.fail("Stripe's subscriptions", err)
 	}

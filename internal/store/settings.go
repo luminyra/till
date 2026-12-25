@@ -385,20 +385,24 @@ func (s *Store) DeleteTestData(ctx context.Context) error {
 }
 
 // Samples returns the last payment that succeeded with a provider, and of
-// Stripe, which knows them for good, the first and the last subscription too: what the provider has to know
-// if till's payments are at the account that it is asked with.
+// Stripe, which knows them for good, the first too, the last subscription and the
+// last customer: what the provider has to know if till's payments are at the
+// account that it is asked with.
 func (s *Store) Samples(ctx context.Context, p domain.Provider) ([]settings.Sample, error) {
 	list, err := s.db.List[settings.Sample](ctx, `SELECT * FROM (
-			(SELECT id, app, stripe_payment_intent, provider_trade, '' AS stripe_subscription FROM payments
+			(SELECT id, app, stripe_payment_intent, provider_trade, '' AS stripe_subscription, '' AS stripe_customer FROM payments
 				WHERE provider = @provider AND provider = 'stripe' AND status = 'succeeded' AND stripe_payment_intent <> ''
 				ORDER BY created_at LIMIT 1)
 			UNION
-			(SELECT id, app, stripe_payment_intent, provider_trade, '' FROM payments
+			(SELECT id, app, stripe_payment_intent, provider_trade, '', '' FROM payments
 				WHERE provider = @provider AND status = 'succeeded' AND (provider <> 'stripe' OR stripe_payment_intent <> '')
 				ORDER BY created_at DESC LIMIT 1)
 			UNION
-			(SELECT id, app, '', '', stripe_subscription FROM subscriptions
+			(SELECT id, app, '', '', stripe_subscription, '' FROM subscriptions
 				WHERE provider = @provider AND stripe_subscription <> '' ORDER BY created_at DESC LIMIT 1)
+			UNION
+			(SELECT customer, app, '', '', '', stripe_customer FROM stripe_customers
+				WHERE @provider = 'stripe' ORDER BY created_at DESC LIMIT 1)
 		) AS samples`, cask.Args{"provider": string(p)})
 	return list, errs.Wrap(err, "till: read samples")
 }

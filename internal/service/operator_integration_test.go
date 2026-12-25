@@ -201,7 +201,7 @@ func TestOperatorSubscription(t *testing.T) {
 	e := newEnv(t)
 	sub := e.active("s1", "pro")
 	// Stripe refuses: the attempt is on record, and nothing changed.
-	e.fake.Fail("/v1/subscriptions", http.StatusBadRequest, "invalid_request_error", "", "no", 2)
+	e.fake.Fail("/v1/subscriptions/", http.StatusBadRequest, "invalid_request_error", "", "no", 2)
 	_, err := e.svc.EndSubscription(e.ctx, olive, sub.ID(), true, "asked by phone")
 	wantErr(t, "refused", err, domain.ErrStripeRejected)
 	want(t, "refused", outcomes(e.trail(service.ActionCancel)), "pending failed")

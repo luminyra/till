@@ -12,10 +12,17 @@ import (
 // ApplySubscription brings a subscription up to what Stripe says of it,
 // with its latest invoice and, for a paid one, the PaymentIntent that paid
 // it: the invoice's payment is recorded and posted as an order's.
+//
+// It changes nothing, and returns till's subscription, whose StripeSubscription is
+// another then, for a second one that was made for it; and, unless Known, for one
+// that ended before till knew which was made.
 type ApplySubscription struct {
 	Subscription stripe.Subscription
 	Intent       *stripe.PaymentIntent
-	audit        *audit
+	// Known says that it was looked at beside all others that were made for
+	// till's subscription.
+	Known bool
+	audit *audit
 }
 
 type applySubscription struct{ s *Service }
@@ -25,6 +32,9 @@ func (h applySubscription) Handle(ctx context.Context, in ApplySubscription) (do
 	sub, err := s.store.SubscriptionByStripe(ctx, ss.ID, true)
 	if errors.Is(err, domain.ErrNotFound) && ss.Metadata["till_subscription"] != "" {
 		sub, err = s.store.Subscription(ctx, ss.Metadata["till_subscription"], true)
+		if err == nil && (sub.StripeSubscription != "" || !in.Known && sub.Status == domain.SubPending && endedAtStripe(ss)) {
+			return sub, nil
+		}
 	}
 	if err != nil {
 		return domain.Subscription{}, err

@@ -67,6 +67,15 @@ func (s *Service) invoiceIntent(ctx context.Context, inv *stripe.Invoice) (*stri
 // that ended never comes back, and invoices only move forward. The change
 // is recorded in the audit trail when a says that an operator asked for it.
 func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription, a *audit) (domain.Subscription, error) {
+	return s.applyMade(ctx, ss, a, false)
+}
+
+// applyKnown is applySubscription for one that findSubscription chose.
+func (s *Service) applyKnown(ctx context.Context, ss stripe.Subscription, a *audit) (domain.Subscription, error) {
+	return s.applyMade(ctx, ss, a, true)
+}
+
+func (s *Service) applyMade(ctx context.Context, ss stripe.Subscription, a *audit, known bool) (domain.Subscription, error) {
 	pi, err := s.invoiceIntent(ctx, ss.LatestInvoice)
 	if err != nil {
 		return domain.Subscription{}, err
@@ -76,7 +85,15 @@ func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription,
 			return domain.Subscription{}, err
 		}
 	}
-	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, audit: a})
+	sub, err := s.cmd.applySub.Handle(ctx, ApplySubscription{Subscription: ss, Intent: pi, Known: known, audit: a})
+	if err == nil && sub.StripeSubscription != ss.ID {
+		if sub.StripeSubscription == "" {
+			// It ended, and there may be another that goes on.
+			sub, _, err = s.findSubscription(ctx, sub)
+			return sub, err
+		}
+		return sub, s.applyTwin(ctx, sub, ss, pi)
+	}
 	if err == nil && sub.Status.Final() && ss.Status != stripe.SubCanceled && ss.Status != stripe.SubIncompleteExpired {
 		// Ended here while it was being made at Stripe.
 		if _, cerr := s.use(ctx).Stripe.CancelSubscription(ctx, ss.ID, ""); cerr != nil {
@@ -84,6 +101,20 @@ func (s *Service) applySubscription(ctx context.Context, ss stripe.Subscription,
 		}
 	}
 	return sub, err
+}
+
+// applyTwin ends a second subscription that was made for one of till's, and records
+// what it charged.
+func (s *Service) applyTwin(ctx context.Context, sub domain.Subscription, ss stripe.Subscription, pi *stripe.PaymentIntent) error {
+	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoicePaid {
+		if _, err := s.cmd.applyInvoice.Handle(ctx, ApplyInvoice{Subscription: sub.ID(), Invoice: *inv, Intent: pi}); err != nil {
+			return err
+		}
+	}
+	if endedAtStripe(ss) {
+		return nil
+	}
+	return s.cancelTwin(ctx, sub, ss.ID)
 }
 
 // applySubscriptionLocked brings a subscription, locked in the transaction

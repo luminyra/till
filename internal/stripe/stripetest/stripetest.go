@@ -263,6 +263,13 @@ func (s *Server) SetKey(key string) {
 	s.Key = key
 }
 
+// SetAccount changes the account and the mode that the fake says to be.
+func (s *Server) SetAccount(id string, live bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Account, s.Live = id, live
+}
+
 // Fail makes the next times requests whose path starts with prefix fail
 // with status and Stripe's error body of type and code.
 func (s *Server) Fail(prefix string, status int, errType, code, message string, times int) {
@@ -387,6 +394,12 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 		s.getPrice(w, parts[2])
 	case method == http.MethodPost && path == "/v1/customers":
 		s.createCustomer(w, form)
+	case method == http.MethodGet && len(parts) == 3 && parts[1] == "customers":
+		if c, ok := s.customers[parts[2]]; ok {
+			writeJSON(w, http.StatusOK, map[string]any{"id": c.id, "object": "customer", "metadata": c.metadata})
+		} else {
+			missing(w, "customer", parts[2])
+		}
 	case method == http.MethodPost && path == "/v1/subscriptions":
 		s.createSubscription(w, form)
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "subscriptions":
