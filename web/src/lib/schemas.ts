@@ -40,3 +40,9 @@ export function amountIssue(text: string, currency: string, max: number): string
 export const day = z
   .string()
   .regex(/^(\d{4}-\d{2}-\d{2})?$/, { error: () => i18n.t("forms.day") });
+
+// offerId names a plan or a pack, for good.
+export const offerId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9._-]{1,64}$/, { error: () => i18n.t("forms.offerId") });

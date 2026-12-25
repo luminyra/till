@@ -28,7 +28,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 ## Contents
 
-[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Deleted customers](#deleted-customers) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
+[Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Deleted customers](#deleted-customers) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [Setting till up](#setting-till-up) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
 
 ## Status
 
@@ -47,12 +47,14 @@ Four modules:
 
 ```sh
 go install github.com/luminyra/till/cmd/till@latest
-till key                                   # a key for your app's backend
-till check -config deploy/till.toml        # validate the configuration
+till keygen                                # a key for [secrets], which seals what till stores
+till check -config deploy/till.toml        # validate the configuration, the providers and the plans
 till -config deploy/till.toml              # serve
 ```
 
-With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Put its signing secret in `stripe.webhook_secrets`. With Alipay or WeChat Pay, set `alipay.notify_url` and `wechatpay.notify_url` to the public URLs of `https://<till>/alipay/notify` and `https://<till>/wechatpay/notify`; till sends them with every trade, so nothing is set in their consoles but the keys. The App Store is set up as [below](#setting-it-up).
+Then set till up in [the web console](#the-web-console): the payment providers, the apps with their backends' keys, and the plans and packs they sell. See [Setting till up](#setting-till-up).
+
+With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Enter its signing secret in the console. Alipay and WeChat Pay are told where to post with every trade, under `http.public_url`, so nothing is set in their consoles but the keys. The App Store is set up as [below](#setting-it-up).
 
 From your backend, with the [SDK](sdk):
 
@@ -136,16 +138,7 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 - **Expiry.** Every minute, what is left of lots that expired is posted from the customer to `expired:<CUR>`, as an `expiry` entry whose reference is the grant. Credit held when its lot expired expires when the hold gives it back.
 - **Packs.** Each app lists packs: a price, and the credit it buys, in the price's currency or the app's own.
 
-  ```toml
-  [[apps.packs]]
-  id = "points-100"
-  name = "100 points"
-  amount = 9900           # CNY 99.00
-  currency = "CNY"
-  credit = 100
-  credit_currency = "PTS" # the price's currency when left out
-  user_selectable = true  # users may buy it themselves
-  ```
+  A pack has an ID, a name, a price in a currency, the credit it buys, in that currency or one of the app's own such as `PTS`, and whether users may buy it themselves. Add it to the app in the [console](#setting-till-up).
 
   `ListPacks` returns them, those users may buy for users, with the flows the till takes. `CreatePayment` with `pack` makes a top-up of the pack's amount and currency, by any flow; once paid, the amount is a sale and the pack's credit is posted from `packs:<CUR>` as a lot of purchased credit. A refund of a pack's payment takes back its share of the credit, all that is left for the last refund, and is refused when the customer spent it.
 
@@ -153,14 +146,7 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 
 This section is of the subscriptions that Stripe bills; those that customers make in an app are in [the App Store](#subscriptions-in-the-app-store). A till with neither fails `SubscriptionService` with `TILL_UNSUPPORTED`. Each app lists its plans:
 
-```toml
-[[apps.plans]]
-id = "pro-monthly"
-name = "Pro"
-stripe_price = "price_1Q..."   # a recurring Price in Stripe
-trial_days = 14
-user_selectable = true         # users may subscribe themselves
-```
+A plan has an ID, a name, a recurring price at Stripe, a trial of up to 730 days, and whether users may subscribe themselves. Add it to the app in the [console](#setting-till-up).
 
 till reads each plan's amount, currency and interval from Stripe's Price, at start and every hour; `ListPlans` returns the plans it could price. `till check` reads the prices too and fails on a price that is missing, inactive, one-time or without a fixed amount; when Stripe cannot be reached, it says so and skips them.
 
@@ -205,13 +191,13 @@ What the app does:
 till accepts a transaction only when its JWS is signed with ES256 by a certificate that goes back to one of [Apple's root certificates](https://www.apple.com/certificateauthority/), which are built in and never taken from the message, through certificates with Apple's marker extensions, valid now and, as Apple's OCSP responder says, not revoked: the checks of Apple's own [App Store Server Library](https://github.com/apple/app-store-server-library-node). Its bundle ID and environment must be the app's. Then the transaction that Apple's API gives counts, not the one handed in.
 
 - **Once.** A transaction is recorded under its ID, with a lock and a unique index over every app, so that it credits once however often, from wherever and at the same time it arrives. Handed in by another customer, it fails with `TILL_FORBIDDEN` and does not say whose it is.
-- **Packs.** A pack's `appstore_products` are consumables that sell it. The payment is a `TOP_UP` with flow `APP_STORE`, of what the customer paid in their storefront's currency, not the pack's `amount`; it credits the pack's `credit` for each of the transaction's quantity. `user_selectable` does not matter there: Apple sells a product to anyone. Free with an offer code, it credits all the same, with an amount of zero.
+- **Packs.** A pack's App Store products are consumables that sell it. The payment is a `TOP_UP` with flow `APP_STORE`, of what the customer paid in their storefront's currency, not the pack's `amount`; it credits the pack's `credit` for each of the transaction's quantity. `user_selectable` does not matter there: Apple sells a product to anyone. Free with an offer code, it credits all the same, with an amount of zero.
 - **Amounts.** Apple gives prices in [thousandths of the currency's unit](https://developer.apple.com/documentation/appstoreserverapi/price); till keeps the smallest unit, as Stripe counts it: 1990 USD is 199 cents, 300000 JPY is 300.
 - **Refunds.** Only Apple refunds: `RefundPayment` fails with `TILL_APP_STORE_MANAGED`, and customers ask in the app or at [reportaproblem.apple.com](https://reportaproblem.apple.com). till records what Apple gave back, in part or in full, as an external refund, and takes back the credit as [other external refunds](#refunds) do: when it was spent already, the money is still booked as refunded, no credit is taken, and a warning is logged. When Apple reverses a refund after a dispute, the refund becomes `CANCELED`, `refund.failed` tells of it with the reason `refund_reversed`, and the credit it took is given back.
 
 ### Subscriptions in the App Store
 
-A plan's `appstore_products` are auto-renewable subscriptions of the app's one `subscription_group`; a plan may have a `stripe_price` too, or only those. `ListPlans` lists the plans that Stripe prices; the products of the App Store are in `GetAppStoreAccount`, and StoreKit has their prices.
+A plan's App Store products are auto-renewable subscriptions of the app's one subscription group; a plan may have a Stripe price too, or only those. `ListPlans` lists the plans that Stripe prices; the products of the App Store are in `GetAppStoreAccount`, and StoreKit has their prices.
 
 A subscription's state is that of [Get All Subscription Statuses](https://developer.apple.com/documentation/appstoreserverapi/get-all-subscription-statuses):
 
@@ -248,28 +234,17 @@ Apple sends a notification that till did not take five times more, over six and 
 
 ### Setting it up
 
-```toml
-[appstore]                                          # App Store Connect → Users and Access → Integrations → In-App Purchase
-issuer_id = "57246542-96fe-1a63-e053-0824d011072a"
-key_id = "2X9R4HXF34"
-private_key_file = "/etc/till/appstore/AuthKey.p8"
-environment = "production"                          # or "sandbox"
+In the console, first enter the app's bundle ID, its Apple ID and the subscription group of its plans under the app. Then set up the App Store under the payment providers with an In-App Purchase key (App Store Connect → Users and Access → Integrations → In-App Purchase): its issuer ID, key ID, `.p8` file and environment. Last, give the packs and plans the products that sell them.
 
-[[apps]]
-id = "shop"
-appstore = { bundle_id = "com.example.shop", apple_id = 1234567890, subscription_group = "20990001" }
-# in a pack: appstore_products = ["points.100"]; in a plan: appstore_products = ["pro.month", "pro.year"]
-```
+In App Store Connect, set the app's App Store Server Notifications URL, **version 2**, to `https://<till>/appstore/notify`. Before a key is saved, and with `till check`, till proves that Apple takes it for each bundle ID; it cannot check product IDs or the group.
 
-In App Store Connect, set the app's App Store Server Notifications URL, **version 2**, to `https://<till>/appstore/notify`. `till check` proves that Apple takes the key for each bundle ID; it cannot check product IDs or the group.
-
-**A till is of one environment.** Purchases of TestFlight, developers and App Review are in the sandbox, where nobody pays, also in the version that is later released. A production till refuses them, so that they never become real credit. Run a second till with its own database and `environment = "sandbox"`, set its URL as the sandbox URL in App Store Connect, and have the app choose by `AppTransaction.environment`; without it, App Review cannot complete a purchase.
+**A till is of one environment.** Purchases of TestFlight, developers and App Review are in the sandbox, where nobody pays, also in the version that is later released. A production till refuses them, so that they never become real credit. Run a second till with its own database and the environment sandbox, set its URL as the sandbox URL in App Store Connect, and have the app choose by `AppTransaction.environment`; without it, App Review cannot complete a purchase.
 
 ### Testing with a real app
 
 The tests and [the fake](#a-fake-app-store-for-development-and-tests) follow Apple's documentation; only the sandbox proves that Apple does. Before going live, with a sandbox till that Apple reaches, an app with the products in App Store Connect, and a [Sandbox Apple Account](https://developer.apple.com/help/app-store-connect/test-in-app-purchases/overview-of-testing-in-sandbox):
 
-1. `till check -config sandbox.toml` says `App Store ok`.
+1. `till check -config sandbox.toml` says `appstore ok`.
 2. Buy a pack with the token of `GetAppStoreAccount` and hand it in: one payment, of the storefront's price, and the credit once. Hand it in again, and as another customer.
 3. Buy another and do not hand it in: Apple's notification credits it (`till.provider.notifications` with `provider=appstore`).
 4. Stop till, buy, start it: within `payments.poll_after` it is credited from the history.
@@ -306,12 +281,7 @@ till customer settle shop CUSTOMER... -yes -config till.toml
 
 Should Stripe tell of a subscription of theirs that renews after all, till ends it as before.
 
-**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. till finds them by asking ward about all its customers, one app at a time. Do it once after turning either on, and after such an outage. Give it a secret key of the app at ward, which `till customer close` alone uses:
-
-```toml
-[ward]
-secret_keys = { "shop" = "sk_…" }  # by the app's ID
-```
+**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. till finds them by asking ward about all its customers, one app at a time. Do it once after turning either on, and after such an outage. Give it a secret key of the app at ward, in the app's settings in the console, which `till customer close` alone uses:
 
 ```sh
 till customer close shop -config till.toml        # who was deleted, and what each still has; changes nothing
@@ -435,16 +405,18 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 | Reconciliation | Each day's result and problems. **Run again**. |
 | Ledger | till's accounts, their balances and entries, read-only. |
 | Audit log | Who changed what, when, why and with what outcome. |
+| Apps | Which apps of ward till serves, with their plans, packs, webhook, top-ups and backend keys. |
+| Payment providers | The merchant account of each, its keys and their versions, and the address it posts to. |
 
 Operators sign in at [ward](https://github.com/luminyra/ward) by OpenID Connect with an app of the console's own. Turn it on by naming that app:
 
 ```toml
 [admin]
-console_app = "pay-console"                             # its ID in ward; not one of [[apps]]
+console_app = "pay-console"                             # its ID in ward; not an app that till serves
 cors_origins = ["https://pay-console.example.com"]      # where the console is served
 ```
 
-The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles` or `viewer_roles`, and every change needs one of `admin_roles`. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
+The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles`, `settings_roles` or `viewer_roles`. Refunds, grants and cancellations need one of `admin_roles`, and changes of the providers, the apps and what they sell one of `settings_roles`; neither includes the other, so give both to who does both. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
 
 - **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
 - **Audited.** A refund and a grant need a reason, and canceling and resuming may have one. Every change is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
@@ -453,6 +425,23 @@ The admin API that the console calls is JSON over HTTP on `admin.addr`, apart fr
 - **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
 
 See [web/README.md](web/README.md) for the app in ward, building and deploying.
+
+## Setting till up
+
+The payment providers, the apps, and the plans and packs they sell are in the database and changed in the console. A change holds for every replica within about a second, without a restart. What is under way ends with the settings it began with.
+
+- **Secrets** are sealed with the key of `[secrets]` before they are stored. They can be replaced but not read back: the console shows how one ends. The keys and signing secrets that till makes are shown once.
+- **Checked first.** Before the settings of a provider are saved, till asks the provider whose account they are of and whether real money moves, without a transaction. What the provider does not take is not saved. WeChat Pay gives no way to check the APIv3 key.
+- **One account.** Only the account that took a payment can refund, cancel and reconcile it. Once anything is recorded with a provider, its keys can be replaced by others of the same account, and those of another account are refused with `TILL_ACCOUNT_IN_USE`: start another till for that one.
+- **All test or all live.** A till never mixes accounts where money moves with test accounts, sandboxes or fakes (`TILL_MIXED_MODES`), since credit bought in a test could be spent as if it were paid for. To go live, stop till, back the database up and run `till test-data delete -yes`: it deletes payments, subscriptions, credit and ledger, and keeps the apps, what they sell and the audit log. It refuses when a live account is set up.
+- **Rolling keys.** Replace a provider's key while it works. When a provider does not take the key for a while, payments and refunds wait and go through with the next. Stripe's signing secret before the new one is taken for as long as you say, up to 7 days.
+- **Another server.** When the address that a secret is sent to changes, the secret has to be entered again, so that nobody can have a stored one sent to a server of theirs. Internal addresses are refused but for `channels.allow_networks`.
+- **Turned off,** a provider takes no new payments and subscriptions. Refunds, renewals, notifications and reconciliation go on. An app that is turned off cannot call till, but its subscriptions go on being charged and its events are sent.
+- **Prices do not change, they are followed by others.** Another price of a plan is for new subscriptions; those there are keep theirs. A pack that a customer paid for in the App Store credits what it did at the time. Off sale, a plan or pack takes no new customers. The console compares the plans with their prices at Stripe.
+- **Broken settings** concern their provider alone, which goes on with those from before; the console says so.
+- **The key of `[secrets]`.** Rotate it by putting the old key under `secrets.previous` by its ID, setting the new one with another `key_id`, and restarting: till seals everything again at the start, after which the old key can go. Lost, the providers' keys have to be entered again; nothing else is lost.
+
+`till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it.
 
 ## API
 
@@ -495,56 +484,30 @@ Errors carry a reason in domain `till.luminyra.dev`:
 
 ## Configuration
 
-TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIPE_SECRET_KEY`. See [deploy/till.toml](deploy/till.toml). Each of `[stripe]`, `[alipay]`, `[wechatpay]` and `[appstore]` is optional, but one is needed; a section that is set is checked whole, so partial credentials fail `till check` and the start.
+TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRETS_KEY`. See [deploy/till.toml](deploy/till.toml). It has what till needs to start; the rest is [set up in the console](#setting-till-up).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `apps[].id`, `keys`, `webhook`, `top_up` | | Each app: its ward ID, till keys, webhook and the top-ups users may start. |
-| `apps[].webhook.enabled`, `url`, `secrets`, `types` | off | The app's webhook. Off, nothing is sent to it and its URL and secrets are not checked; on, `url` must be http or https and each secret `whsec_` and base64 of at least 16 bytes. |
-| `apps[].plans[].id`, `name`, `stripe_price`, `trial_days`, `user_selectable` | | The app's plans: a recurring Stripe Price each, a trial of up to 730 days, and whether users may choose it. |
-| `apps[].plans[].appstore_products`, `apps[].packs[].appstore_products` | | The product IDs of App Store Connect that sell the plan, auto-renewable subscriptions, or the pack, consumables. A plan with them may leave `stripe_price` out. |
-| `apps[].appstore.bundle_id`, `apple_id`, `subscription_group` | | The app in the App Store: its bundle ID, its Apple ID, needed in production, and the subscription group of its plans' products. |
-| `apps[].packs[].id`, `name`, `amount`, `currency`, `credit`, `credit_currency`, `user_selectable` | | The app's credit packs: a price, the credit it buys, in `currency` or the app's own, and whether users may buy it. |
+| `secrets.key` or `key_file`, `key_id`, `previous` | , `1` | The key that seals the secrets in the database, base64 of 32 bytes, from `till keygen`; its ID; and the keys before it, by ID. Required. |
+| `channels.allow_networks` | none | Internal networks where providers and webhooks may be reached, such as `["10.1.2.3/32"]` of a fake. Every other address that is not public is refused. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
 | `ward.events.enabled`, `nats.url`, `stream`, `subject_prefix`, `group` | off, `nats://127.0.0.1:4222`, `WARD_EVENTS`, `ward.events`, `till` | Hear of [deleted customers](#deleted-customers) over NATS: ward's stream and its `nats.subject_prefix`, and the durable consumer that till's replicas share. NATS and the stream may come after till. |
-| `ward.secret_keys`, `ward.origin` | , `auth.issuer` | The apps' `sk_` secret keys at ward, by app ID, and ward's HTTP address, for [`till customer close`](#deleted-customers) alone. |
+| `ward.origin` | `auth.issuer` | ward's HTTP address, where till asks what its apps are, checks their keys and, with [`till customer close`](#deleted-customers), who was deleted. |
 | `ward.webhook.path`, `secrets`, `app_secrets` | `/hooks/ward`, , | Hear of them by ward's webhook, on the internal listener: the `whsec_` secrets of webhooks that take the events of every app, and those of each app's own, by its ID. Without a secret the path is not served. Subscribe it to `user.deleted` and `machine.deleted`. |
-| `stripe.secret_key`, `webhook_secrets` | | The account's key and the endpoint's signing secrets. Leave `[stripe]` out for a till without Stripe. |
-| `stripe.webhook_path` | `/stripe/webhook` | Where Stripe posts, on the HTTP listener. |
-| `stripe.api_version` | the account's | Pins `Stripe-Version`. |
-| `alipay.app_id`, `seller_id` | | The application on Alipay's open platform, which turns Alipay on, and the merchant's PID, `2088…`, which answers and notifications must name. |
-| `alipay.private_key` or `private_key_file` | | The application's RSA2 key, PEM or Alipay's bare base64. |
-| `alipay.public_key` or `public_key_file` | | Alipay's public key, in public-key mode. |
-| `alipay.app_cert_file`, `alipay_cert_file`, `root_cert_file` | | The application's certificate, Alipay's and Alipay's root, in certificate mode instead. |
-| `alipay.notify_url`, `notify_path` | , `/alipay/notify` | The public https URL of the path where Alipay posts. |
-| `alipay.return_url`, `gateway`, `flows`, `timeout` | , Alipay's, the cashiers, `30s` | Where customers go back once paid; `https://openapi-sandbox.dl.alipaydev.com/gateway.do` for the sandbox; `alipay_page`, `alipay_wap` and, only when listed, `alipay_app`, which the application must have signed up for. |
-| `alipay.bills.enabled` | off | Read Alipay's daily trade and account bills in the reconciliation. The application needs Alipay's bill product. |
-| `wechatpay.mch_id`, `app_id`, `jsapi_app_id` | | The merchant, which turns WeChat Pay on; the appid of Native and H5; that of JSAPI's official account, `app_id` by default. |
-| `wechatpay.mini_program_app_id`, `mobile_app_id` | | The appid of the Mini Program and of the mobile app; each turns its flow on. |
-| `wechatpay.merchant_serial`, `private_key` or `private_key_file`, `apiv3_key` | | The merchant's API certificate's serial number and key, and its APIv3 key of 32 bytes. |
-| `wechatpay.public_key_id`, `public_key` or `public_key_file` | | WeChat Pay's public key, `PUB_KEY_ID_…`. |
-| `wechatpay.platform_cert_file` | | WeChat Pay's platform certificates, instead or as well while moving to the public key. |
-| `wechatpay.notify_url`, `notify_path` | , `/wechatpay/notify` | The public https URL of the path where WeChat Pay posts, for payments and refunds. |
-| `wechatpay.flows`, `timeout` | all, `30s` | `wechat_native`, `wechat_h5`, `wechat_jsapi`, and `wechat_mini_program` and `wechat_app`, which need their app IDs. |
-| `wechatpay.bills.enabled` | off | Read WeChat Pay's daily trade and fund flow bills in the reconciliation. |
-| `appstore.issuer_id`, `key_id`, `private_key` or `private_key_file` | | The In-App Purchase key of App Store Connect, which turns [the App Store](#the-app-store) on, and its `.p8`. |
-| `appstore.environment` | `production` | `production` or `sandbox`: whose purchases the till takes. |
-| `appstore.notify_path`, `timeout` | `/appstore/notify`, `30s` | Where Apple posts its notifications, on the HTTP listener. |
-| `appstore.ocsp_disabled` | off | Do not ask `http://ocsp.apple.com` whether Apple's certificates are revoked, for a till that cannot reach it. |
-| `appstore.base_url`, `root_cert_file` | | For tests alone: the fake's API and its root certificate, instead of Apple's. |
 | `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
-| `admin.console_app` | | The ID in ward of the [web console](#the-web-console)'s app, not one of `apps`. Turns the admin API on; needs `auth.issuer`. |
-| `admin.admin_roles`, `viewer_roles` | `["till.admin"]`, `["till.viewer"]` | The roles in that app that may change things, and those that may only read. |
+| `admin.console_app` | | The ID in ward of the [web console](#the-web-console)'s app, not one that till serves. Turns the admin API on; needs `auth.issuer`. |
+| `admin.admin_roles`, `settings_roles`, `viewer_roles` | `["till.admin"]`, `["till.settings"]`, `["till.viewer"]` | The roles in that app that may refund, grant and cancel; that may change the providers, the apps and what they sell; and that may only read. |
 | `admin.addr`, `cors_origins` | `:8081`, | The admin API's listener, and the origins the console is served from. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
 | `payments.hold_timeout` | `1h` | Default lifetime of a credit hold. |
 | `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation, in UTC. |
 | `database.url` | | PostgreSQL. |
 | `events.enabled`, `nats.url`, `subject_prefix`, `stream` | off, , `till.events`, `TILL_EVENTS` | Events to NATS. |
-| `webhooks.timeout`, `lifetime`, `allow_private_networks` | `15s`, `72h`, off | Delivery of the apps' webhooks. |
+| `webhooks.timeout`, `lifetime` | `15s`, `72h` | Delivery of the apps' webhooks. |
 | `push.enabled`, `service`, `routes_bucket`, `prefix` | off, `16`, `moor_routes`, `im.push` | Pushes through pier: its command service, routes bucket and `nats.push_prefix`. |
 | `push.nats.url`, `queue`, `timeout` | `nats://127.0.0.1:4222`, `1024`, `5s` | pier's NATS, connected in the background; pushes waiting, and the time for one. |
+| `http.public_url` | | till's https address on the internet, under which the providers post: `/stripe/webhook`, `/alipay/notify`, `/wechatpay/notify` and `/appstore/notify`. Alipay and WeChat Pay need it. |
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 | `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
@@ -556,7 +519,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 - **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
 - **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.closures`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
 - **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
-- **Keys.** Rotate a till key by listing the new one next to the old, then removing the old. Rotate Stripe's webhook secret by listing both. WeChat Pay's platform certificates and public key may be set together while moving from one to the other.
+- **Keys.** Rotate a till key by creating the new one in the console, giving it to the backend and revoking the old. For the rest see [Setting till up](#setting-till-up).
 
 ## Limitations
 
@@ -570,9 +533,9 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_STRIP
 - Of WeChat Pay's accounts the bills are of the basic one; bills in its old format, without 应结订单金额, are refused. Coupons that the merchant pays for are reported, not posted, and so is what orders that are not till's cost.
 - When ward deletes a customer, till cannot end their subscription in the App Store; it tells the app each time Apple charges them. ward disabling a user changes nothing in till.
 - Subscriptions have one plan each, of quantity one; no metered or tiered prices, coupons or taxes from till. A trial collects no card up front.
-- Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or `stripe.api_version` pinning one.
+- Subscriptions need a Stripe API version from 2025-03-31 (basil) on, as an account's default is today, or an API version set for the provider in the console.
 - Fees of payments settled in another currency are reported, not posted.
-- The console searches by whole IDs, customers' credit by the start of the customer's ID, and has no export. It does not answer disputes, post to the ledger or change the configuration. A grant from it is promotional and of at most 1,000,000,000 of the currency's smallest unit; what a grant gave cannot be taken back there. It runs a day again that is over and at most 400 days old.
+- The console searches by whole IDs, customers' credit by the start of the customer's ID, and has no export. It does not answer disputes or post to the ledger. A grant from it is promotional and of at most 1,000,000,000 of the currency's smallest unit; what a grant gave cannot be taken back there. It runs a day again that is over and at most 400 days old.
 - Disputes from before till kept them appear once Stripe sends an event of theirs or the day their money was withdrawn is reconciled again. Alipay's and WeChat Pay's complaints are not read.
 - The audit log covers what operators do in the console, not calls with till keys or the internal listener. It grows forever; till deletes nothing of it.
 - A user's access token names one app; a user tops up and spends in that app only.
@@ -599,7 +562,7 @@ The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Strip
 ```sh
 go run ./cmd/china-fake -addr :12112 -public-url http://127.0.0.1:12112 \
   -keys-dir ./china-fake -till-url http://127.0.0.1:8080
-cat ./china-fake/till.toml >> till.toml     # [alipay] and [wechatpay], pointed at the fake
+cat ./china-fake/till.toml                  # what to enter for Alipay and WeChat Pay, or to import
 docker build -f Dockerfile --target china-fake ..   # its image, from the workspace root
 ```
 
@@ -625,7 +588,7 @@ When a trade is paid it posts the signed notification the provider would, `TRADE
 go run ./cmd/appstore-fake -addr :12113 -public-url http://127.0.0.1:12113 -keys-dir ./appstore-fake \
   -notify-url http://127.0.0.1:8080/appstore/notify \
   -product points.100=1990:USD -product pro.month=9990:USD:720h -product max.month=19990:USD:720h
-cat ./appstore-fake/till.toml >> till.toml     # [appstore], pointed at the fake; it says what the app needs
+cat ./appstore-fake/till.toml               # what to enter for the App Store, or to import; it says what the app needs
 docker build -f Dockerfile --target appstore-fake ..   # its image, from the workspace root
 ```
 
@@ -649,7 +612,8 @@ Each change posts its signed notification to `-notify-url` half a second later, 
 go run ./cmd/stripe-fake -addr :12111 -public-url http://127.0.0.1:12111 \
   -webhook-url http://127.0.0.1:8080/stripe/webhook -webhook-secret whsec_local \
   -price price_pro=1500:usd:month
-# till.toml: stripe = { base_url = "http://127.0.0.1:12111", secret_key = "sk_test_fake", webhook_secrets = ["whsec_local"] }
+# In the console: secret key sk_test_fake, signing secret whsec_local, API address http://127.0.0.1:12111,
+# with channels.allow_networks = ["127.0.0.0/8"] in till.toml
 docker build -f Dockerfile --target stripe-fake ..   # its image, from the workspace root
 ```
 

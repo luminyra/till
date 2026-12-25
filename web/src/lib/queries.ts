@@ -1,7 +1,7 @@
 import type { Cursor } from "@luminyra/console/data-table/data-table";
 import { infiniteQueryOptions, queryOptions, useInfiniteQuery } from "@tanstack/react-query";
 
-import { api, type AuditEvent, type CreditAccount, type CreditCustomer, type CreditEntry, type CreditTotal, type Dispute, enc, type LedgerAccount, type LedgerEntry, type Overview, type Payment, type PaymentDetail, type Query, type ReconciledDay, type Subscription, type SubscriptionDetail } from "@/lib/api";
+import { api, appPath, type AppRow, type AppSettings, type AuditEvent, type CreditAccount, type CreditCustomer, type CreditEntry, type CreditTotal, type Dispute, enc, type LedgerAccount, type LedgerEntry, type Overview, type Payment, type PaymentDetail, type PriceCheck, type Provider, providerPath, type ProviderVersion, type Query, type ReconciledDay, type Subscription, type SubscriptionDetail } from "@/lib/api";
 import { qk } from "@/lib/query-keys";
 
 // How many rows a page of a table has, which is one page of the API.
@@ -86,3 +86,10 @@ export const ledgerAccountsQuery = queryOptions({ queryKey: qk.ledgerAccounts(),
 export const ledgerEntriesQuery = (account: string) => pages<LedgerEntry>(qk.ledgerEntries(account), "/v1/ledger/entries", "entries", { account });
 
 export const auditQuery = (filter: Record<string, string | undefined>) => pages<AuditEvent>(qk.audit(filter), "/v1/audit", "events", filter);
+
+export const providersQuery = queryOptions({ queryKey: qk.providers(), queryFn: () => api.get<{ providers: Provider[] }>("/v1/providers").then((r) => r.providers) });
+export const providerVersionsQuery = (provider: string) => queryOptions({ queryKey: qk.providerVersions(provider), queryFn: () => api.get<{ versions: ProviderVersion[] }>(providerPath(provider, "/versions")).then((r) => r.versions) });
+export const appsQuery = queryOptions({ queryKey: qk.apps(), queryFn: () => api.get<{ apps: AppRow[] }>("/v1/apps").then((r) => r.apps) });
+export const appSettingsQuery = (app: string) => queryOptions({ queryKey: qk.appSettings(app), queryFn: () => api.get<AppSettings>(appPath(app)) });
+// Stripe is asked only when an operator wants to know.
+export const priceChecksQuery = (app: string) => queryOptions({ queryKey: qk.priceChecks(app), queryFn: () => api.get<{ prices: PriceCheck[] }>(appPath(app, "/prices")).then((r) => r.prices), enabled: false, retry: false, gcTime: 0 });

@@ -51,6 +51,10 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute, path: "/reconciliation/$day", component: lazyRouteComponent(() => import("@/features/reconciliation/day-detail"), "DayDetail") }),
   createRoute({ getParentRoute, path: "/ledger", component: lazyRouteComponent(() => import("@/features/ledger"), "Ledger") }),
   createRoute({ getParentRoute, path: "/ledger/$account", component: lazyRouteComponent(() => import("@/features/ledger/account-detail"), "AccountDetail") }),
+  createRoute({ getParentRoute, path: "/apps", component: lazyRouteComponent(() => import("@/features/apps"), "Apps") }),
+  createRoute({ getParentRoute, path: "/apps/$id", component: lazyRouteComponent(() => import("@/features/apps/app-detail"), "AppDetailPage") }),
+  createRoute({ getParentRoute, path: "/providers", component: lazyRouteComponent(() => import("@/features/providers"), "Providers") }),
+  createRoute({ getParentRoute, path: "/providers/$provider", component: lazyRouteComponent(() => import("@/features/providers/provider-detail"), "ProviderDetailPage") }),
   createRoute({
     getParentRoute,
     path: "/audit",

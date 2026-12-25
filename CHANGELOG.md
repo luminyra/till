@@ -33,6 +33,140 @@ UPDATE cask_migrations SET checksum = 'ee825ee5b08ed8f486a49141852a5bd4b5de47ad2
 COMMIT;
 ```
 
+From a till of `main` that has `customer_closures` already, or after the SQL above, move the providers and apps into the database. **till no longer takes `[[apps]]`, `[stripe]`, `[alipay]`, `[wechatpay]`, `[appstore]`, `ward.secret_keys` and `webhooks.allow_private_networks`.**
+
+1. Stop till, and back up the database and `till.toml`.
+2. Run the SQL below. It only adds tables.
+3. Keep the old file as `old.toml`. In the new `till.toml`, leave those settings out, and set `secrets.key` or `secrets.key_file` with what `till keygen` prints, `http.public_url`, and, for fakes or internal webhooks, `channels.allow_networks`.
+4. `till import old.toml -config till.toml` asks the providers whose accounts the keys are of, and says what it would move. The providers, also fakes, have to be up. Run it again with `-yes`. It moves all or nothing, once.
+5. Start till. Backends keep their `till_sk_` keys.
+6. In ward, add the role `till.settings` to the console's app, and give it to those who may change the settings.
+
+```sql
+BEGIN;
+
+CREATE TABLE apps (
+  app_id     TEXT PRIMARY KEY,
+  enabled    BOOLEAN NOT NULL DEFAULT true,
+  settings   JSONB NOT NULL DEFAULT '{}',
+  secrets    TEXT NOT NULL DEFAULT '',
+  hints      JSONB NOT NULL DEFAULT '{}',
+  revision   BIGINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE app_keys (
+  id         TEXT PRIMARY KEY,
+  app_id     TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  digest     TEXT NOT NULL UNIQUE,
+  hint       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX app_keys_app ON app_keys (app_id, created_at, id);
+
+CREATE TABLE channels (
+  provider   TEXT PRIMARY KEY,
+  enabled    BOOLEAN NOT NULL,
+  live       INTEGER NOT NULL,
+  latest     INTEGER NOT NULL,
+  revision   BIGINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE channel_versions (
+  provider   TEXT NOT NULL REFERENCES channels (provider) ON DELETE CASCADE,
+  version    INTEGER NOT NULL,
+  settings   JSONB NOT NULL DEFAULT '{}',
+  secrets    TEXT NOT NULL DEFAULT '',
+  hints      JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (provider, version)
+);
+
+CREATE TABLE provider_accounts (
+  provider  TEXT PRIMARY KEY,
+  account   TEXT NOT NULL,
+  live      BOOLEAN NOT NULL,
+  simulated BOOLEAN NOT NULL,
+  name      TEXT NOT NULL DEFAULT '',
+  used      BOOLEAN NOT NULL DEFAULT false,
+  bound_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE plans (
+  app_id          TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+  id              TEXT NOT NULL,
+  name            TEXT NOT NULL DEFAULT '',
+  trial_days      INTEGER NOT NULL DEFAULT 0,
+  user_selectable BOOLEAN NOT NULL DEFAULT false,
+  on_sale         BOOLEAN NOT NULL DEFAULT true,
+  revision        BIGINT NOT NULL DEFAULT 1,
+  created_at      TIMESTAMPTZ NOT NULL,
+  updated_at      TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (app_id, id)
+);
+
+CREATE TABLE plan_prices (
+  app_id             TEXT NOT NULL,
+  plan_id            TEXT NOT NULL,
+  version            INTEGER NOT NULL,
+  stripe_price       TEXT NOT NULL DEFAULT '',
+  amount             BIGINT NOT NULL DEFAULT 0,
+  currency           TEXT NOT NULL DEFAULT '',
+  bill_interval      TEXT NOT NULL DEFAULT '',
+  interval_count     INTEGER NOT NULL DEFAULT 0,
+  app_store_products JSONB NOT NULL DEFAULT '[]',
+  created_at         TIMESTAMPTZ NOT NULL,
+  created_by         TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (app_id, plan_id, version),
+  FOREIGN KEY (app_id, plan_id) REFERENCES plans (app_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE packs (
+  app_id          TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+  id              TEXT NOT NULL,
+  name            TEXT NOT NULL DEFAULT '',
+  user_selectable BOOLEAN NOT NULL DEFAULT false,
+  on_sale         BOOLEAN NOT NULL DEFAULT true,
+  revision        BIGINT NOT NULL DEFAULT 1,
+  created_at      TIMESTAMPTZ NOT NULL,
+  updated_at      TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (app_id, id)
+);
+
+CREATE TABLE pack_prices (
+  app_id             TEXT NOT NULL,
+  pack_id            TEXT NOT NULL,
+  version            INTEGER NOT NULL,
+  amount             BIGINT NOT NULL CHECK (amount > 0),
+  currency           TEXT NOT NULL,
+  credit             BIGINT NOT NULL CHECK (credit > 0),
+  credit_currency    TEXT NOT NULL,
+  app_store_products JSONB NOT NULL DEFAULT '[]',
+  created_at         TIMESTAMPTZ NOT NULL,
+  created_by         TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (app_id, pack_id, version),
+  FOREIGN KEY (app_id, pack_id) REFERENCES packs (app_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE settings_revision (
+  id       BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+  revision BIGINT NOT NULL
+);
+INSERT INTO settings_revision (revision) VALUES (1);
+
+UPDATE cask_migrations SET checksum = 'ade158820d61285e08e76baed2bc8dc1af92abe8ade928b37cc4f284959d089f' WHERE version = 1;
+
+COMMIT;
+```
+
+**Going back** from that needs the backup of the database and the old `till.toml`.
+
 **Going back to 0.13.0.** It refuses to start on the upgraded database. Restore the backup, or, to keep what happened since, stop till and put the old checksum back; the new table may stay:
 
 ```sql
@@ -46,6 +180,10 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 ### Added
 
 - The console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages, a card for bridge's first page, and what till knows of one customer. By itself it works as before.
+- **The payment providers, the apps, their plans and packs are set up in the console,** and kept in the database: see [Setting till up](README.md#setting-till-up). A change holds for every replica within about a second, without a restart. Provider secrets are sealed with the key of `[secrets]` and never shown again. till asks a provider whose account a key is of, and whether money moves, before it saves it. A provider stays with the account that payments are recorded at, and test accounts are never mixed with live ones. Every save is a version that can be restored.
+- Another price of a plan or a pack is a new version: subscriptions keep the price they have, and what was paid for in the App Store credits what it did at the time. Plans and packs can be taken off sale. The console compares the plans with their prices at Stripe.
+- The role `till.settings`, `admin.settings_roles`, may change these settings. It is apart from `till.admin`, which refunds and grants credit.
+- `till import` moves the settings of an old configuration file into the database, `till keygen` makes a key for `[secrets]`, and `till test-data delete` empties a till that took no real money before it goes live.
 - The console says on every page which providers take no real money: those with a test key, a sandbox or a fake. `GET /v1/me` of the admin API lists them as `test_providers`, and till warns of them when it starts.
 - `examples/checkout`, a shop to try paying in from a browser, in front of the fakes, for people who have the operators' role in ward.
 - The fakes of Stripe, of Alipay and WeChat Pay, and of the App Store keep what they know in the file of `-state`, so that a payment can still be refunded after a restart. Without it, they forget as before.
@@ -60,6 +198,9 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Changed
 
+- The callbacks are at `/stripe/webhook`, `/alipay/notify`, `/wechatpay/notify` and `/appstore/notify`, and can no longer be moved. Alipay and WeChat Pay are told to post there under `http.public_url`.
+- Providers and webhooks at internal addresses are refused but for the networks in `channels.allow_networks`.
+- `till check` asks the providers and Stripe about what is in the database. `till key` is gone: the console makes the keys of backends.
 - **Breaking:** events have the body of Luminyra's other services, `{"type","timestamp","data"}` with `data.appId` and `data.userId`, on NATS and in webhooks, and names in camel case: see [event/CHANGELOG.md](event/CHANGELOG.md). Replace till and what receives its events together, once `till_events` and `till_webhooks` hold nothing that waits: what was queued before goes out with the old body.
 - The SDK takes no event without `data.appId`, such as one of a till up to v0.13.0 with its other body: it fails, so that till or the broker sends it again, and says so in the log. It would have come without its customer and plan.
 - Events on NATS say their `content-type`. An app whose ID has a dot, or another character that is no letter, digit, `-` or `_`, gets its events on a subject with that character as `%XX`.

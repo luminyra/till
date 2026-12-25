@@ -2,6 +2,7 @@ import type { ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 
 import type { AuditEvent, CreditAccount, CreditCustomer, CreditEntry, Dispute, Invoice, LedgerAccount, LedgerEntry, Me, Overview, Payment, PaymentDetail, ReconciledDay, Subscription } from "../src/lib/api.ts";
+import { settingsAnswer } from "./settings.ts";
 
 // mock answers as till's admin API does, with made-up data, for looking at
 // the console without a till or a ward. Changes are accepted and forgotten.
@@ -18,7 +19,7 @@ const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394";
 const wardApps = (url: URL) => ({ apps: [{ app_id: shop, name: "山隅书店" }, { app_id: notes, name: "Fieldnotes" }].filter((a) => url.searchParams.getAll("app_id").includes(a.app_id)).map((a) => ({ ...a, icon_url: `${url.origin}/oauth2/apps/${a.app_id}/icon/look/128.png` })) });
 const wardIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f766e"/><path d="M12 20l18 5v24l-18-5zM52 20l-18 5v24l18-5z" fill="#fff"/></svg>';
 
-const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", apps: [shop, notes], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"], test_providers: ["alipay", "wechatpay"] };
+const me: Me = { id: "usr_linxia", name: "林夏", role: "admin", settings: true, apps: [shop, notes], currencies: ["USD", "JPY", "KRW", "UGX", "CNY", "PTS"], test_providers: ["alipay", "stripe", "wechatpay"] };
 
 const payment = (n: number, currency: string, amount: number, status: string, rest: Partial<Payment> = {}): Payment => ({
   id: `pay_01kd4x7m${String(n).padStart(4, "0")}q8r2v5w9z3`, app: n % 3 === 2 ? notes : shop, customer_id: `customer-${1040 + n * 7}`, purpose: "order", provider: "stripe", flow: "payment_intent", status, amount, currency,
@@ -149,6 +150,8 @@ function answer(method: string, url: URL): unknown {
   const p = decodeURIComponent(url.pathname).replace(/^\/v1/, "");
   const q = url.searchParams;
   const matches = (x: object) => [...q].every(([k, v]) => k.startsWith("page_") || !(k in x) || String((x as Record<string, unknown>)[k]) === v);
+  const set = settingsAnswer(method, p, shop, notes);
+  if (set !== undefined) return set;
   if (method !== "GET") return {};
   if (p === "/overview") return overview(Number(q.get("days") ?? 30), q.get("app") ?? "");
   if (p === "/payments") return search(q);
@@ -189,7 +192,7 @@ export const api: Connect.NextHandleFunction = (req, res, next) => {
   if (!rest) return next();
   url.pathname = rest;
   if (state === "denied") return json(res, { code: "TILL_ROLE_REQUIRED", message: "no role in the console" }, 403);
-  if (rest === "/v1/me") return json(res, state === "viewer" ? { ...me, role: "viewer" } : state === "old" ? { ...me, test_providers: undefined } : me);
+  if (rest === "/v1/me") return json(res, state === "viewer" ? { ...me, role: "viewer", settings: false } : state === "old" ? { ...me, test_providers: undefined } : me);
   if (state === "slow") return;
   if (state === "error") return json(res, { code: "TILL_INTERNAL", message: "internal error" }, 500);
   const found = answer(req.method ?? "GET", url);
