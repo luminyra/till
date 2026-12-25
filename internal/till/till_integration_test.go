@@ -134,6 +134,7 @@ type app struct {
 	hooks    *receiver
 	db       *cask.DB
 	cfg      till.Config
+	logs     func() string
 }
 
 // start runs till with a database of its own, and with the variables of more
@@ -245,7 +246,11 @@ stripe = { secret_key = %q, webhook_secrets = [%q, "whsec_old"], base_url = %q }
 		admin: "http://" + addrs["admin"].String(),
 		conn:  conn, payments: paymentv1.NewPaymentServiceClient(conn), credits: paymentv1.NewCreditServiceClient(conn),
 		subs:   paymentv1.NewSubscriptionServiceClient(conn),
-		tokens: tokens, keys: ring, jwks: jwks, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg}
+		tokens: tokens, keys: ring, jwks: jwks, gateway: gateway, nats: natsURL, hooks: hooks, db: db, cfg: cfg, logs: func() string {
+			logMu.Lock()
+			defer logMu.Unlock()
+			return logs.String()
+		}}
 }
 
 // masterKey seals the secrets in the databases of the tests.
