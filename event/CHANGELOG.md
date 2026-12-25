@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the body is the one of Luminyra's other services, `{"type","timestamp","data"}`, and `Message` is `envelope.Message`. The app is `data.appId`, before `app`, the customer is also `data.userId`, and `timestamp` was `time`. The ID is no longer in the body: it is the `webhook-id` header or dove's message ID, which `Decode` takes.
+- **Breaking:** names are in camel case, those of till's API: `customerId` for `customer_id`, `createTime` for `created_at`, `succeedTime`, `cancelTime`, `paidTime` and `nextAttemptTime` for `succeeded_at`, `canceled_at`, `paid_at` and `next_attempt_at`. The Go fields follow: `CreateTime` for `CreatedAt`.
+- The subject of an app whose ID has characters other than letters, digits, `-` and `_` has them as `%XX`: `till.events.shop%2Eeu.payment.succeeded`. The filter of the app `shop` no longer takes the events of `shop.eu`.
+- A body without a type is malformed.
+
 ## [0.2.0] - 2026-12-24
 
 Released as `event/v0.2.0`.
