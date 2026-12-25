@@ -16,6 +16,7 @@ import (
 
 	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
 )
 
@@ -316,7 +317,7 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 	if cs.Subscription != "" {
 		ss, err := s.use(ctx).Stripe.Subscription(ctx, cs.Subscription)
 		if err != nil {
-			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %v", sub.ID(), err)
+			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription of %s: %w", sub.ID(), err)
 		}
 		return s.applySubscription(ctx, ss, nil)
 	}
@@ -330,9 +331,9 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 	case sub.Provider == domain.AppStore:
 		return s.syncAppStoreSubscription(ctx, sub.App, sub.AppStoreOriginal, nil)
 	case s.use(ctx).Stripe == nil:
-		return sub, domain.Fail(domain.ErrUnsupported, "", "subscription %s of Stripe without Stripe", sub.ID())
+		return sub, s.billing(ctx)
 	case sub.Status == domain.SubPending && sub.StripeCheckoutSession == "":
-		return s.submitSubscription(ctx, sub)
+		return s.submitSubscription(ctx, sub, true)
 	case sub.StripeSubscription != "":
 		ss, err := s.use(ctx).Stripe.Subscription(ctx, sub.StripeSubscription)
 		if err != nil {
@@ -355,33 +356,34 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit int) (int, error) {
 	var errs []error
 	n := 0
-	abandoned, err := s.store.SubscriptionsAbandoned(ctx, now.Add(-s.cfg.AbandonAfter), limit)
+	abandoned, err := s.store.SubscriptionsAbandoned(ctx, now.Add(-s.cfg.AbandonAfter), now.Add(-s.cfg.PollAfter), limit)
 	if err != nil {
 		return 0, err
 	}
 	for _, sub := range abandoned {
-		n++
-		if _, err := s.endPending(ctx, sub, nil); err != nil {
-			errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
 		}
+		n++
+		errs = append(errs, s.looked(ctx, store.LookedSubscription, sub.ID(), sub.Provider, s.abandon(ctx, sub)))
 	}
 	due, err := s.store.SubscriptionsToCheck(ctx, now.Add(-s.cfg.PollAfter), now, limit)
 	if err != nil {
 		return n, err
 	}
 	for _, sub := range due {
+		if ctx.Err() != nil {
+			break
+		}
 		n++
 		_, err := s.refreshSubscription(ctx, sub)
 		switch {
 		case errors.Is(err, domain.ErrUnsupported), sub.Provider == domain.AppStore && err != nil && !temporary(err):
 			s.log.WarnContext(ctx, "subscription not read from its provider", slog.String("subscription", sub.ID()),
 				slog.String("provider", string(sub.Provider)), slog.Any("error", err))
-			// Look at the others first the next time.
-			if err := s.store.SubscriptionLooked(ctx, sub.ID(), now); err != nil {
-				errs = append(errs, err)
-			}
+			_ = s.looked(ctx, store.LookedSubscription, sub.ID(), sub.Provider, err)
 		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrCustomerDeleted):
-			errs = append(errs, err)
+			errs = append(errs, s.looked(ctx, store.LookedSubscription, sub.ID(), sub.Provider, err))
 		}
 	}
 	if s.use(ctx).Stripe == nil {
@@ -392,12 +394,28 @@ func (s *Service) checkSubscriptions(ctx context.Context, now time.Time, limit i
 		return n, err
 	}
 	for _, inv := range invoices {
-		n++
-		if err := s.handleInvoice(ctx, inv.StripeInvoice); err != nil {
-			errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
 		}
+		n++
+		errs = append(errs, s.looked(ctx, store.LookedInvoice, inv.ID, domain.Stripe, s.handleInvoice(ctx, inv.StripeInvoice)))
 	}
 	return n, errors.Join(errs...)
+}
+
+// abandon ends a subscription that has waited for Stripe for too long, unless
+// Stripe has it after all.
+func (s *Service) abandon(ctx context.Context, sub domain.Subscription) error {
+	if s.use(ctx).Stripe == nil && s.use(ctx).Unusable[domain.Stripe] {
+		return s.billing(ctx)
+	}
+	if s.use(ctx).Stripe != nil {
+		if _, ok, err := s.findSubscription(ctx, sub); ok || err != nil {
+			return err
+		}
+	}
+	_, err := s.endPending(ctx, sub, nil)
+	return err
 }
 
 // trialEnding applies the subscription that Stripe warns ends its trial

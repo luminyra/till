@@ -99,6 +99,14 @@ func (s *Service) UpdateApp(ctx context.Context, op Operator, c UpdateApp) error
 		if a.Revision != c.Revision {
 			return nil, domain.ErrSettingsChanged
 		}
+		if a.Err != nil {
+			// What may be shown of the secrets may have been lost too.
+			if secrets, err := OpenApp(s.Secrets, a); err != nil {
+				a.Secrets = stored.Values{}
+			} else if err := s.seal(&a, secrets); err != nil {
+				return nil, err
+			}
+		}
 		next := c.AppSettings
 		next.WebhookOldUntil = a.WebhookOldUntil
 		if err := s.checkApp(ctx, &next, a, all); err != nil {
@@ -115,7 +123,7 @@ func (s *Service) UpdateApp(ctx context.Context, op Operator, c UpdateApp) error
 			"webhook_url":        a.WebhookURL != next.WebhookURL,
 			"webhook_types":      !slices.Equal(a.WebhookTypes, next.WebhookTypes),
 		})
-		if len(fields) == 0 {
+		if len(fields) == 0 && a.Err == nil {
 			return nil, nil
 		}
 		a.Enabled, a.AppSettings = c.Enabled, next
@@ -258,6 +266,10 @@ func (s *Service) seal(a *App, secrets AppSecrets) error {
 	return err
 }
 
+// errUnread keeps the settings of an app that cannot be read from being written
+// over with none by a change of something else.
+var errUnread = domain.Fail(domain.ErrInvalid, "The settings of this app cannot be read. Save them again first.", "the settings of the app are not readable")
+
 // SetWardKey sets the key with which till asks ward who was deleted, or removes
 // it when key is empty.
 func (s *Service) SetWardKey(ctx context.Context, op Operator, app, key string) error {
@@ -269,6 +281,9 @@ func (s *Service) SetWardKey(ctx context.Context, op Operator, app, key string) 
 		a, err := all.App(app)
 		if err != nil {
 			return nil, err
+		}
+		if a.Err != nil {
+			return nil, errUnread
 		}
 		if key != "" && s.Ward != nil {
 			ok, err := s.Ward.CheckKey(ctx, app, key)
@@ -302,6 +317,9 @@ func (s *Service) RotateWebhookSecret(ctx context.Context, op Operator, app stri
 		a, err := all.App(app)
 		if err != nil {
 			return nil, err
+		}
+		if a.Err != nil {
+			return nil, errUnread
 		}
 		secrets, _ := OpenApp(s.Secrets, a)
 		before := secrets.WebhookSecret

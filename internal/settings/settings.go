@@ -15,6 +15,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -65,6 +66,9 @@ type Configured struct {
 	Channel
 	Version Version
 	Account Account
+	// Err is ErrUnreadable for one whose stored settings cannot be read, which
+	// has none here.
+	Err error
 }
 
 // Account is the merchant's account that a provider is set up with.
@@ -90,6 +94,9 @@ type App struct {
 	// Revision counts the changes, from 1.
 	Revision               int64
 	CreateTime, UpdateTime time.Time
+	// Err is ErrUnreadable for one whose stored settings cannot be read, which
+	// has none here.
+	Err error
 }
 
 // AppBinding is what the secrets of an app are sealed with.
@@ -165,6 +172,9 @@ type PlanPrice struct {
 	AppStoreProducts []string
 	CreateTime       time.Time
 	CreatedBy        string
+	// Err is ErrUnreadable when the products in the App Store cannot be read,
+	// and are left out here.
+	Err error
 }
 
 // Pack is a credit pack of an app with all it has been sold as.
@@ -188,6 +198,7 @@ type PackPrice struct {
 	AppStoreProducts []string
 	CreateTime       time.Time
 	CreatedBy        string
+	Err              error // as a PlanPrice's.
 }
 
 // Everything is all that till works with.
@@ -231,6 +242,8 @@ type Store interface {
 	Billed(ctx context.Context, app string) (map[string]int64, error)
 	// ProvidersUsed lists the providers that something is recorded with.
 	ProvidersUsed(ctx context.Context) ([]domain.Provider, error)
+	// Samples returns a few things that are recorded with a provider.
+	Samples(ctx context.Context, p domain.Provider) ([]Sample, error)
 
 	SaveApp(ctx context.Context, a App) error
 	// DeleteApp deletes an app with its keys, plans and packs.
@@ -251,6 +264,21 @@ type Store interface {
 	// PlanUsed and PackUsed report whether anybody bought it.
 	PlanUsed(ctx context.Context, app, id string) (bool, error)
 	PackUsed(ctx context.Context, app, id string) (bool, error)
+}
+
+// ErrUnreadable is that the settings of a provider or an app are not in the
+// database as till writes them. They have to be entered again. Those of the
+// others are not affected.
+var ErrUnreadable = errors.New("what is stored cannot be read")
+
+// Sample is a payment or a subscription that is recorded with a provider.
+type Sample struct {
+	// ID is till's, and Trade the App Store's transaction.
+	ID                  string `db:"id"`
+	App                 string `db:"app"`
+	StripePaymentIntent string `db:"stripe_payment_intent"`
+	StripeSubscription  string `db:"stripe_subscription"`
+	Trade               string `db:"provider_trade"`
 }
 
 // Open is how much goes on that a change of the settings concerns.

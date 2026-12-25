@@ -92,10 +92,10 @@ func TestCustomerPages(t *testing.T) {
 			t.Errorf("query %v", q)
 		}
 		if q.Get("starting_after") == "" {
-			_, _ = w.Write([]byte(`{"data":[{"id":"x_1"},{"id":"x_2"}],"has_more":true}`))
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"x_1"},{"id":"x_2"}],"has_more":true}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":[{"id":"x_3"}],"has_more":false}`))
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"x_3"}],"has_more":false}`))
 	}))
 	defer srv.Close()
 	c, err := stripe.New(stripe.Config{SecretKey: "sk_test_x", BaseURL: srv.URL})

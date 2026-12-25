@@ -31,6 +31,7 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 	if err := r.Validate(); err != nil {
 		return domain.Subscription{}, err
 	}
+	again := true
 	sub, err := s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
@@ -45,8 +46,10 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 		if sub.TrialDays == 0 {
 			sub.TrialDays = cmp.Or(plan.TrialDays, -1)
 		}
+		again = false
 		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub}); errors.Is(err, cask.ErrConflict) {
 			// Another request with the key won the race.
+			again = true
 			sub, err = s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)
 		}
 		if err != nil {
@@ -59,7 +62,7 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 		return domain.Subscription{}, domain.Fail(domain.ErrConflict, "", "subscription %s under key %s", sub.ID(), r.IdempotencyKey)
 	}
 	if sub.Status == domain.SubPending {
-		return s.submitSubscription(ctx, sub)
+		return s.submitSubscription(ctx, sub, again)
 	}
 	return sub, nil
 }

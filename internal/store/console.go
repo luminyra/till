@@ -190,16 +190,30 @@ type Attention struct {
 	OpenDisputes   int64 `db:"open_disputes" json:"open_disputes"`
 	PendingRefunds int64 `db:"pending_refunds" json:"pending_refunds"`
 	PastDue        int64 `db:"past_due" json:"past_due"`
+	// DisputesDue are the open disputes that wait for evidence which is due
+	// soon.
+	DisputesDue int64 `db:"disputes_due" json:"disputes_due"`
+	// Closures are the deleted customers who may still be charged, and wait for
+	// a person.
+	Closures int64 `db:"closures" json:"closures"`
 }
 
-// Attention counts the open disputes, the refunds pending and the
-// subscriptions whose payment is overdue, of an app or of all.
-func (s *Store) Attention(ctx context.Context, app string) (Attention, error) {
+// disputeSoon is how long before its evidence is due a dispute counts as due
+// soon.
+const disputeSoon = 72 * time.Hour
+
+// Attention counts the open disputes, the refunds pending, the subscriptions
+// whose payment is overdue and the deleted customers who wait for a person, of an
+// app or of all.
+func (s *Store) Attention(ctx context.Context, app string, now time.Time) (Attention, error) {
 	a, err := s.db.Get[Attention](ctx, `SELECT
 		(SELECT COUNT(*) FROM disputes WHERE status NOT IN ('won', 'lost', 'warning_closed', 'prevented') AND (@app = '' OR app = @app)) AS open_disputes,
 		(SELECT COUNT(*) FROM refunds WHERE status = 'pending' AND (@app = '' OR app = @app)) AS pending_refunds,
-		(SELECT COUNT(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid') AND (@app = '' OR app = @app)) AS past_due`,
-		cask.Args{"app": app})
+		(SELECT COUNT(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid') AND (@app = '' OR app = @app)) AS past_due,
+		(SELECT COUNT(*) FROM disputes WHERE status IN ('needs_response', 'warning_needs_response')
+			AND due_at > @now AND due_at < @soon AND (@app = '' OR app = @app)) AS disputes_due,
+		(SELECT COUNT(*) FROM customer_closures WHERE settled_at IS NULL AND review_since IS NOT NULL AND (@app = '' OR app = @app)) AS closures`,
+		cask.Args{"app": app, "now": now, "soon": now.Add(disputeSoon)})
 	return a, errs.Wrap(err, "till: count what is open")
 }
 

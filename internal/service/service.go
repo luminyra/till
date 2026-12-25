@@ -238,6 +238,10 @@ func (s *Service) openCurrency(ctx context.Context, currency string) error {
 	return nil
 }
 
+// LedgerEmptied has the merchant accounts be opened again, for when the ledger
+// may have been emptied under this process.
+func (s *Service) LedgerEmptied() { s.opened.Clear() }
+
 // CreatePayment starts a payment, or returns the one the idempotency key
 // started.
 func (s *Service) CreatePayment(ctx context.Context, c Caller, r domain.PaymentRequest) (domain.Payment, error) {
@@ -340,8 +344,9 @@ func (s *Service) refuseClosed(ctx context.Context, p domain.Payment) (domain.Pa
 func (s *Service) submitFailed(ctx context.Context, p domain.Payment, err error) (domain.Payment, error) {
 	var se *stripe.Error
 	if !errors.As(err, &se) || !se.Final() {
+		s.heard(ctx, domain.Stripe, err)
 		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("payment", p.ID()), slog.Any("error", err))
-		return p, domain.Fail(domain.ErrStripeUnavailable, "", "payment %s: %v", p.ID(), err)
+		return p, domain.Fail(domain.ErrStripeUnavailable, "", "payment %s: %w", p.ID(), err)
 	}
 	rejected, err := s.cmd.rejectPayment.Handle(ctx, RejectPayment{Payment: p.ID(), Code: cmp.Or(se.Code, se.Type), Message: se.Message})
 	if err != nil {
@@ -402,7 +407,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 			// The intent may have moved on, as when the customer just paid:
 			// what Stripe says now decides.
 			if pi, err = s.use(ctx).Stripe.PaymentIntent(ctx, p.StripePaymentIntent); err != nil {
-				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
+				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %w", p.ID(), err)
 			}
 		}
 		return s.cancelOutcome(s.applyIntent(ctx, pi))
@@ -410,7 +415,7 @@ func (s *Service) cancel(ctx context.Context, p domain.Payment) (domain.Payment,
 		session, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, p.StripeCheckoutSession, "")
 		if err != nil {
 			if session, err = s.use(ctx).Stripe.CheckoutSession(ctx, p.StripeCheckoutSession); err != nil {
-				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %v", p.ID(), err)
+				return p, domain.Fail(domain.ErrStripeUnavailable, "", "cancel %s: %w", p.ID(), err)
 			}
 		}
 		return s.cancelOutcome(s.applySession(ctx, session))

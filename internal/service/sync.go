@@ -10,6 +10,7 @@ import (
 
 	"github.com/luminyra/book"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/till/internal/stripe"
 )
 
@@ -161,7 +162,7 @@ func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (
 	if cs.PaymentIntent != "" && cs.Status != "expired" {
 		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, cs.PaymentIntent)
 		if err != nil {
-			return p, domain.Fail(domain.ErrStripeUnavailable, "", "intent of %s: %v", p.ID(), err)
+			return p, domain.Fail(domain.ErrStripeUnavailable, "", "intent of %s: %w", p.ID(), err)
 		}
 		return s.applyIntent(ctx, pi)
 	}
@@ -279,14 +280,17 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 	now := s.now()
 	var errs []error
 	n := 0
-	abandoned, err := s.store.PaymentsAbandoned(ctx, now.Add(-s.cfg.AbandonAfter), limit)
+	abandoned, err := s.store.PaymentsAbandoned(ctx, now.Add(-s.cfg.AbandonAfter), now.Add(-s.cfg.PollAfter), limit)
 	if err != nil {
 		return 0, err
 	}
 	for _, p := range abandoned {
+		if ctx.Err() != nil {
+			break
+		}
 		n++
 		if _, err := s.cancel(ctx, p); err != nil && !errors.Is(err, domain.ErrNotCancelable) {
-			errs = append(errs, err)
+			errs = append(errs, s.looked(ctx, store.LookedPayment, p.ID(), p.Provider, err))
 		}
 	}
 	due, err := s.store.PaymentsToCheck(ctx, now.Add(-s.cfg.PollAfter), now.Add(-s.cfg.AbandonAfter), limit)
@@ -294,14 +298,18 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 		return n, err
 	}
 	for _, p := range due {
+		if ctx.Err() != nil {
+			break
+		}
 		n++
 		_, err := s.refresh(ctx, p)
 		switch {
 		case errors.Is(err, domain.ErrUnsupported):
 			// Of a provider no longer configured: nothing to ask.
 			s.log.WarnContext(ctx, "payment of a provider that is not configured", slog.String("payment", p.ID()), slog.String("provider", string(p.Provider)))
+			_ = s.looked(ctx, store.LookedPayment, p.ID(), p.Provider, err)
 		case err != nil && !errors.Is(err, domain.ErrStripeRejected) && !errors.Is(err, domain.ErrProviderRejected) && !errors.Is(err, domain.ErrCustomerDeleted):
-			errs = append(errs, err)
+			errs = append(errs, s.looked(ctx, store.LookedPayment, p.ID(), p.Provider, err))
 		}
 	}
 	refunds, err := s.store.RefundsToCheck(ctx, now.Add(-s.cfg.PollAfter), limit)
@@ -309,24 +317,48 @@ func (s *Service) Check(ctx context.Context, limit int) (int, error) {
 		return n, err
 	}
 	for _, r := range refunds {
-		n++
-		if err := s.refreshRefund(ctx, r); errors.Is(err, domain.ErrUnsupported) {
-			s.log.WarnContext(ctx, "refund of a provider that is not configured", slog.String("refund", r.ID))
-		} else if err != nil {
-			errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
 		}
+		n++
+		err := s.refreshRefund(ctx, r.Refund)
+		if errors.Is(err, domain.ErrUnsupported) {
+			s.log.WarnContext(ctx, "refund of a provider that is not configured", slog.String("refund", r.ID))
+			_ = s.looked(ctx, store.LookedRefund, r.ID, r.Provider, err)
+			continue
+		}
+		errs = append(errs, s.looked(ctx, store.LookedRefund, r.ID, r.Provider, err))
 	}
 	if s.use(ctx).Stripe != nil {
 		d, err := s.checkDisputes(ctx, now, limit)
+		s.heard(ctx, domain.Stripe, err)
 		n, errs = n+d, append(errs, err)
 	}
 	missed, err := s.checkAppStore(ctx, now)
-	errs = append(errs, err)
-	if s.use(ctx).Stripe == nil && s.use(ctx).AppStore == nil {
-		return n + missed, errors.Join(errs...)
+	s.heard(ctx, domain.AppStore, err)
+	errs, n = append(errs, err), n+missed
+	if s.use(ctx).Stripe != nil || s.use(ctx).AppStore != nil {
+		m, err := s.checkSubscriptions(ctx, now, limit)
+		errs, n = append(errs, err), n+m
 	}
-	m, err := s.checkSubscriptions(ctx, now, limit)
-	return n + missed + m, errors.Join(append(errs, err)...)
+	return n, errors.Join(append(errs, s.reportRefusals(ctx))...)
+}
+
+// looked notes that the poller looked at something to no avail for err, so that
+// it looks at what comes after first the next time: however many wait for one
+// provider, the others get their turn. It returns err for the poller to report,
+// but for a refused key, which reportRefusals does once for all.
+func (s *Service) looked(ctx context.Context, what store.Looked, id string, p domain.Provider, err error) error {
+	if err == nil {
+		return nil
+	}
+	// Also when the time of this look has run out.
+	ctx = context.WithoutCancel(ctx)
+	noted := s.store.Look(ctx, what, id, s.now())
+	if s.heard(ctx, p, err) {
+		return noted
+	}
+	return errors.Join(err, noted)
 }
 
 // PruneEvents forgets the IDs of the providers' events received before

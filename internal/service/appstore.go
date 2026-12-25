@@ -146,7 +146,7 @@ func appStoreFailure(what string, err error) error {
 		return domain.Fail(domain.ErrProviderRejected, "The App Store refused to tell of the purchase.", "%s: %v", what, err)
 	}
 	// One that Apple signed and does not find yet will be there.
-	return domain.Fail(domain.ErrProviderUnavailable, "The App Store could not be asked. Hand the transaction in again.", "%s: %v", what, err)
+	return domain.Fail(domain.ErrProviderUnavailable, "The App Store could not be asked. Hand the transaction in again.", "%s: %w", what, err)
 }
 
 // appStoreOwner returns the customer of the app whom a transaction's account

@@ -135,6 +135,15 @@ func (s *Store) OpenClosures(ctx context.Context, limit int) ([]Closure, error) 
 	return list, errs.Wrap(err, "till: read closures")
 }
 
+// Reviews returns the closures that wait for a person, of an app or of all, the
+// oldest first.
+func (s *Store) Reviews(ctx context.Context, app string, limit int) ([]Closure, error) {
+	list, err := s.db.List[Closure](ctx, `SELECT `+closureColumns+` FROM customer_closures
+		WHERE settled_at IS NULL AND review_since IS NOT NULL AND (@app = '' OR app = @app)
+		ORDER BY review_since, app, customer LIMIT @limit`, cask.Args{"app": app, "limit": limit})
+	return list, errs.Wrap(err, "till: read closures")
+}
+
 // PaymentsToStop returns the payments of a customer that are not final, and
 // those canceled since, which their provider may not have heard of.
 func (s *Store) PaymentsToStop(ctx context.Context, app, customer string, since time.Time) ([]domain.Payment, error) {

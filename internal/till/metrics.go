@@ -2,8 +2,11 @@ package till
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -42,6 +45,44 @@ func newMetrics(p metric.MeterProvider) (*metrics, error) {
 		}
 	}
 	return &out, nil
+}
+
+// watch has the gauges of what waits for a person be read from the database, at
+// each collection.
+func (m *metrics) watch(p metric.MeterProvider, attention func(context.Context) (store.Attention, error), refusals func(context.Context) ([]store.Refusal, error)) error {
+	meter := p.Meter("github.com/luminyra/till")
+	closures, err := meter.Int64ObservableGauge("till.closures.review", metric.WithUnit("{customer}"),
+		metric.WithDescription("Deleted customers who may still be charged and wait for a person."))
+	due, err2 := meter.Int64ObservableGauge("till.disputes.due", metric.WithUnit("{dispute}"),
+		metric.WithDescription("Open disputes whose evidence is due within three days and not given."))
+	refused, err3 := meter.Int64ObservableGauge("till.provider.key_refused", metric.WithUnit("s"),
+		metric.WithDescription("For how long a provider has refused till's key, by provider; 0 while it does not."))
+	if err := errors.Join(err, err2, err3); err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		a, err := attention(ctx)
+		if err != nil {
+			return err
+		}
+		o.ObserveInt64(closures, a.Closures)
+		o.ObserveInt64(due, a.DisputesDue)
+		list, err := refusals(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range domain.Providers {
+			seconds := int64(0)
+			for _, r := range list {
+				if r.Provider == p {
+					seconds = max(1, int64(time.Since(r.Since).Seconds()))
+				}
+			}
+			o.ObserveInt64(refused, seconds, metric.WithAttributes(attribute.String("provider", string(p))))
+		}
+		return nil
+	}, closures, due, refused)
+	return err
 }
 
 func (m *metrics) PaymentCreated(ctx context.Context, app string, purpose domain.Purpose) {

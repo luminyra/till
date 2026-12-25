@@ -74,7 +74,7 @@ func providerFailure(p domain.Payment, what string, err error) error {
 	if errors.Is(err, domain.ErrUnsupported) {
 		return err
 	}
-	return domain.Fail(domain.ErrProviderUnavailable, "", "%s %s: %v", what, p.ID(), err)
+	return domain.Fail(domain.ErrProviderUnavailable, "", "%s %s: %w", what, p.ID(), err)
 }
 
 // submitTrade asks the provider for the payment's trade, or for it again,
@@ -92,6 +92,7 @@ func (s *Service) submitTrade(ctx context.Context, p domain.Payment) (domain.Pay
 		return s.applyCheckout(ctx, ch, p.ID(), co)
 	}
 	if provider.Rejected(err) == nil {
+		s.heard(ctx, p.Provider, err)
 		s.log.WarnContext(ctx, "payment provider did not answer", slog.String("payment", p.ID()),
 			slog.String("provider", string(p.Provider)), slog.Any("error", err))
 		return p, providerFailure(p, "payment", err)
@@ -285,10 +286,11 @@ func refundOrder(rf domain.Refund, p domain.Payment) provider.RefundOrder {
 	return provider.RefundOrder{ID: rf.RequestID(), OrderID: p.ID(), Amount: rf.Amount, Total: p.Amount, Currency: p.Currency, Reason: rf.Reason}
 }
 
-// submitTradeRefund asks the provider for a refund of a trade, under the
+// askTradeRefund asks the provider for a refund of a trade, under the
 // refund's ID, so that asking again makes no second refund. One made in the
-// provider's console is not asked for.
-func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p domain.Payment) (domain.Refund, error) {
+// provider's console is not asked for. It fails with a noAnswer when the
+// provider gave none.
+func (s *Service) askTradeRefund(ctx context.Context, rf domain.Refund, p domain.Payment) (domain.Refund, error) {
 	if rf.External {
 		// Made by hand at the provider: till never asks for it.
 		return rf, nil
@@ -303,9 +305,7 @@ func (s *Service) submitTradeRefund(ctx context.Context, rf domain.Refund, p dom
 	}
 	e := provider.Rejected(err)
 	if e == nil {
-		s.log.WarnContext(ctx, "payment provider did not answer; the refund stays pending", slog.String("refund", rf.ID),
-			slog.String("provider", string(p.Provider)), slog.Any("error", err))
-		return rf, nil
+		return rf, noAnswer{err}
 	}
 	// Refused: a refund made by an earlier attempt decides; without one the
 	// refund failed and gives the credit back.
@@ -328,7 +328,7 @@ func (s *Service) refreshTradeRefund(ctx context.Context, rf domain.Refund, p do
 		return providerFailure(p, "refund "+rf.ID, err)
 	}
 	if pr.Status == provider.RefundNotFound && !rf.External {
-		_, err = s.submitTradeRefund(ctx, rf, p)
+		_, err = s.askTradeRefund(ctx, rf, p)
 		return err
 	}
 	_, err = s.applyTradeRefund(ctx, rf.ID, pr)

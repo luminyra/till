@@ -306,7 +306,9 @@ It takes nobody for deleted whom ward does not say to be gone, by the [rules all
 **The App Store.** Apple lets nobody but the customer cancel, so tell them before they delete their account:
 
 1. Before the deletion, list the customer's subscriptions. For each with `provider` `appstore` that is neither ended nor has `cancel_at_period_end`, say that Apple goes on charging, and show `AppStore.showManageSubscriptions(in:)` or open its `manage_url`.
-2. After the deletion, till sends the app `subscription.cancellation_needed`, whose subscription has the `manageUrl`: at once, and again each time Apple charges the customer or they turn the renewal on. Write to them, while you still may: ward's `user.deleted` has the address they had. What Apple charged is recorded as before.
+2. After the deletion, till sends the app `subscription.cancellation_needed`, whose subscription has the `manageUrl`: at once, and again each time Apple charges the customer or they turn the renewal on. What Apple charged is recorded as before.
+
+**The first step is not optional.** Once the account is deleted there is no way to write to them, unless the app keeps an address of its own: ward's `user.deleted` has the user's ID alone, and bell sends nothing to a user who was deleted. To remind them after the deletion, only an address that the app itself kept, and that they agreed to being used for this, will do. `Sail.deleteAccount` of [sail](https://github.com/luminyra/sail) refuses to delete an account while its user has not confirmed these subscriptions.
 
 ## Pushes
 
@@ -368,6 +370,7 @@ Every transfer has the ID of the payment, refund or movement it is about, and `b
 | --- | --- |
 | `bill_unavailable` | The bill is not made yet, could not be fetched, or is empty though till took payments or refunded that day. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
 | `bill_invalid` | The bill could not be proved or read, as when the merchant account still has WeChat Pay's old format; nothing of it was posted. |
+| `provider_unusable` | The settings of the provider could not be used, as after the key of `[secrets]` was lost, so that nothing of the day was compared with it. Enter them again. |
 | `refund_unsettled` | A refund in the bill has not settled yet, and its fee waits; or one made in the console could not be read from the provider, or may be one already recorded, and is not recorded yet. |
 | `refund_exceeds_payment` | A refund made in the console is of more than is left of the payment. It is not recorded. |
 | `unknown_trade`, `unknown_refund` | An order that is not one of till's, as when the merchant account is shared. Nothing is posted for it. At most 50 of each are listed. |
@@ -385,7 +388,7 @@ A refund that someone makes in the provider's console, not through till, reaches
 - Alipay's bill may have no number for a refund. The first of a payment is recorded under the payment's ID; till cannot tell others from it, so they are reported as `repeated_in_bill` and not recorded.
 - A closed WeChat Pay refund moved no money and is not recorded.
 
-The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid` or `refund_unsettled` again, beyond `reconciliation.days`, for 85 days, and those of days since the first reconciled that were left out, as when till was down: the providers keep them for about three months.
+The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid`, `refund_unsettled` or `provider_unusable` again, beyond `reconciliation.days`, for 85 days, and those of days since the first reconciled that were left out, as when till was down: the providers keep them for about three months.
 
 ### Running a day
 
@@ -430,18 +433,20 @@ See [web/README.md](web/README.md) for the app in ward, building and deploying.
 
 The payment providers, the apps, and the plans and packs they sell are in the database and changed in the console. A change holds for every replica within about a second, without a restart. What is under way ends with the settings it began with.
 
-- **Secrets** are sealed with the key of `[secrets]` before they are stored. They can be replaced but not read back: the console shows how one ends. The keys and signing secrets that till makes are shown once.
+- **Secrets** are sealed with the key of `[secrets]` before they are stored, together with the settings beside them: who can only write to the database cannot have them sent to another address. They can be replaced but not read back: the console shows how one ends. The keys and signing secrets that till makes are shown once.
 - **Checked first.** Before the settings of a provider are saved, till asks the provider whose account they are of and whether real money moves, without a transaction. What the provider does not take is not saved. WeChat Pay gives no way to check the APIv3 key.
+- **A restricted Stripe key** needs to read refunds, subscriptions, customers and Checkout Sessions too: till looks there before it asks again for what Stripe did not answer, and waits while it may not.
 - **One account.** Only the account that took a payment can refund, cancel and reconcile it. Once anything is recorded with a provider, its keys can be replaced by others of the same account, and those of another account are refused with `TILL_ACCOUNT_IN_USE`: start another till for that one.
-- **All test or all live.** A till never mixes accounts where money moves with test accounts, sandboxes or fakes (`TILL_MIXED_MODES`), since credit bought in a test could be spent as if it were paid for. To go live, stop till, back the database up and run `till test-data delete -yes`: it deletes payments, subscriptions, credit and ledger, and keeps the apps, what they sell and the audit log. It refuses when a live account is set up.
-- **Rolling keys.** Replace a provider's key while it works. When a provider does not take the key for a while, payments and refunds wait and go through with the next. Stripe's signing secret before the new one is taken for as long as you say, up to 7 days.
+- **All test or all live.** The test mode and the live mode of a Stripe account are two accounts to till, though they have one ID. A till never mixes accounts where money moves with test accounts, sandboxes or fakes (`TILL_MIXED_MODES`), since credit bought in a test could be spent as if it were paid for. To go live, stop till, back the database up and run `till test-data delete -yes`: it deletes payments, subscriptions, credit and ledger, and keeps the apps, what they sell and the audit log. It refuses when a live account is set up, and while a till serves.
+- **Rolling keys.** Replace a provider's key while it works. When a provider does not take the key for a while, payments and refunds wait and go through with the next: the console shows since when, and how many. Before till asks Stripe again for a refund or a subscription whose answer was lost, it looks for it there, however long that took, so that none is made twice. Stripe's signing secret before the new one is taken for as long as you say, up to 7 days. When you restore an earlier version of the settings with another signing secret, the one of now is taken for 24 hours more.
 - **Another server.** When the address that a secret is sent to changes, the secret has to be entered again, so that nobody can have a stored one sent to a server of theirs. Internal addresses are refused but for `channels.allow_networks`.
 - **Turned off,** a provider takes no new payments and subscriptions. Refunds, renewals, notifications and reconciliation go on. An app that is turned off cannot call till, but its subscriptions go on being charged and its events are sent.
 - **Prices do not change, they are followed by others.** Another price of a plan is for new subscriptions; those there are keep theirs. A pack that a customer paid for in the App Store credits what it did at the time. Off sale, a plan or pack takes no new customers. The console compares the plans with their prices at Stripe.
-- **Broken settings** concern their provider alone, which goes on with those from before; the console says so.
+- **The key of a backend can do all that the backend may,** refunds and grants of credit among them. Who has `till.settings` can make one, and so can refund and grant credit without `till.admin`: give the role to those whom you trust with that, and look at `key.create` in the audit log.
+- **Broken settings** concern their provider or app alone, which goes on with those from before; the console says so. After a start there are none from before: then a provider's payments and refunds wait, and an app is not served and its events wait, until its settings are saved again.
 - **The key of `[secrets]`.** Rotate it by putting the old key under `secrets.previous` by its ID, setting the new one with another `key_id`, and restarting: till seals everything again at the start, after which the old key can go. Lost, the providers' keys have to be entered again; nothing else is lost.
 
-`till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it.
+`till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it. Payments that are recorded already have to be known to the account that the keys are of: otherwise it writes nothing.
 
 ## API
 
@@ -517,6 +522,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRE
 
 - **Listeners.** HTTP/JSON, the Stripe webhook and the notifications of Alipay, WeChat Pay and the App Store on `http.addr`; gRPC on `grpc.addr`; `/livez`, `/readyz`, `/metrics`, `/reconciliations`, `/closures` and ward's webhook on `internal.addr`, which must stay inside the cluster.
 - **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
+- **What needs a person.** `till.closures.review`, the deleted customers who may still be charged; `till.disputes.due`, the open disputes whose evidence is due within three days and not given; `till.provider.key_refused`, for how many seconds a provider has refused till's key, by `provider`, 0 while it does not. They are gauges, read from the database, and each replica reports the same.
 - **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.closures`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
 - **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
 - **Keys.** Rotate a till key by creating the new one in the console, giving it to the backend and revoking the old. For the rest see [Setting till up](#setting-till-up).

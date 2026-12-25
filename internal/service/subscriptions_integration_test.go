@@ -458,6 +458,11 @@ func TestSubscriptionOutage(t *testing.T) {
 	e.clock.Add(73 * time.Hour)
 	e.svc.Check(e.ctx, 100)
 	gone, _ := e.store.SubscriptionByKey(e.ctx, "shop", "s3")
+	want(t, "while Stripe does not say whether it has it", gone.Status, domain.SubPending)
+	e.fake.Recover()
+	e.clock.Add(time.Hour)
+	e.svc.Check(e.ctx, 100)
+	gone, _ = e.store.SubscriptionByKey(e.ctx, "shop", "s3")
 	want(t, "abandoned", gone.Status, domain.SubCanceled)
 }
 

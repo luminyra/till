@@ -89,6 +89,7 @@ type Server struct {
 	transactions []*transaction
 	idempotent   map[string]stored
 	failures     []failure
+	lost         []string
 	requests     []Request
 
 	prices    map[string]*price
@@ -306,6 +307,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The connection is closed without an answer.
+	lost := r.Method != http.MethodGet && slices.ContainsFunc(s.lost, func(prefix string) bool { return strings.HasPrefix(r.URL.Path, prefix) })
 	fingerprint := r.Method + " " + r.URL.Path + "?" + form.Encode()
 	if r.Method == http.MethodPost && key != "" {
 		if prev, ok := s.idempotent[key]; ok {
@@ -313,6 +316,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "idempotency_error", "",
 					"Keys for idempotent requests can only be used with the same parameters they were first used with.")
 				return
+			}
+			if lost {
+				panic(http.ErrAbortHandler)
 			}
 			w.Header().Set("Idempotent-Replayed", "true")
 			w.Header().Set("Content-Type", "application/json")
@@ -325,6 +331,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.route(rec, r.Method, r.URL.Path, form)
 	if r.Method == http.MethodPost && key != "" && rec.Code < 500 {
 		s.idempotent[key] = stored{fingerprint: fingerprint, status: rec.Code, body: rec.Body.Bytes()}
+	}
+	if lost {
+		panic(http.ErrAbortHandler)
 	}
 	maps.Copy(w.Header(), rec.Header())
 	w.WriteHeader(rec.Code)
@@ -359,6 +368,8 @@ func (s *Server) route(w http.ResponseWriter, method, path string, form url.Valu
 		s.getSession(w, parts[3])
 	case method == http.MethodPost && len(parts) == 5 && parts[1] == "checkout" && parts[4] == "expire":
 		s.expireSession(w, parts[3])
+	case method == http.MethodGet && path == "/v1/refunds":
+		s.listRefunds(w, form)
 	case method == http.MethodPost && path == "/v1/refunds":
 		s.createRefund(w, form)
 	case method == http.MethodGet && len(parts) == 3 && parts[1] == "refunds":

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -80,6 +81,24 @@ func mapped[R, T any](rows []R, err error, f func(R) T) ([]T, error) {
 	return out, nil
 }
 
+// lenient is a JSON column that does not fail the statement when it holds
+// something else than a T: what cannot be read is a matter of its row alone.
+type lenient[T any] struct {
+	V   T
+	Err error
+}
+
+// Scan reads the column.
+func (l *lenient[T]) Scan(src any) error {
+	var v cask.JSON[T]
+	if err := v.Scan(src); err != nil {
+		*l = lenient[T]{Err: settings.ErrUnreadable} // err may quote what is there.
+		return nil
+	}
+	*l = lenient[T]{V: v.V}
+	return nil
+}
+
 type channelRow struct {
 	Provider  string    `db:"provider"`
 	Enabled   bool      `db:"enabled"`
@@ -89,11 +108,11 @@ type channelRow struct {
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 
-	Settings  cask.JSON[map[string]string] `db:"settings"`
-	Secrets   string                       `db:"secrets"`
-	Hints     cask.JSON[map[string]string] `db:"hints"`
-	VersionAt time.Time                    `db:"version_at"`
-	VersionBy string                       `db:"version_by"`
+	Settings  lenient[map[string]string] `db:"settings"`
+	Secrets   string                     `db:"secrets"`
+	Hints     lenient[map[string]string] `db:"hints"`
+	VersionAt time.Time                  `db:"version_at"`
+	VersionBy string                     `db:"version_by"`
 
 	Account     string     `db:"account"`
 	AccountName string     `db:"account_name"`
@@ -107,7 +126,7 @@ func (r channelRow) configured() settings.Configured {
 	p := domain.Provider(r.Provider)
 	return settings.Configured{
 		Provider: p, Enabled: r.Enabled, Live: r.Live, Latest: r.Latest, Revision: r.Revision,
-		CreateTime: r.CreatedAt.UTC(), UpdateTime: r.UpdatedAt.UTC(),
+		CreateTime: r.CreatedAt.UTC(), UpdateTime: r.UpdatedAt.UTC(), Err: cmp.Or(r.Settings.Err, r.Hints.Err),
 		Version: settings.Version{Provider: p, Number: r.Live, Values: stored.Values{Plain: r.Settings.V, Sealed: r.Secrets, Hints: r.Hints.V},
 			CreateTime: r.VersionAt.UTC(), CreatedBy: r.VersionBy},
 		Account: settings.Account{Provider: p, Used: r.Used, BoundAt: deref(r.BoundAt),
@@ -117,10 +136,11 @@ func (r channelRow) configured() settings.Configured {
 
 func (s *Store) channels(ctx context.Context) ([]settings.Configured, error) {
 	rows, err := s.db.List[channelRow](ctx, `SELECT c.provider, c.enabled, c.live, c.latest, c.revision, c.created_at, c.updated_at,
-			v.settings, v.secrets, v.hints, v.created_at AS version_at, v.created_by AS version_by,
+			COALESCE(v.settings, '{}') AS settings, COALESCE(v.secrets, '') AS secrets, COALESCE(v.hints, '{}') AS hints,
+			COALESCE(v.created_at, c.updated_at) AS version_at, COALESCE(v.created_by, '') AS version_by,
 			COALESCE(a.account, '') AS account, COALESCE(a.name, '') AS account_name, COALESCE(a.live, false) AS account_live,
 			COALESCE(a.simulated, false) AS simulated, COALESCE(a.used, false) AS used, a.bound_at
-		FROM channels c JOIN channel_versions v ON v.provider = c.provider AND v.version = c.live
+		FROM channels c LEFT JOIN channel_versions v ON v.provider = c.provider AND v.version = c.live
 		LEFT JOIN provider_accounts a ON a.provider = c.provider ORDER BY c.provider`)
 	return mapped(rows, err, channelRow.configured)
 }
@@ -147,13 +167,13 @@ func (s *Store) DeleteChannel(ctx context.Context, p domain.Provider) error {
 }
 
 type versionRow struct {
-	Provider  string                       `db:"provider"`
-	Version   int                          `db:"version"`
-	Settings  cask.JSON[map[string]string] `db:"settings"`
-	Secrets   string                       `db:"secrets"`
-	Hints     cask.JSON[map[string]string] `db:"hints"`
-	CreatedAt time.Time                    `db:"created_at"`
-	CreatedBy string                       `db:"created_by"`
+	Provider  string                     `db:"provider"`
+	Version   int                        `db:"version"`
+	Settings  lenient[map[string]string] `db:"settings"`
+	Secrets   string                     `db:"secrets"`
+	Hints     lenient[map[string]string] `db:"hints"`
+	CreatedAt time.Time                  `db:"created_at"`
+	CreatedBy string                     `db:"created_by"`
 }
 
 const versionColumns = `provider, version, settings, secrets, hints, created_at, created_by`
@@ -209,6 +229,25 @@ func (s *Store) LockAccounts(ctx context.Context) error {
 	return errs.Wrap(err, "till: lock accounts")
 }
 
+// present is the advisory lock that a till that serves shares, and that who
+// empties its tables holds alone. It is of the schema, as a database may have
+// several tills.
+const present = `hashtextextended('till serves:' || current_schema(), 0)`
+
+// Present takes the lock of a till that serves, for as long as conn is open. It
+// waits for who empties the tables.
+func Present(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock_shared(`+present+`)`)
+	return errs.Wrap(err, "till: say that till serves")
+}
+
+// Absent reports whether no till serves, and has those that start wait until the
+// transaction of ctx ends.
+func (s *Store) Absent(ctx context.Context) (bool, error) {
+	ok, err := s.db.Get[bool](ctx, `SELECT pg_try_advisory_xact_lock(`+present+`)`)
+	return ok, errs.Wrap(err, "till: look for a till that serves")
+}
+
 type accountRow struct {
 	Provider  string    `db:"provider"`
 	Account   string    `db:"account"`
@@ -231,14 +270,47 @@ func (s *Store) Accounts(ctx context.Context) ([]settings.Account, error) {
 	return list, errs.Wrap(err, "till: read accounts")
 }
 
-// SaveAccount stores the account of a provider.
+// SaveAccount stores the account of a provider, which takes the key that till
+// has for it.
 func (s *Store) SaveAccount(ctx context.Context, a settings.Account) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO provider_accounts (provider, account, live, simulated, name, used, bound_at)
 		VALUES (@provider, @account, @live, @simulated, @name, @used, @at)
 		ON CONFLICT (provider) DO UPDATE SET account = EXCLUDED.account, live = EXCLUDED.live, simulated = EXCLUDED.simulated,
-			name = EXCLUDED.name, used = EXCLUDED.used, bound_at = EXCLUDED.bound_at`,
+			name = EXCLUDED.name, used = EXCLUDED.used, bound_at = EXCLUDED.bound_at, refused_since = NULL, refused_at = NULL, refused_version = 0`,
 		cask.Args{"provider": string(a.Provider), "account": a.ID, "live": a.Live, "simulated": a.Simulated, "name": a.Name, "used": a.Used, "at": a.BoundAt})
 	return errs.Wrap(err, "till: write account")
+}
+
+// KeyRefused notes at now that a provider refused the key of a version of its
+// settings, if that is the live one. It goes on from an earlier refusal that was
+// heard after since.
+func (s *Store) KeyRefused(ctx context.Context, p domain.Provider, version int, now, since time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE provider_accounts a SET refused_at = @now, refused_version = @version,
+			refused_since = CASE WHEN refused_version = @version AND refused_at > @since THEN refused_since ELSE @now END
+		FROM channels c WHERE a.provider = @provider AND c.provider = a.provider AND c.live = @version`,
+		cask.Args{"provider": string(p), "version": version, "now": now, "since": since})
+	return errs.Wrap(err, "till: note refused key")
+}
+
+// Refusal is a provider that refuses till's key, and what waits for another.
+type Refusal struct {
+	Provider      domain.Provider `db:"provider" json:"provider"`
+	Since         time.Time       `db:"refused_since" json:"since"`
+	Payments      int64           `db:"payments" json:"payments"`
+	Refunds       int64           `db:"refunds" json:"refunds"`
+	Subscriptions int64           `db:"subscriptions" json:"subscriptions"`
+}
+
+// Refusals lists the providers whose last refusal of the live key was heard
+// after since.
+func (s *Store) Refusals(ctx context.Context, since time.Time) ([]Refusal, error) {
+	list, err := s.db.List[Refusal](ctx, `SELECT a.provider, a.refused_since,
+			(SELECT count(*) FROM payments p WHERE p.provider = a.provider AND p.status NOT IN ('succeeded', 'canceled')) AS payments,
+			(SELECT count(*) FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.provider = a.provider AND r.status = 'pending') AS refunds,
+			(SELECT count(*) FROM subscriptions s WHERE s.provider = a.provider AND s.status IN ('pending', 'incomplete', 'past_due')) AS subscriptions
+		FROM provider_accounts a JOIN channels c ON c.provider = a.provider AND c.live = a.refused_version
+		WHERE a.refused_at > @since ORDER BY a.provider`, cask.Args{"since": since})
+	return list, errs.Wrap(err, "till: read refused keys")
 }
 
 // Open counts what has not ended, of a provider and an app, or of all when they
@@ -312,18 +384,39 @@ func (s *Store) DeleteTestData(ctx context.Context) error {
 	return errs.Wrap(err, "till: delete test data")
 }
 
+// Samples returns the last payment that succeeded with a provider, and of
+// Stripe, which knows them for good, the first and the last subscription too: what the provider has to know
+// if till's payments are at the account that it is asked with.
+func (s *Store) Samples(ctx context.Context, p domain.Provider) ([]settings.Sample, error) {
+	list, err := s.db.List[settings.Sample](ctx, `SELECT * FROM (
+			(SELECT id, app, stripe_payment_intent, provider_trade, '' AS stripe_subscription FROM payments
+				WHERE provider = @provider AND provider = 'stripe' AND status = 'succeeded' AND stripe_payment_intent <> ''
+				ORDER BY created_at LIMIT 1)
+			UNION
+			(SELECT id, app, stripe_payment_intent, provider_trade, '' FROM payments
+				WHERE provider = @provider AND status = 'succeeded' AND (provider <> 'stripe' OR stripe_payment_intent <> '')
+				ORDER BY created_at DESC LIMIT 1)
+			UNION
+			(SELECT id, app, '', '', stripe_subscription FROM subscriptions
+				WHERE provider = @provider AND stripe_subscription <> '' ORDER BY created_at DESC LIMIT 1)
+		) AS samples`, cask.Args{"provider": string(p)})
+	return list, errs.Wrap(err, "till: read samples")
+}
+
 // UseAccount notes, in the transaction of ctx, that something is recorded at
-// the account that a provider was called with. It fails with
+// the account that a provider was called with, of the same mode: the test mode
+// and the live mode of a Stripe account have the same ID. It fails with
 // domain.ErrProviderUnavailable when the provider is set up with another one by
 // now: the caller works with settings from before the change.
-func (s *Store) UseAccount(ctx context.Context, p domain.Provider, account string) error {
-	args := cask.Args{"provider": string(p), "account": account, "lock": accountsLock}
+func (s *Store) UseAccount(ctx context.Context, p domain.Provider, account providers.Account) error {
+	args := cask.Args{"provider": string(p), "account": account.ID, "live": account.Live, "simulated": account.Simulated, "lock": accountsLock}
 	if _, err := s.db.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(@lock::bigint)`, args); err != nil {
 		return errs.Wrap(err, "till: lock accounts")
 	}
-	used, err := s.db.Get[bool](ctx, `SELECT used FROM provider_accounts WHERE provider = @provider AND account = @account`, args)
+	used, err := s.db.Get[bool](ctx, `SELECT used FROM provider_accounts
+		WHERE provider = @provider AND account = @account AND live = @live AND simulated = @simulated`, args)
 	if errors.Is(err, cask.ErrNotFound) {
-		return domain.Fail(domain.ErrProviderUnavailable, "", "%s is not set up with account %s any more", p, account)
+		return domain.Fail(domain.ErrProviderUnavailable, "", "%s is not set up with account %s (live %v) any more", p, account.ID, account.Live)
 	}
 	if err != nil || used {
 		return errs.Wrap(err, "till: read account")
@@ -333,19 +426,19 @@ func (s *Store) UseAccount(ctx context.Context, p domain.Provider, account strin
 }
 
 type appRow struct {
-	ID        string                          `db:"app_id"`
-	Enabled   bool                            `db:"enabled"`
-	Settings  cask.JSON[settings.AppSettings] `db:"settings"`
-	Secrets   string                          `db:"secrets"`
-	Hints     cask.JSON[map[string]string]    `db:"hints"`
-	Revision  int64                           `db:"revision"`
-	CreatedAt time.Time                       `db:"created_at"`
-	UpdatedAt time.Time                       `db:"updated_at"`
+	ID        string                        `db:"app_id"`
+	Enabled   bool                          `db:"enabled"`
+	Settings  lenient[settings.AppSettings] `db:"settings"`
+	Secrets   string                        `db:"secrets"`
+	Hints     lenient[map[string]string]    `db:"hints"`
+	Revision  int64                         `db:"revision"`
+	CreatedAt time.Time                     `db:"created_at"`
+	UpdatedAt time.Time                     `db:"updated_at"`
 }
 
 func (r appRow) app() settings.App {
 	return settings.App{ID: r.ID, Enabled: r.Enabled, AppSettings: r.Settings.V, Secrets: stored.Values{Sealed: r.Secrets, Hints: r.Hints.V},
-		Revision: r.Revision, CreateTime: r.CreatedAt.UTC(), UpdateTime: r.UpdatedAt.UTC()}
+		Revision: r.Revision, CreateTime: r.CreatedAt.UTC(), UpdateTime: r.UpdatedAt.UTC(), Err: cmp.Or(r.Settings.Err, r.Hints.Err)}
 }
 
 func (s *Store) apps(ctx context.Context) ([]settings.App, error) {
@@ -445,17 +538,17 @@ type planRow struct {
 }
 
 type planPriceRow struct {
-	App           string              `db:"app_id"`
-	Plan          string              `db:"plan_id"`
-	Version       int                 `db:"version"`
-	StripePrice   string              `db:"stripe_price"`
-	Amount        int64               `db:"amount"`
-	Currency      string              `db:"currency"`
-	Interval      string              `db:"bill_interval"`
-	IntervalCount int                 `db:"interval_count"`
-	Products      cask.JSON[[]string] `db:"app_store_products"`
-	CreatedAt     time.Time           `db:"created_at"`
-	CreatedBy     string              `db:"created_by"`
+	App           string            `db:"app_id"`
+	Plan          string            `db:"plan_id"`
+	Version       int               `db:"version"`
+	StripePrice   string            `db:"stripe_price"`
+	Amount        int64             `db:"amount"`
+	Currency      string            `db:"currency"`
+	Interval      string            `db:"bill_interval"`
+	IntervalCount int               `db:"interval_count"`
+	Products      lenient[[]string] `db:"app_store_products"`
+	CreatedAt     time.Time         `db:"created_at"`
+	CreatedBy     string            `db:"created_by"`
 }
 
 func (s *Store) plans(ctx context.Context) ([]settings.Plan, error) {
@@ -472,7 +565,7 @@ func (s *Store) plans(ctx context.Context) ([]settings.Plan, error) {
 	for _, p := range prices {
 		of[offer{p.App, p.Plan}] = append(of[offer{p.App, p.Plan}], settings.PlanPrice{Version: p.Version, StripePrice: p.StripePrice, Amount: p.Amount,
 			Currency: p.Currency, Interval: domain.Interval(p.Interval), IntervalCount: p.IntervalCount, AppStoreProducts: p.Products.V,
-			CreateTime: p.CreatedAt.UTC(), CreatedBy: p.CreatedBy})
+			CreateTime: p.CreatedAt.UTC(), CreatedBy: p.CreatedBy, Err: p.Products.Err})
 	}
 	return mapped(rows, nil, func(r planRow) settings.Plan {
 		return settings.Plan{App: r.App, ID: r.ID, Name: r.Name, TrialDays: r.TrialDays, UserSelectable: r.UserSelectable, OnSale: r.OnSale,
@@ -520,16 +613,16 @@ type packRow struct {
 }
 
 type packPriceRow struct {
-	App            string              `db:"app_id"`
-	Pack           string              `db:"pack_id"`
-	Version        int                 `db:"version"`
-	Amount         int64               `db:"amount"`
-	Currency       string              `db:"currency"`
-	Credit         int64               `db:"credit"`
-	CreditCurrency string              `db:"credit_currency"`
-	Products       cask.JSON[[]string] `db:"app_store_products"`
-	CreatedAt      time.Time           `db:"created_at"`
-	CreatedBy      string              `db:"created_by"`
+	App            string            `db:"app_id"`
+	Pack           string            `db:"pack_id"`
+	Version        int               `db:"version"`
+	Amount         int64             `db:"amount"`
+	Currency       string            `db:"currency"`
+	Credit         int64             `db:"credit"`
+	CreditCurrency string            `db:"credit_currency"`
+	Products       lenient[[]string] `db:"app_store_products"`
+	CreatedAt      time.Time         `db:"created_at"`
+	CreatedBy      string            `db:"created_by"`
 }
 
 func (s *Store) packs(ctx context.Context) ([]settings.Pack, error) {
@@ -545,7 +638,7 @@ func (s *Store) packs(ctx context.Context) ([]settings.Pack, error) {
 	of := map[offer][]settings.PackPrice{}
 	for _, p := range prices {
 		of[offer{p.App, p.Pack}] = append(of[offer{p.App, p.Pack}], settings.PackPrice{Version: p.Version, Amount: p.Amount, Currency: p.Currency,
-			Credit: p.Credit, CreditCurrency: p.CreditCurrency, AppStoreProducts: p.Products.V, CreateTime: p.CreatedAt.UTC(), CreatedBy: p.CreatedBy})
+			Credit: p.Credit, CreditCurrency: p.CreditCurrency, AppStoreProducts: p.Products.V, CreateTime: p.CreatedAt.UTC(), CreatedBy: p.CreatedBy, Err: p.Products.Err})
 	}
 	return mapped(rows, nil, func(r packRow) settings.Pack {
 		return settings.Pack{App: r.App, ID: r.ID, Name: r.Name, UserSelectable: r.UserSelectable, OnSale: r.OnSale,
@@ -600,21 +693,12 @@ func (s *Store) PackUsed(ctx context.Context, app, id string) (bool, error) {
 	return used, errs.Wrap(err, "till: read use of pack")
 }
 
-// Resealer opens a sealed text and seals it again if its key is not the current
-// one, as *safe.Keyring does.
-type Resealer interface {
-	ResealStringStrict(sealed, ad string) (string, bool, error)
-}
-
 // Reseal seals every secret again that was not sealed with the current key, so
 // that the keys before it can go. It returns how many it sealed again, and how
 // many it could not open, which stay as they are.
-func (s *Store) Reseal(ctx context.Context, keys Resealer) (sealed, lost int, err error) {
-	again := func(old, binding, query string, args cask.Args) error {
-		if old == "" {
-			return nil
-		}
-		text, stale, err := keys.ResealStringStrict(old, binding)
+func (s *Store) Reseal(ctx context.Context, keys stored.Resealer) (sealed, lost int, err error) {
+	again := func(old stored.Values, binding, query string, args cask.Args) error {
+		text, stale, err := old.Reseal(keys, binding)
 		if err != nil {
 			lost++
 			return nil
@@ -623,7 +707,7 @@ func (s *Store) Reseal(ctx context.Context, keys Resealer) (sealed, lost int, er
 			return nil
 		}
 		// Only over what was read: somebody may have saved another meanwhile.
-		args["old"], args["new"] = old, text
+		args["old"], args["new"] = old.Sealed, text
 		res, err := s.db.Exec(ctx, query, args)
 		if err != nil {
 			return errs.Wrap(err, "till: seal again")
@@ -637,7 +721,7 @@ func (s *Store) Reseal(ctx context.Context, keys Resealer) (sealed, lost int, er
 		return 0, 0, errs.Wrap(err, "till: read apps")
 	}
 	for _, a := range apps {
-		if err := again(a.Secrets.Sealed, settings.AppBinding(a.ID), `UPDATE apps SET secrets = @new WHERE app_id = @app AND secrets = @old`,
+		if err := again(a.Secrets, settings.AppBinding(a.ID), `UPDATE apps SET secrets = @new WHERE app_id = @app AND secrets = @old`,
 			cask.Args{"app": a.ID}); err != nil {
 			return sealed, lost, err
 		}
@@ -647,7 +731,7 @@ func (s *Store) Reseal(ctx context.Context, keys Resealer) (sealed, lost int, er
 		return sealed, lost, errs.Wrap(err, "till: read versions")
 	}
 	for _, v := range versions {
-		if err := again(v.Sealed, v.Binding(), `UPDATE channel_versions SET secrets = @new WHERE provider = @provider AND version = @version AND secrets = @old`,
+		if err := again(v.Values, v.Binding(), `UPDATE channel_versions SET secrets = @new WHERE provider = @provider AND version = @version AND secrets = @old`,
 			cask.Args{"provider": string(v.Provider), "version": v.Number}); err != nil {
 			return sealed, lost, err
 		}

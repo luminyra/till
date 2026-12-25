@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/cask/postgres v0.0.0-20261225174731-037a36354a58
 	github.com/luminyra/codec v0.7.1-0.20261225164310-46bae9676e8c
-	github.com/luminyra/conf v0.6.1-0.20261225175247-f4a19684f57d
+	github.com/luminyra/conf v0.6.1-0.20261225192356-e501b8898a3c
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dove v0.6.0
 	github.com/luminyra/dove/nats v0.9.1-0.20261225185523-5da568e7dfa9

@@ -302,11 +302,13 @@ func (s *Store) PaymentsToCheck(ctx context.Context, checkedBefore, createdAfter
 }
 
 // PaymentsAbandoned returns payments that are not final and were created at
-// or before createdBefore.
-func (s *Store) PaymentsAbandoned(ctx context.Context, createdBefore time.Time, limit int) ([]domain.Payment, error) {
+// or before createdBefore, whose last look is older than checkedBefore, oldest
+// look first.
+func (s *Store) PaymentsAbandoned(ctx context.Context, createdBefore, checkedBefore time.Time, limit int) ([]domain.Payment, error) {
 	return s.payments(ctx, `SELECT `+paymentColumns+` FROM payments
-		WHERE status NOT IN ('succeeded', 'canceled') AND created_at <= @created ORDER BY created_at LIMIT @limit`,
-		cask.Args{"created": createdBefore, "limit": limit})
+		WHERE status NOT IN ('succeeded', 'canceled') AND created_at <= @created AND COALESCE(checked_at, created_at) < @checked
+		ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
+		cask.Args{"created": createdBefore, "checked": checkedBefore, "limit": limit})
 }
 
 // PaymentsCreated returns the payments of a provider created in [from,

@@ -131,6 +131,13 @@ func page[T, V any](name string, items []T, limit int, view func(T) V, token fun
 	return p
 }
 
+// closureView is a deleted customer who may still be charged.
+type closureView struct {
+	App      string     `json:"app"`
+	Customer string     `json:"customer"`
+	Since    *time.Time `json:"since"`
+}
+
 func (s *Server) overview(r *http.Request, _ caller) (any, error) {
 	q := query{r: r}
 	app := q.text("app")
@@ -158,7 +165,8 @@ func (s *Server) overview(r *http.Request, _ caller) (any, error) {
 		list[i] = day{d.Day.Format(time.DateOnly), d.Currency, d.Payments, d.Amount, d.Refunded}
 	}
 	out := map[string]any{"from": o.From.Format(time.DateOnly), "to": o.To.AddDate(0, 0, -1).Format(time.DateOnly),
-		"totals": orEmpty(o.Totals), "days": list, "attention": o.Attention}
+		"totals": orEmpty(o.Totals), "days": list, "attention": o.Attention, "refusals": orEmpty(o.Refusals),
+		"closures": views(o.Closures, func(c store.Closure) closureView { return closureView{c.App, c.Customer, c.ReviewSince} })}
 	if o.Latest != nil {
 		out["reconciliation"] = map[string]any{"day": o.Latest.Day.Format(time.DateOnly), "status": o.Latest.Status, "problems": len(o.Latest.Problems)}
 	}

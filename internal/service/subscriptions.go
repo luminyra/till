@@ -79,8 +79,8 @@ func (s *Service) stripeCustomer(ctx context.Context, app, customer string) (str
 }
 
 // submitSubscription creates the subscription, or its Checkout Session, at
-// Stripe.
-func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscription) (domain.Subscription, error) {
+// Stripe; again, when Stripe may have been asked for it before.
+func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscription, again bool) (domain.Subscription, error) {
 	if closed := s.notClosed(ctx, sub.App, sub.Customer); errors.Is(closed, domain.ErrCustomerDeleted) {
 		ended, err := s.endPending(ctx, sub, nil)
 		if err != nil {
@@ -89,6 +89,17 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 		return ended, closed
 	} else if closed != nil {
 		return sub, closed
+	}
+	if again {
+		found, ok, err := s.findSubscription(ctx, sub)
+		if err != nil {
+			s.heard(ctx, domain.Stripe, err)
+			s.log.WarnContext(ctx, "Stripe did not say whether it has a subscription", slog.String("subscription", sub.ID()), slog.Any("error", err))
+			return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription %s: %w", sub.ID(), err)
+		}
+		if ok {
+			return found, nil
+		}
 	}
 	if sub.StripePrice == "" {
 		// Recorded by a till before it kept the price.
@@ -137,8 +148,9 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 func (s *Service) subscriptionSubmitFailed(ctx context.Context, sub domain.Subscription, err error) (domain.Subscription, error) {
 	var se *stripe.Error
 	if !errors.As(err, &se) || !se.Final() {
+		s.heard(ctx, domain.Stripe, err)
 		s.log.WarnContext(ctx, "Stripe did not answer", slog.String("subscription", sub.ID()), slog.Any("error", err))
-		return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription %s: %v", sub.ID(), err)
+		return sub, domain.Fail(domain.ErrStripeUnavailable, "", "subscription %s: %w", sub.ID(), err)
 	}
 	return s.subscriptionRejected(ctx, sub, cmp.Or(se.Code, se.Type), se.Message)
 }
@@ -202,7 +214,7 @@ func stripeOutcome(sub domain.Subscription, what string, err error) error {
 	if errors.As(err, &se) && se.Final() {
 		return domain.Fail(domain.ErrStripeRejected, "Stripe refused: "+se.Message, "%s %s: %v", what, sub.ID(), err)
 	}
-	return domain.Fail(domain.ErrStripeUnavailable, "", "%s %s: %v", what, sub.ID(), err)
+	return domain.Fail(domain.ErrStripeUnavailable, "", "%s %s: %w", what, sub.ID(), err)
 }
 
 // CancelSubscription ends a subscription, at once or with its period.

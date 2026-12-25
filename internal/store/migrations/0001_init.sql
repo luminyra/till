@@ -69,7 +69,12 @@ CREATE TABLE IF NOT EXISTS provider_accounts (
 	simulated BOOLEAN NOT NULL,
 	name      TEXT NOT NULL DEFAULT '',
 	used      BOOLEAN NOT NULL DEFAULT false,
-	bound_at  TIMESTAMPTZ NOT NULL
+	bound_at  TIMESTAMPTZ NOT NULL,
+	-- Since when the provider has refused the key of refused_version, and when
+	-- it last did.
+	refused_since   TIMESTAMPTZ NULL,
+	refused_at      TIMESTAMPTZ NULL,
+	refused_version INTEGER NOT NULL DEFAULT 0
 );
 
 -- The plans of the apps. A plan that is not on sale takes no new subscription.
@@ -414,6 +419,8 @@ CREATE TABLE IF NOT EXISTS subscription_changes (
 	subscription_id TEXT NOT NULL REFERENCES subscriptions (id),
 	plan            TEXT NOT NULL,
 	created_at      TIMESTAMPTZ NOT NULL,
+	-- When Stripe had made it, or a later one of the subscription.
+	applied_at      TIMESTAMPTZ NULL,
 	PRIMARY KEY (app, idempotency_key)
 );
 

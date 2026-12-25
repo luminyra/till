@@ -12,6 +12,7 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/settings"
+	"github.com/luminyra/till/internal/store"
 )
 
 // The API of what operators set up. No answer holds a secret, but for the key
@@ -54,6 +55,9 @@ type providerView struct {
 	UpdateTime *time.Time `json:"update_time,omitempty"`
 	UpdatedBy  string     `json:"updated_by,omitempty"`
 
+	// Refused is set while the provider refuses the key.
+	Refused *store.Refusal `json:"refused,omitempty"`
+
 	// Callback is the address to give to the provider, empty while till does not
 	// know its own.
 	Callback     string        `json:"callback_url"`
@@ -75,6 +79,8 @@ func problem(err error) string {
 		return ""
 	case errors.Is(err, stored.ErrSealed):
 		return "sealed"
+	case errors.Is(err, settings.ErrUnreadable):
+		return "unreadable"
 	}
 	return "invalid"
 }
@@ -98,7 +104,14 @@ func (s *Server) providerOf(ctx context.Context, all settings.Everything, p doma
 		out.InUse = inUse
 	}
 	open, err := s.Settings.Open(ctx, p, "")
+	if err != nil {
+		return out, err
+	}
 	out.Open = &openView{open.Payments, open.Refunds, open.Subscriptions}
+	refusals, err := s.Service.Refusals(ctx)
+	if i := slices.IndexFunc(refusals, func(r store.Refusal) bool { return r.Provider == p }); i >= 0 {
+		out.Refused = &refusals[i]
+	}
 	return out, err
 }
 
