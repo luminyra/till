@@ -30,6 +30,12 @@ type Settings struct {
 	// goes on: refunds, cancellations, renewals, notifications and the
 	// reconciliation.
 	Closed map[domain.Provider]bool
+	// Unusable are the providers that are set up with settings that cannot be
+	// used now. What needs them waits.
+	Unusable map[domain.Provider]bool
+	// Accounts are the merchant's accounts that the providers are called with.
+	// What is recorded at one keeps the provider from moving to another.
+	Accounts map[domain.Provider]string
 }
 
 // Fixed returns settings that never change, for Deps.Settings.
@@ -68,9 +74,33 @@ func (s *Service) pinned() writ.Layer {
 	})
 }
 
+// absent is why a provider cannot be called: it is not set up, as public and
+// the rest say, or it is with settings that cannot be used now.
+func (in *Settings) absent(p domain.Provider, public, format string, args ...any) error {
+	if !in.Unusable[p] {
+		return domain.Fail(domain.ErrUnsupported, public, format, args...)
+	}
+	kind := domain.ErrProviderUnavailable
+	if p == domain.Stripe {
+		kind = domain.ErrStripeUnavailable
+	}
+	return domain.Fail(kind, "", "the settings of %s cannot be used", p)
+}
+
 // takes reports whether an app may take new payments with a provider: one that
 // is not closed, and that the app has not left out.
 func (in *Settings) takes(app string, p domain.Provider) bool {
 	allowed := in.Apps[app].Providers
 	return !in.Closed[p] && (len(allowed) == 0 || slices.Contains(allowed, p))
+}
+
+// useAccount notes, in the transaction of ctx, that something is recorded at
+// the account of a provider. It fails, for the caller to try again, when the
+// provider was moved to another account since the caller began.
+func (s *Service) useAccount(ctx context.Context, p domain.Provider) error {
+	in := s.use(ctx)
+	if in.Accounts == nil {
+		return nil // settings of a test, without accounts.
+	}
+	return s.store.UseAccount(ctx, p, in.Accounts[p])
 }

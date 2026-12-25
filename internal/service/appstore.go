@@ -56,7 +56,7 @@ func (s *Service) appStoreApp(ctx context.Context, app string) (AppStoreApp, err
 	if a := s.use(ctx).Apps[app].AppStore; s.use(ctx).AppStore != nil && a != nil {
 		return *a, nil
 	}
-	return AppStoreApp{}, domain.Fail(domain.ErrUnsupported, "This till takes no App Store purchases for the app.", "App Store of %s", app)
+	return AppStoreApp{}, s.use(ctx).absent(domain.AppStore, "This till takes no App Store purchases for the app.", "App Store of %s", app)
 }
 
 // appOfBundle returns the app that sells in a bundle.

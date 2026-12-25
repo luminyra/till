@@ -37,6 +37,9 @@ type applyAppStoreSubscription struct{ s *Service }
 
 func (h applyAppStoreSubscription) Handle(ctx context.Context, in ApplyAppStoreSubscription) (AppStoreApplied, error) {
 	s, st := h.s, in.State
+	if err := s.useAccount(ctx, domain.AppStore); err != nil {
+		return AppStoreApplied{}, err
+	}
 	if err := s.store.LockAppStore(ctx, st.Original); err != nil {
 		return AppStoreApplied{}, err
 	}

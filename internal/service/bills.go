@@ -310,7 +310,14 @@ func (b *billRun) flow(ctx context.Context, line provider.BillFlow) error {
 	if line.Amount < 0 {
 		t.Amount, t.Debit, t.Credit = -line.Amount, t.Credit, t.Debit
 	}
-	if _, err := b.s.ledger.Post(ctx, t); errors.Is(err, book.ErrConflict) {
+	err := b.s.db.Tx(ctx, func(ctx context.Context) error {
+		if err := b.s.useAccount(ctx, b.from); err != nil {
+			return err
+		}
+		_, err := b.s.ledger.Post(ctx, t)
+		return err
+	})
+	if errors.Is(err, book.ErrConflict) {
 		b.report("movement_conflict", line.ID, "", "%q of %d fen was posted before with other contents", line.Type, line.Amount)
 		return nil
 	} else if err != nil {

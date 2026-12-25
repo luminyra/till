@@ -281,8 +281,13 @@ func (s *Service) postMovement(ctx context.Context, bt stripe.BalanceTransaction
 	if bt.Net < 0 {
 		t.Amount, t.Debit, t.Credit = -bt.Net, t.Credit, t.Debit
 	}
-	_, err := s.ledger.Post(ctx, t)
-	return err
+	return s.db.Tx(ctx, func(ctx context.Context) error {
+		if err := s.useAccount(ctx, domain.Stripe); err != nil {
+			return err
+		}
+		_, err := s.ledger.Post(ctx, t)
+		return err
+	})
 }
 
 // recordFee records and posts the fee of a payment that the reconciliation

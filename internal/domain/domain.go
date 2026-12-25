@@ -55,6 +55,19 @@ var (
 	// ErrCustomerDeleted is a payment, subscription or spend of a customer
 	// whom ward deleted.
 	ErrCustomerDeleted = sentinel("TILL_CUSTOMER_DELETED", "The customer's account was deleted.")
+	// ErrSettingsChanged is a change of settings that somebody else has changed
+	// since they were read.
+	ErrSettingsChanged = sentinel("TILL_SETTINGS_CHANGED", "Somebody else has changed this meanwhile. Load it again.")
+	// ErrAccountInUse is a change of a provider to another merchant's account,
+	// when only the one before can refund, cancel and reconcile what is recorded.
+	ErrAccountInUse = sentinel("TILL_ACCOUNT_IN_USE", "Payments are recorded at another account.")
+	// ErrMixedModes is a provider where real money moves beside one where none
+	// does, or the reverse.
+	ErrMixedModes = sentinel("TILL_MIXED_MODES", "Test accounts and live accounts cannot be used together.")
+	// ErrInUse is a deletion of what payments or subscriptions still name.
+	ErrInUse = sentinel("TILL_IN_USE", "This was used, so it cannot be deleted.")
+	// ErrWardUnavailable is that ward could not be asked.
+	ErrWardUnavailable = sentinel("TILL_WARD_UNAVAILABLE", "ward could not be reached. Try again.")
 )
 
 func sentinel(code, public string) error {
@@ -70,6 +83,14 @@ func Fail(kind error, public, format string, args ...any) error {
 		err = errs.Wrap(err, "", errs.Public.Attr(public))
 	}
 	return err
+}
+
+// Field is the attribute of an ErrInvalid that names the setting at fault.
+const Field errs.Key[string] = "field"
+
+// InvalidField is an ErrInvalid about a setting. message is for people.
+func InvalidField(field, message string) error {
+	return errs.Wrap(ErrInvalid, message, errs.Public.Attr(message), Field.Attr(field))
 }
 
 // Purpose says what a payment pays for.

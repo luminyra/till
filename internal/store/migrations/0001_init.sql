@@ -1,6 +1,149 @@
 -- till's schema. Until 1.0 this file is edited in place: recreate the
 -- database to take a new version.
 
+-- The ward apps that till serves. What ward calls an app is asked of ward, not
+-- kept here. settings is a JSON object: the providers the app takes payments
+-- with, what its users may top up, its app in the App Store, and the address and
+-- event types of its webhook. secrets are its sk_ key at ward and what signs its
+-- webhooks, sealed with the key of till's [secrets] and bound to the app; hints
+-- says of each what may be shown of it. revision counts the changes.
+CREATE TABLE IF NOT EXISTS apps (
+	app_id     TEXT PRIMARY KEY,
+	enabled    BOOLEAN NOT NULL DEFAULT true,
+	settings   JSONB NOT NULL DEFAULT '{}',
+	secrets    TEXT NOT NULL DEFAULT '',
+	hints      JSONB NOT NULL DEFAULT '{}',
+	revision   BIGINT NOT NULL DEFAULT 1,
+	created_at TIMESTAMPTZ NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL
+);
+
+-- The till_sk_ keys of the apps' backends, of which only the SHA-256 is kept,
+-- in hex, and the end, to tell them apart.
+CREATE TABLE IF NOT EXISTS app_keys (
+	id         TEXT PRIMARY KEY,
+	app_id     TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+	name       TEXT NOT NULL,
+	digest     TEXT NOT NULL UNIQUE,
+	hint       TEXT NOT NULL,
+	created_at TIMESTAMPTZ NOT NULL,
+	created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS app_keys_app ON app_keys (app_id, created_at, id);
+
+-- The payment providers that are set up: live is the version in use, latest the
+-- last one saved, and revision counts the changes of the row. One that is not
+-- enabled takes nothing new.
+CREATE TABLE IF NOT EXISTS channels (
+	provider   TEXT PRIMARY KEY,
+	enabled    BOOLEAN NOT NULL,
+	live       INTEGER NOT NULL,
+	latest     INTEGER NOT NULL,
+	revision   BIGINT NOT NULL DEFAULT 1,
+	created_at TIMESTAMPTZ NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL
+);
+
+-- The settings of a provider, a version for each time they were saved, of which
+-- the last ten are kept. settings is a JSON object of the names and values that
+-- are no secret. secrets is one of those that are, sealed and bound to the
+-- provider and the version.
+CREATE TABLE IF NOT EXISTS channel_versions (
+	provider   TEXT NOT NULL REFERENCES channels (provider) ON DELETE CASCADE,
+	version    INTEGER NOT NULL,
+	settings   JSONB NOT NULL DEFAULT '{}',
+	secrets    TEXT NOT NULL DEFAULT '',
+	hints      JSONB NOT NULL DEFAULT '{}',
+	created_at TIMESTAMPTZ NOT NULL,
+	created_by TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (provider, version)
+);
+
+-- The merchant's account that each provider is set up with. Once used, when
+-- something was recorded that only this account can refund, cancel or reconcile,
+-- it stays. Either all accounts are live or none is.
+CREATE TABLE IF NOT EXISTS provider_accounts (
+	provider  TEXT PRIMARY KEY,
+	account   TEXT NOT NULL,
+	live      BOOLEAN NOT NULL,
+	simulated BOOLEAN NOT NULL,
+	name      TEXT NOT NULL DEFAULT '',
+	used      BOOLEAN NOT NULL DEFAULT false,
+	bound_at  TIMESTAMPTZ NOT NULL
+);
+
+-- The plans of the apps. A plan that is not on sale takes no new subscription.
+CREATE TABLE IF NOT EXISTS plans (
+	app_id          TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+	id              TEXT NOT NULL,
+	name            TEXT NOT NULL DEFAULT '',
+	trial_days      INTEGER NOT NULL DEFAULT 0,
+	user_selectable BOOLEAN NOT NULL DEFAULT false,
+	on_sale         BOOLEAN NOT NULL DEFAULT true,
+	revision        BIGINT NOT NULL DEFAULT 1,
+	created_at      TIMESTAMPTZ NOT NULL,
+	updated_at      TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (app_id, id)
+);
+
+-- What each plan has been sold as, the last version now: its price at Stripe,
+-- with what it said when it was taken, and its products in the App Store. A row
+-- never changes, so that subscriptions of an earlier price are known.
+CREATE TABLE IF NOT EXISTS plan_prices (
+	app_id             TEXT NOT NULL,
+	plan_id            TEXT NOT NULL,
+	version            INTEGER NOT NULL,
+	stripe_price       TEXT NOT NULL DEFAULT '',
+	amount             BIGINT NOT NULL DEFAULT 0,
+	currency           TEXT NOT NULL DEFAULT '',
+	bill_interval      TEXT NOT NULL DEFAULT '',
+	interval_count     INTEGER NOT NULL DEFAULT 0,
+	app_store_products JSONB NOT NULL DEFAULT '[]',
+	created_at         TIMESTAMPTZ NOT NULL,
+	created_by         TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (app_id, plan_id, version),
+	FOREIGN KEY (app_id, plan_id) REFERENCES plans (app_id, id) ON DELETE CASCADE
+);
+
+-- The credit packs of the apps, as the plans.
+CREATE TABLE IF NOT EXISTS packs (
+	app_id          TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+	id              TEXT NOT NULL,
+	name            TEXT NOT NULL DEFAULT '',
+	user_selectable BOOLEAN NOT NULL DEFAULT false,
+	on_sale         BOOLEAN NOT NULL DEFAULT true,
+	revision        BIGINT NOT NULL DEFAULT 1,
+	created_at      TIMESTAMPTZ NOT NULL,
+	updated_at      TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (app_id, id)
+);
+
+-- What each pack has cost and credited, the last version now. A row never
+-- changes: a purchase in the App Store that till hears of late gets what was
+-- offered when it was made.
+CREATE TABLE IF NOT EXISTS pack_prices (
+	app_id             TEXT NOT NULL,
+	pack_id            TEXT NOT NULL,
+	version            INTEGER NOT NULL,
+	amount             BIGINT NOT NULL CHECK (amount > 0),
+	currency           TEXT NOT NULL,
+	credit             BIGINT NOT NULL CHECK (credit > 0),
+	credit_currency    TEXT NOT NULL,
+	app_store_products JSONB NOT NULL DEFAULT '[]',
+	created_at         TIMESTAMPTZ NOT NULL,
+	created_by         TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (app_id, pack_id, version),
+	FOREIGN KEY (app_id, pack_id) REFERENCES packs (app_id, id) ON DELETE CASCADE
+);
+
+-- One row, which every change of the tables above counts up, so that the
+-- replicas see that there is one. Its lock lets one change at a time happen.
+CREATE TABLE IF NOT EXISTS settings_revision (
+	id       BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+	revision BIGINT NOT NULL
+);
+INSERT INTO settings_revision (revision) VALUES (1) ON CONFLICT DO NOTHING;
+
 -- Payments, one per app and idempotency key. Card details never reach
 -- till: customers pay Stripe, Alipay, WeChat Pay or Apple directly.
 CREATE TABLE IF NOT EXISTS payments (

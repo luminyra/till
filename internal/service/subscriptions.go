@@ -21,7 +21,7 @@ func (c Caller) ownsSubscription(s domain.Subscription) bool {
 // with. Those of the App Store are started in the app.
 func (s *Service) billing(ctx context.Context) error {
 	if s.use(ctx).Stripe == nil {
-		return domain.Fail(domain.ErrUnsupported, "Subscriptions need Stripe, which this till is not configured with.", "subscriptions without Stripe")
+		return s.use(ctx).absent(domain.Stripe, "Subscriptions need Stripe, which this till is not configured with.", "subscriptions without Stripe")
 	}
 	return nil
 }
@@ -67,7 +67,15 @@ func (s *Service) stripeCustomer(ctx context.Context, app, customer string) (str
 	if err != nil {
 		return "", err
 	}
-	return s.store.SaveStripeCustomer(ctx, app, customer, created.ID, s.now())
+	id = ""
+	err = s.db.Tx(ctx, func(ctx context.Context) error {
+		if err := s.useAccount(ctx, domain.Stripe); err != nil {
+			return err
+		}
+		id, err = s.store.SaveStripeCustomer(ctx, app, customer, created.ID, s.now())
+		return err
+	})
+	return id, err
 }
 
 // submitSubscription creates the subscription, or its Checkout Session, at
