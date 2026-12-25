@@ -39,12 +39,12 @@ func (s *Service) submitRefund(ctx context.Context, rf domain.Refund) (domain.Re
 	if trades(p) {
 		return s.submitTradeRefund(ctx, rf, p)
 	}
-	if err := s.stripeOff(p); err != nil {
+	if err := s.stripeOff(ctx, p); err != nil {
 		return rf, err
 	}
 	params := stripe.NewParams().Set("payment_intent", p.StripePaymentIntent).Int("amount", rf.Amount).
 		Set("reason", rf.Reason).Metadata("metadata", map[string]string{"till_refund": rf.ID, "till_payment": p.ID(), "till_app": p.App})
-	sr, err := s.stripe.CreateRefund(ctx, params, stripeKey(rf.ID, "create"))
+	sr, err := s.use(ctx).Stripe.CreateRefund(ctx, params, stripeKey(rf.ID, "create"))
 	if err == nil {
 		return s.applyRefund(ctx, sr)
 	}
@@ -67,14 +67,14 @@ func (s *Service) refreshRefund(ctx context.Context, rf domain.Refund) error {
 	if trades(p) {
 		return s.refreshTradeRefund(ctx, rf, p)
 	}
-	if err := s.stripeOff(p); err != nil {
+	if err := s.stripeOff(ctx, p); err != nil {
 		return err
 	}
 	if rf.StripeRefund == "" {
 		_, err := s.submitRefund(ctx, rf)
 		return err
 	}
-	sr, err := s.stripe.Refund(ctx, rf.StripeRefund)
+	sr, err := s.use(ctx).Stripe.Refund(ctx, rf.StripeRefund)
 	if err != nil {
 		return err
 	}

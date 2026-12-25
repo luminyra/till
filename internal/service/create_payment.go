@@ -32,28 +32,18 @@ func (h createPayment) Handle(ctx context.Context, in CreatePayment) (domain.Pay
 		// taken when the gateway signed one.
 		r.ClientIP = c.ClientIP
 	}
-	if r.Pack != "" {
-		if err := s.applyPack(ctx, c, &r); err != nil {
-			return domain.Payment{}, err
-		}
-	}
-	if err := r.Validate(); err != nil {
-		return domain.Payment{}, err
-	}
-	if len(s.cfg.Currencies) > 0 && !slices.Contains(s.cfg.Currencies, r.Currency) {
-		return domain.Payment{}, domain.Fail(domain.ErrInvalid, "till does not take payments in "+r.Currency+".", "currency %s", r.Currency)
-	}
-	if err := s.available(r.Flow); err != nil {
-		return domain.Payment{}, err
-	}
-	if !c.Backend {
-		if err := s.checkTopUp(c.App, r); err != nil {
+	if !domain.ValidKey(r.IdempotencyKey) {
+		// Not a key to look for.
+		if err := h.allowed(ctx, c, &r); err != nil {
 			return domain.Payment{}, err
 		}
 	}
 	p, err := s.store.PaymentByKey(ctx, c.App, r.IdempotencyKey, false)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
+		if err := h.allowed(ctx, c, &r); err != nil {
+			return domain.Payment{}, err
+		}
 		p = domain.NewPayment(c.App, r, s.now())
 		if trades(p) {
 			// Whole seconds, as the providers take them, so that the trade
@@ -72,6 +62,9 @@ func (h createPayment) Handle(ctx context.Context, in CreatePayment) (domain.Pay
 	case err != nil:
 		return domain.Payment{}, err
 	}
+	if r.Pack != "" && r.Pack == p.Pack {
+		samePack(&r, p)
+	}
 	if p.RequestHash != r.Hash() {
 		return domain.Payment{}, domain.Fail(domain.ErrConflict, "", "payment %s under key %s", p.ID(), r.IdempotencyKey)
 	}
@@ -82,4 +75,29 @@ func (h createPayment) Handle(ctx context.Context, in CreatePayment) (domain.Pay
 		return s.refreshTradeCheckout(ctx, p)
 	}
 	return p, nil
+}
+
+// allowed fills in a new request and checks it against what the app may take
+// now. One that was made before is not checked again: a retry gets the payment
+// that it made, whatever was changed since.
+func (h createPayment) allowed(ctx context.Context, c Caller, r *domain.PaymentRequest) error {
+	s := h.s
+	if r.Pack != "" {
+		if err := s.applyPack(ctx, c, r); err != nil {
+			return err
+		}
+	}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	if len(s.cfg.Currencies) > 0 && !slices.Contains(s.cfg.Currencies, r.Currency) {
+		return domain.Fail(domain.ErrInvalid, "till does not take payments in "+r.Currency+".", "currency %s", r.Currency)
+	}
+	if err := s.available(ctx, c.App, r.Flow); err != nil {
+		return err
+	}
+	if !c.Backend {
+		return s.checkTopUp(ctx, c.App, *r)
+	}
+	return nil
 }

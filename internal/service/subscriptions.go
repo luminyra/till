@@ -19,8 +19,8 @@ func (c Caller) ownsSubscription(s domain.Subscription) bool {
 
 // billing fails when till has no Stripe account to bill subscriptions
 // with. Those of the App Store are started in the app.
-func (s *Service) billing() error {
-	if s.stripe == nil {
+func (s *Service) billing(ctx context.Context) error {
+	if s.use(ctx).Stripe == nil {
 		return domain.Fail(domain.ErrUnsupported, "Subscriptions need Stripe, which this till is not configured with.", "subscriptions without Stripe")
 	}
 	return nil
@@ -29,12 +29,12 @@ func (s *Service) billing() error {
 // manages fails for a subscription that till cannot change, as what says:
 // one that the App Store bills, which only its customer changes, at Apple's,
 // or one of Stripe's when till has no Stripe account.
-func (s *Service) manages(sub domain.Subscription, what string) error {
+func (s *Service) manages(ctx context.Context, sub domain.Subscription, what string) error {
 	if sub.Provider == domain.AppStore {
 		return domain.Fail(domain.ErrAppStoreManaged, "Apple bills this subscription: only the customer can "+what+", at "+domain.AppStoreManageURL+".",
 			"%s of %s, which the App Store bills", what, sub.ID())
 	}
-	return s.billing()
+	return s.billing(ctx)
 }
 
 // CreateSubscription subscribes a customer to a plan, or returns the
@@ -62,7 +62,7 @@ func (s *Service) stripeCustomer(ctx context.Context, app, customer string) (str
 	if !errors.Is(err, domain.ErrNotFound) {
 		return id, err
 	}
-	created, err := s.stripe.CreateCustomer(ctx, stripe.NewParams().Metadata("metadata",
+	created, err := s.use(ctx).Stripe.CreateCustomer(ctx, stripe.NewParams().Metadata("metadata",
 		map[string]string{"till_app": app, "till_customer": customer}), stripeKey("customer", app, customer))
 	if err != nil {
 		return "", err
@@ -82,40 +82,41 @@ func (s *Service) submitSubscription(ctx context.Context, sub domain.Subscriptio
 	} else if closed != nil {
 		return sub, closed
 	}
-	plan, ok := s.plan(sub.App, sub.Plan)
-	if !ok {
-		return s.subscriptionRejected(ctx, sub, "plan_removed", "The plan is no longer offered.")
+	if sub.StripePrice == "" {
+		// Recorded by a till before it kept the price.
+		plan, ok := s.plan(ctx, sub.App, sub.Plan)
+		if !ok {
+			return s.subscriptionRejected(ctx, sub, "plan_removed", "The plan is no longer offered.")
+		}
+		sub.StripePrice, sub.TrialDays = plan.StripePrice, cmp.Or(sub.TrialDays, plan.TrialDays)
 	}
 	customer, err := s.stripeCustomer(ctx, sub.App, sub.Customer)
 	if err != nil {
 		return s.subscriptionSubmitFailed(ctx, sub, err)
 	}
-	trial := plan.TrialDays
-	if sub.TrialDays != 0 {
-		trial = max(sub.TrialDays, 0)
-	}
+	trial := max(sub.TrialDays, 0)
 	meta := subscriptionMetadata(sub)
 	if sub.Flow == domain.CheckoutFlow {
 		params := stripe.NewParams().Set("mode", "subscription").Set("customer", customer).
-			Set("line_items[0][price]", plan.StripePrice).Int("line_items[0][quantity]", 1).
+			Set("line_items[0][price]", sub.StripePrice).Int("line_items[0][quantity]", 1).
 			Set("success_url", sub.SuccessURL).Set("cancel_url", sub.CancelURL).Set("client_reference_id", sub.ID()).
 			Metadata("metadata", meta).Metadata("subscription_data[metadata]", meta)
 		if trial > 0 {
 			params.Int("subscription_data[trial_period_days]", int64(trial))
 		}
-		session, err := s.stripe.CreateCheckoutSession(ctx, params, stripeKey(sub.ID(), "create"))
+		session, err := s.use(ctx).Stripe.CreateCheckoutSession(ctx, params, stripeKey(sub.ID(), "create"))
 		if err != nil {
 			return s.subscriptionSubmitFailed(ctx, sub, err)
 		}
 		return s.applySubscriptionSession(ctx, session)
 	}
-	params := stripe.NewParams().Set("customer", customer).Set("items[0][price]", plan.StripePrice).
+	params := stripe.NewParams().Set("customer", customer).Set("items[0][price]", sub.StripePrice).
 		Set("payment_behavior", "default_incomplete").Set("payment_settings[save_default_payment_method]", "on_subscription").
 		Metadata("metadata", meta)
 	if trial > 0 {
 		params.Int("trial_period_days", int64(trial))
 	}
-	ss, err := s.stripe.CreateSubscription(ctx, params, stripeKey(sub.ID(), "create"))
+	ss, err := s.use(ctx).Stripe.CreateSubscription(ctx, params, stripeKey(sub.ID(), "create"))
 	if err != nil {
 		return s.subscriptionSubmitFailed(ctx, sub, err)
 	}

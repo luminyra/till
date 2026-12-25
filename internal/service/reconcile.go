@@ -42,22 +42,23 @@ func (s *Service) Reconcile(ctx context.Context, day time.Time) (store.Reconcili
 }
 
 func (s *Service) reconcile(ctx context.Context, day time.Time, a *audit) (store.Reconciliation, error) {
+	ctx = s.pin(ctx)
 	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
 	r := store.Reconciliation{Day: from, Problems: []store.Problem{}}
-	if s.stripe != nil {
+	if s.use(ctx).Stripe != nil {
 		if err := s.reconcileStripe(ctx, from, to, &r); err != nil {
 			return r, err
 		}
 	}
 	for _, p := range domain.Providers {
-		if s.channels[p] == nil {
+		if s.use(ctx).Channels[p] == nil {
 			continue
 		}
 		if err := s.reconcileTrades(ctx, p, from, to, &r); err != nil {
 			return r, fmt.Errorf("%s trades of %s: %w", p, from.Format(time.DateOnly), err)
 		}
-		if !s.bills[p] {
+		if !s.use(ctx).Bills[p] {
 			continue
 		}
 		if err := s.reconcileBill(ctx, p, from, &r); err != nil {
@@ -83,7 +84,7 @@ func (s *Service) reconcile(ctx context.Context, day time.Time, a *audit) (store
 
 // reconcileStripe matches the day's balance transactions of Stripe.
 func (s *Service) reconcileStripe(ctx context.Context, from, to time.Time, rp *store.Reconciliation) error {
-	txns, err := s.stripe.BalanceTransactions(ctx, from, to)
+	txns, err := s.use(ctx).Stripe.BalanceTransactions(ctx, from, to)
 	if err != nil {
 		return fmt.Errorf("balance transactions of %s: %w", from.Format(time.DateOnly), err)
 	}
@@ -130,7 +131,7 @@ func (s *Service) reconcileTrades(ctx context.Context, from domain.Provider, sta
 	if err != nil {
 		return err
 	}
-	ch := s.channels[from]
+	ch := s.use(ctx).Channels[from]
 	for _, p := range payments {
 		if p.Status == domain.Pending {
 			// Never reached the provider; the poller submits or abandons it.
@@ -245,14 +246,14 @@ func (s *Service) reconcileOne(ctx context.Context, bt stripe.BalanceTransaction
 // charge's PaymentIntent, when the charge is one of till's: a payment's, or
 // one that paid an invoice of a subscription, whose payment it makes.
 func (s *Service) chargePayment(ctx context.Context, chargeID string) (domain.Payment, error) {
-	ch, err := s.stripe.Charge(ctx, chargeID)
+	ch, err := s.use(ctx).Stripe.Charge(ctx, chargeID)
 	if stripe.IsNotFound(err) || err == nil && ch.PaymentIntent == "" {
 		return domain.Payment{}, domain.Fail(domain.ErrNotFound, "", "charge %s", chargeID)
 	}
 	if err != nil {
 		return domain.Payment{}, err
 	}
-	pi, err := s.stripe.PaymentIntent(ctx, ch.PaymentIntent)
+	pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, ch.PaymentIntent)
 	if err != nil {
 		return domain.Payment{}, err
 	}
@@ -260,7 +261,7 @@ func (s *Service) chargePayment(ctx context.Context, chargeID string) (domain.Pa
 	if !errors.Is(err, domain.ErrNotFound) {
 		return p, err
 	}
-	invoices, err := s.stripe.InvoicesOfIntent(ctx, pi.ID)
+	invoices, err := s.use(ctx).Stripe.InvoicesOfIntent(ctx, pi.ID)
 	if err != nil {
 		return domain.Payment{}, err
 	}

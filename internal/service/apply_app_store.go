@@ -130,7 +130,7 @@ func (s *Service) oneSubscription(ctx context.Context, app, customer, key string
 	if err != nil {
 		return err
 	}
-	a := s.cfg.Apps[app].AppStore
+	a := s.use(ctx).Apps[app].AppStore
 	one := key == "" || a != nil && a.Group != ""
 	for _, sub := range open {
 		if key != "" && sub.IdempotencyKey == key {

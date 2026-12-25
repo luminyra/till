@@ -30,12 +30,13 @@ func CheckPrice(p stripe.Price) error {
 // give, or that cannot be a plan's, leaves its plan as it was: unpriced
 // until a refresh reads it.
 func (s *Service) RefreshPrices(ctx context.Context) error {
-	if s.stripe == nil {
+	ctx = s.pin(ctx)
+	if s.use(ctx).Stripe == nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	var errs []error
-	for _, app := range s.cfg.Apps {
+	for _, app := range s.use(ctx).Apps {
 		for _, plan := range app.Plans {
 			if plan.StripePrice == "" || seen[plan.StripePrice] {
 				continue
@@ -51,7 +52,7 @@ func (s *Service) RefreshPrices(ctx context.Context) error {
 
 // loadPrice reads a price from Stripe and keeps it.
 func (s *Service) loadPrice(ctx context.Context, id string) (stripe.Price, error) {
-	p, err := s.stripe.Price(ctx, id)
+	p, err := s.use(ctx).Stripe.Price(ctx, id)
 	if err != nil {
 		return stripe.Price{}, fmt.Errorf("price %s: %w", id, err)
 	}
@@ -71,7 +72,7 @@ func (s *Service) price(ctx context.Context, id string) (stripe.Price, error) {
 }
 
 // priced fills in what Stripe's price says of a plan, when it is known.
-func (s *Service) priced(p domain.Plan) domain.Plan {
+func (s *Service) priced(ctx context.Context, p domain.Plan) domain.Plan {
 	v, ok := s.prices.Load(p.StripePrice)
 	if !ok {
 		return p
@@ -83,20 +84,20 @@ func (s *Service) priced(p domain.Plan) domain.Plan {
 }
 
 // plan returns a plan of an app.
-func (s *Service) plan(app, id string) (domain.Plan, bool) {
-	for _, p := range s.cfg.Apps[app].Plans {
+func (s *Service) plan(ctx context.Context, app, id string) (domain.Plan, bool) {
+	for _, p := range s.use(ctx).Apps[app].Plans {
 		if p.ID == id {
-			return s.priced(p), true
+			return s.priced(ctx, p), true
 		}
 	}
 	return domain.Plan{}, false
 }
 
 // planOfPrice returns the ID of the first plan of an app that bills a
-// price, or "" when none does.
-func (s *Service) planOfPrice(app, price string) string {
-	for _, p := range s.cfg.Apps[app].Plans {
-		if p.StripePrice == price {
+// price, or once did, or "" when none does.
+func (s *Service) planOfPrice(ctx context.Context, app, price string) string {
+	for _, p := range s.use(ctx).Apps[app].Plans {
+		if p.Bills(price) {
 			return p.ID
 		}
 	}
@@ -108,13 +109,14 @@ func (s *Service) planOfPrice(app, price string) string {
 // for a backend, those users may choose for a user. When prices are
 // missing it asks Stripe again first.
 func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
-	if s.stripe == nil && s.appstore != nil {
+	ctx = s.pin(ctx)
+	if s.use(ctx).Stripe == nil && s.use(ctx).AppStore != nil {
 		return nil, nil
 	}
-	if err := s.billing(); err != nil {
+	if err := s.billing(ctx); err != nil {
 		return nil, err
 	}
-	plans := slices.DeleteFunc(slices.Clone(s.cfg.Apps[c.App].Plans), func(p domain.Plan) bool { return p.StripePrice == "" })
+	plans := slices.DeleteFunc(slices.Clone(s.use(ctx).Apps[c.App].Plans), func(p domain.Plan) bool { return p.StripePrice == "" || p.Retired })
 	for _, p := range plans {
 		if _, ok := s.prices.Load(p.StripePrice); !ok {
 			if err := s.RefreshPrices(ctx); err != nil {
@@ -126,7 +128,7 @@ func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
 	out := make([]domain.Plan, 0, len(plans))
 	priced := 0
 	for _, p := range plans {
-		p = s.priced(p)
+		p = s.priced(ctx, p)
 		if !p.Priced {
 			continue
 		}

@@ -34,12 +34,12 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 	if err != nil {
 		return sub, err
 	}
-	if err := s.manages(sub, "change its plan"); err != nil {
+	if err := s.manages(ctx, sub, "change its plan"); err != nil {
 		return sub, err
 	}
-	plan, ok := s.plan(c.App, planID)
+	plan, ok := s.plan(ctx, c.App, planID)
 	switch {
-	case !ok:
+	case !ok || plan.Retired:
 		return sub, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", planID, c.App)
 	case plan.StripePrice == "":
 		return sub, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
@@ -78,8 +78,8 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		return sub, domain.Fail(domain.ErrInvalid, "A subscription changes only to a plan of the same currency.",
 			"change of %s from %s to %s", sub.ID(), from.Currency, to.Currency)
 	}
-	ss, err := s.stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().
-		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice), stripeKey(sub.ID(), "change", key))
+	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().
+		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice), stripeKey(sub.ID(), "change", key, plan.StripePrice))
 	if err != nil {
 		return sub, stripeOutcome(sub, "change", err)
 	}

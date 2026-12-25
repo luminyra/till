@@ -17,7 +17,7 @@ import (
 
 // askExternal asks the provider about a refund of p that till did not make.
 func (s *Service) askExternal(ctx context.Context, p domain.Payment, request string, amount int64) (provider.Refund, error) {
-	ch, err := s.channel(p)
+	ch, err := s.channel(ctx, p)
 	if err != nil {
 		return provider.Refund{}, err
 	}

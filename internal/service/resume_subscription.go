@@ -23,7 +23,7 @@ func (h resumeSubscription) Handle(ctx context.Context, in ResumeSubscription) (
 	s := h.s
 	sub, err := s.Subscription(ctx, in.Caller, in.Subscription)
 	if err == nil && !sub.Status.Final() {
-		err = s.manages(sub, "resume it")
+		err = s.manages(ctx, sub, "resume it")
 	}
 	switch {
 	case err != nil:
@@ -39,7 +39,7 @@ func (h resumeSubscription) Handle(ctx context.Context, in ResumeSubscription) (
 	if err := s.record(ctx, in.audit, wake.Pending, nil); err != nil {
 		return sub, err
 	}
-	ss, err := s.stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().Set("cancel_at_period_end", "false"), "")
+	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().Set("cancel_at_period_end", "false"), "")
 	if err != nil {
 		return sub, s.failed(ctx, in.audit, stripeOutcome(sub, "resume", err))
 	}

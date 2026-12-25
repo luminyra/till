@@ -52,16 +52,16 @@ const (
 )
 
 // appStoreApp returns an app's app in the App Store.
-func (s *Service) appStoreApp(app string) (AppStoreApp, error) {
-	if a := s.cfg.Apps[app].AppStore; s.appstore != nil && a != nil {
+func (s *Service) appStoreApp(ctx context.Context, app string) (AppStoreApp, error) {
+	if a := s.use(ctx).Apps[app].AppStore; s.use(ctx).AppStore != nil && a != nil {
 		return *a, nil
 	}
 	return AppStoreApp{}, domain.Fail(domain.ErrUnsupported, "This till takes no App Store purchases for the app.", "App Store of %s", app)
 }
 
 // appOfBundle returns the app that sells in a bundle.
-func (s *Service) appOfBundle(bundle string) (string, bool) {
-	for id, a := range s.cfg.Apps {
+func (s *Service) appOfBundle(ctx context.Context, bundle string) (string, bool) {
+	for id, a := range s.use(ctx).Apps {
 		if a.AppStore != nil && a.AppStore.BundleID == bundle {
 			return id, true
 		}
@@ -84,8 +84,12 @@ type AppStoreAccount struct {
 // AppStoreAccount returns a customer's account token, made once, and what
 // the app sells in the App Store.
 func (s *Service) AppStoreAccount(ctx context.Context, c Caller, customer string) (AppStoreAccount, error) {
-	if _, err := s.appStoreApp(c.App); err != nil {
+	ctx = s.pin(ctx)
+	if _, err := s.appStoreApp(ctx, c.App); err != nil {
 		return AppStoreAccount{}, err
+	}
+	if !s.use(ctx).takes(c.App, domain.AppStore) {
+		return AppStoreAccount{}, domain.Fail(domain.ErrUnsupported, "This till sells nothing in the App Store for the app now.", "App Store closed to %s", c.App)
 	}
 	customer, err := c.customer(customer)
 	if err != nil {
@@ -94,13 +98,13 @@ func (s *Service) AppStoreAccount(ctx context.Context, c Caller, customer string
 	if err := s.notClosed(ctx, c.App, customer); err != nil {
 		return AppStoreAccount{}, err
 	}
-	out := AppStoreAccount{Environment: s.appstore.Environment()}
+	out := AppStoreAccount{Environment: s.use(ctx).AppStore.Environment()}
 	if out.Token, err = s.store.SaveAppStoreAccount(ctx, store.AppStoreAccount{Token: uuid.New().String(), App: c.App, Customer: customer}, s.now()); err != nil {
 		return AppStoreAccount{}, err
 	}
-	app := s.cfg.Apps[c.App]
-	out.Packs = slices.DeleteFunc(slices.Clone(app.Packs), func(p domain.Pack) bool { return len(p.AppStoreProducts) == 0 })
-	out.Plans = slices.DeleteFunc(slices.Clone(app.Plans), func(p domain.Plan) bool { return len(p.AppStoreProducts) == 0 })
+	app := s.use(ctx).Apps[c.App]
+	out.Packs = slices.DeleteFunc(slices.Clone(app.Packs), func(p domain.Pack) bool { return len(p.AppStoreProducts) == 0 || p.Retired })
+	out.Plans = slices.DeleteFunc(slices.Clone(app.Plans), func(p domain.Plan) bool { return len(p.AppStoreProducts) == 0 || p.Retired })
 	open, err := s.store.OpenSubscriptions(ctx, c.App, customer)
 	if err != nil {
 		return AppStoreAccount{}, err
@@ -187,11 +191,11 @@ func takes(t appstore.Transaction) error {
 // with what Apple gave back of it. heard is the transaction as a
 // notification had it, if one did.
 func (s *Service) syncPurchase(ctx context.Context, app, id string, heard *appstore.Transaction) (domain.Payment, error) {
-	a, err := s.appStoreApp(app)
+	a, err := s.appStoreApp(ctx, app)
 	if err != nil {
 		return domain.Payment{}, err
 	}
-	t, err := s.appstore.Transaction(ctx, a.BundleID, id)
+	t, err := s.use(ctx).AppStore.Transaction(ctx, a.BundleID, id)
 	if err != nil {
 		return domain.Payment{}, appStoreFailure("transaction "+id, err)
 	}
@@ -206,12 +210,16 @@ func (s *Service) syncPurchase(ctx context.Context, app, id string, heard *appst
 		return domain.Payment{}, err
 	}
 	in := RecordAppStorePurchase{App: app, Customer: owner, Transaction: t}
-	packs := s.cfg.Apps[app].Packs
-	if i := slices.IndexFunc(packs, func(p domain.Pack) bool { return slices.Contains(p.AppStoreProducts, t.ProductID) }); i >= 0 {
-		in.Pack = &packs[i]
-		if err := s.openCurrency(ctx, in.Pack.CreditCurrency); err != nil {
+	for _, p := range s.use(ctx).Apps[app].Packs {
+		sold, ok := p.SoldAs(t.ProductID, t.PurchasedAt)
+		if !ok {
+			continue
+		}
+		in.Pack = &sold
+		if err := s.openCurrency(ctx, sold.CreditCurrency); err != nil {
 			return domain.Payment{}, err
 		}
+		break
 	}
 	if in.Purchase, err = s.charged(ctx, t); err != nil {
 		return domain.Payment{}, err
@@ -256,7 +264,7 @@ func (s *Service) handleAppStoreNotification(ctx context.Context, n appstore.Not
 	if t == nil {
 		return nil
 	}
-	app, ok := s.appOfBundle(n.BundleID)
+	app, ok := s.appOfBundle(ctx, n.BundleID)
 	if !ok {
 		return domain.Fail(domain.ErrUnsupported, "", "notification of bundle %s", n.BundleID)
 	}
@@ -282,12 +290,12 @@ func settled(err error) bool {
 // handled whenever it is tried is logged and passed; when Apple or the
 // database fails, the next look starts where this one did.
 func (s *Service) checkAppStore(ctx context.Context, now time.Time) (int, error) {
-	if s.appstore == nil {
+	if s.use(ctx).AppStore == nil {
 		return 0, nil
 	}
 	n := 0
 	var errs []error
-	for _, app := range s.cfg.Apps {
+	for _, app := range s.use(ctx).Apps {
 		if app.AppStore == nil {
 			continue
 		}
@@ -302,14 +310,14 @@ func (s *Service) checkAppStore(ctx context.Context, now time.Time) (int, error)
 		if readTo.IsZero() {
 			readTo = now.Add(-historyStart)
 		}
-		if oldest := now.Add(-s.appstore.Environment().HistoryAge()); readTo.Add(-historyOverlap).Before(oldest) {
+		if oldest := now.Add(-s.use(ctx).AppStore.Environment().HistoryAge()); readTo.Add(-historyOverlap).Before(oldest) {
 			readTo = oldest.Add(historyOverlap)
 		}
 		// One that fails for now does not keep the others from being handled,
 		// but the next look starts where this one did: those handled are
 		// known by their IDs.
 		var failed error
-		err = s.appstore.MissedNotifications(ctx, bundle, readTo.Add(-historyOverlap), now, func(missed appstore.Notification, err error) error {
+		err = s.use(ctx).AppStore.MissedNotifications(ctx, bundle, readTo.Add(-historyOverlap), now, func(missed appstore.Notification, err error) error {
 			n++
 			if err == nil {
 				err = s.HandleAppStoreNotification(ctx, missed)

@@ -157,11 +157,11 @@ func TestCreditLots(t *testing.T) {
 
 func TestPacks(t *testing.T) {
 	e := newEnv(t)
-	packs, flows := e.svc.Packs(alice)
+	packs, flows := e.svc.Packs(e.ctx, alice)
 	if len(packs) != 1 || packs[0].ID != "pts-100" || !slices.Contains(flows, domain.IntentFlow) || slices.Contains(flows, domain.AlipayPage) {
 		t.Fatalf("packs %+v, flows %v", packs, flows)
 	}
-	if all, _ := e.svc.Packs(backend); len(all) != 2 {
+	if all, _ := e.svc.Packs(e.ctx, backend); len(all) != 2 {
 		t.Fatalf("backend's packs %+v", all)
 	}
 	_, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Pack: "pts-staff", IdempotencyKey: "k0"})

@@ -21,7 +21,7 @@ const disputeRecheck = 24 * time.Hour
 // leaves the payment marked disputed without the dispute's details.
 func (s *Service) refreshDispute(ctx context.Context, id string, p domain.Payment) error {
 	asked := s.now()
-	d, err := s.stripe.Dispute(ctx, id)
+	d, err := s.use(ctx).Stripe.Dispute(ctx, id)
 	if skipped, err := s.disputeSkipped(ctx, id, err); skipped || err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func (s *Service) saveDispute(ctx context.Context, d stripe.Dispute, p domain.Pa
 // one of till's payments.
 func (s *Service) findDispute(ctx context.Context, id string) error {
 	asked := s.now()
-	d, err := s.stripe.Dispute(ctx, id)
+	d, err := s.use(ctx).Stripe.Dispute(ctx, id)
 	if skipped, err := s.disputeSkipped(ctx, id, err); skipped || err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func (s *Service) findDispute(ctx context.Context, id string) error {
 		return err
 	}
 	if !p.Disputed && p.StripePaymentIntent != "" {
-		pi, err := s.stripe.PaymentIntent(ctx, p.StripePaymentIntent)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, p.StripePaymentIntent)
 		if err != nil {
 			return err
 		}

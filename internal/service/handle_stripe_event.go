@@ -19,7 +19,7 @@ type handleStripeEvent struct{ s *Service }
 
 func (h handleStripeEvent) Handle(ctx context.Context, in HandleStripeEvent) (struct{}, error) {
 	s, e := h.s, in.Event
-	if s.stripe == nil {
+	if s.use(ctx).Stripe == nil {
 		return struct{}{}, domain.Fail(domain.ErrUnsupported, "", "Stripe event %s without Stripe", e.ID)
 	}
 	handled, err := s.store.RecordEvent(ctx, e.ID, e.Type, s.now())

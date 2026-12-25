@@ -88,7 +88,7 @@ func (s *Service) reconcileBill(ctx context.Context, from domain.Provider, day t
 		b.report(billUnavailable, name, "", "the day is not over in China")
 		return nil
 	}
-	bill, err := s.channels[from].Bill(ctx, start)
+	bill, err := s.use(ctx).Channels[from].Bill(ctx, start)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -348,7 +348,8 @@ func (s *Service) paymentOfReference(ctx context.Context, from domain.Provider, 
 // a provider out of reach for longer than reconciliation.days: they are
 // worth reconciling again for as long as the providers keep the bills.
 func (s *Service) LateDays(ctx context.Context, before time.Time) ([]time.Time, error) {
-	if len(s.bills) == 0 {
+	ctx = s.pin(ctx)
+	if bills := s.use(ctx).Bills; !bills[domain.Alipay] && !bills[domain.WeChatPay] {
 		return nil, nil
 	}
 	return s.store.DaysToRepeat(ctx, s.now().Add(-billsKept), before, billUnavailable, billInvalid, refundUnsettled)

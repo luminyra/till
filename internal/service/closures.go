@@ -97,6 +97,7 @@ func (s *Service) RunClosures(ctx context.Context) error {
 // is one of the database's. One whose outcome cannot be written does not keep
 // the others from being looked at, and is due again when its lease runs out.
 func (s *Service) SettleClosures(ctx context.Context) (int, error) {
+	ctx = s.pin(ctx)
 	var errs []error
 	for n := 0; ; n++ {
 		started := s.now()
@@ -250,7 +251,7 @@ func (c *closing) stopPayments(ctx context.Context) {
 func (s *Service) recancel(ctx context.Context, p domain.Payment) error {
 	switch {
 	case trades(p):
-		ch, err := s.channel(p)
+		ch, err := s.channel(ctx, p)
 		if err != nil {
 			return err
 		}
@@ -260,21 +261,21 @@ func (s *Service) recancel(ctx context.Context, p domain.Payment) error {
 		return nil
 	case p.StripeCheckoutSession == "" && p.StripePaymentIntent == "":
 		return nil
-	case s.stripe == nil:
-		return s.stripeOff(p)
+	case s.use(ctx).Stripe == nil:
+		return s.stripeOff(ctx, p)
 	case p.StripeCheckoutSession != "":
-		cs, err := s.stripe.CheckoutSession(ctx, p.StripeCheckoutSession)
+		cs, err := s.use(ctx).Stripe.CheckoutSession(ctx, p.StripeCheckoutSession)
 		if err != nil || cs.Status != "open" {
 			return err
 		}
-		_, err = s.stripe.ExpireCheckoutSession(ctx, cs.ID, "")
+		_, err = s.use(ctx).Stripe.ExpireCheckoutSession(ctx, cs.ID, "")
 		return err
 	}
-	pi, err := s.stripe.PaymentIntent(ctx, p.StripePaymentIntent)
+	pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, p.StripePaymentIntent)
 	if err != nil || pi.Status == stripe.Canceled || pi.Status == stripe.Succeeded {
 		return err
 	}
-	_, err = s.stripe.CancelPaymentIntent(ctx, pi.ID, "")
+	_, err = s.use(ctx).Stripe.CancelPaymentIntent(ctx, pi.ID, "")
 	return err
 }
 
@@ -314,17 +315,17 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 	if customer == "" && len(known) == 0 {
 		return
 	}
-	if s.stripe == nil {
+	if s.use(ctx).Stripe == nil {
 		// One that was at Stripe before the configuration changed goes on
 		// charging there.
 		if len(known) > 0 {
-			c.fail("subscriptions", s.billing())
+			c.fail("subscriptions", s.billing(ctx))
 		}
 		return
 	}
 	var live []stripe.Subscription
 	if customer != "" {
-		live, err = s.stripe.LiveSubscriptions(ctx, customer)
+		live, err = s.use(ctx).Stripe.LiveSubscriptions(ctx, customer)
 		if noCustomer(err) {
 			// Such as with the key of another account. What till has as
 			// open is looked for all the same.
@@ -361,8 +362,8 @@ func noCustomer(err error) bool {
 // expireCheckout ends a subscription that waits in Stripe's checkout.
 func (c *closing) expireCheckout(ctx context.Context, sub domain.Subscription) {
 	s := c.s
-	if s.stripe == nil {
-		c.fail("subscription "+sub.ID(), s.billing())
+	if s.use(ctx).Stripe == nil {
+		c.fail("subscription "+sub.ID(), s.billing(ctx))
 		return
 	}
 	cs, err := s.expireSession(ctx, sub.StripeCheckoutSession)
@@ -379,12 +380,12 @@ func (c *closing) expireCheckout(ctx context.Context, sub domain.Subscription) {
 
 // expireSession expires a Checkout Session and returns it as it stands.
 func (s *Service) expireSession(ctx context.Context, id string) (stripe.CheckoutSession, error) {
-	cs, err := s.stripe.ExpireCheckoutSession(ctx, id, "")
+	cs, err := s.use(ctx).Stripe.ExpireCheckoutSession(ctx, id, "")
 	if err == nil {
 		return cs, nil
 	}
 	// It may have been completed, or have expired.
-	now, rerr := s.stripe.CheckoutSession(ctx, id)
+	now, rerr := s.use(ctx).Stripe.CheckoutSession(ctx, id)
 	if rerr != nil || now.Status == "open" {
 		return cs, err
 	}
@@ -392,7 +393,7 @@ func (s *Service) expireSession(ctx context.Context, id string) (stripe.Checkout
 }
 
 func (c *closing) stopCheckouts(ctx context.Context, customer string) {
-	sessions, err := c.s.stripe.OpenCheckoutSessions(ctx, customer)
+	sessions, err := c.s.use(ctx).Stripe.OpenCheckoutSessions(ctx, customer)
 	c.fail("Stripe's checkouts", err)
 	for _, cs := range sessions {
 		_, err := c.s.expireSession(ctx, cs.ID)
@@ -404,11 +405,11 @@ func (c *closing) stopCheckouts(ctx context.Context, customer string) {
 // payment is under way at a bank cannot be voided, and is decided there.
 func (c *closing) voidInvoices(ctx context.Context, customer string) {
 	s := c.s
-	invoices, err := s.stripe.OpenInvoices(ctx, customer)
+	invoices, err := s.use(ctx).Stripe.OpenInvoices(ctx, customer)
 	c.fail("Stripe's invoices", err)
 	for _, inv := range invoices {
 		if inv.PaymentIntent != "" {
-			pi, err := s.stripe.PaymentIntent(ctx, inv.PaymentIntent)
+			pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, inv.PaymentIntent)
 			if err != nil {
 				c.fail("invoice "+inv.ID, err)
 				continue
@@ -418,8 +419,8 @@ func (c *closing) voidInvoices(ctx context.Context, customer string) {
 				continue
 			}
 		}
-		if _, err := s.stripe.VoidInvoice(ctx, inv.ID); err != nil {
-			now, rerr := s.stripe.Invoice(ctx, inv.ID)
+		if _, err := s.use(ctx).Stripe.VoidInvoice(ctx, inv.ID); err != nil {
+			now, rerr := s.use(ctx).Stripe.Invoice(ctx, inv.ID)
 			if rerr != nil || now.Status == stripe.InvoiceOpen {
 				c.fail("invoice "+inv.ID, err)
 				continue
@@ -434,7 +435,7 @@ func (c *closing) voidInvoices(ctx context.Context, customer string) {
 // stopSubscription ends one of the customer's subscriptions at Stripe.
 func (c *closing) stopSubscription(ctx context.Context, id string) error {
 	s := c.s
-	ss, err := s.stripe.Subscription(ctx, id)
+	ss, err := s.use(ctx).Stripe.Subscription(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -461,7 +462,7 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 	}
 	processing := false
 	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoiceOpen && inv.PaymentIntent != "" {
-		pi, err := s.stripe.PaymentIntent(ctx, inv.PaymentIntent)
+		pi, err := s.use(ctx).Stripe.PaymentIntent(ctx, inv.PaymentIntent)
 		if err != nil {
 			return ss, err
 		}
@@ -482,7 +483,7 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 	}
 	if inv := ss.LatestInvoice; inv != nil && inv.Status == stripe.InvoiceDraft {
 		// The period has just begun, and is not charged yet.
-		held, err := s.stripe.HoldInvoice(ctx, inv.ID)
+		held, err := s.use(ctx).Stripe.HoldInvoice(ctx, inv.ID)
 		if err != nil {
 			return ss, err
 		}
@@ -500,7 +501,7 @@ func (c *closing) endAtStripe(ctx context.Context, ss stripe.Subscription) (stri
 			return s.endWithPeriod(ctx, ss)
 		}
 	}
-	ended, err := s.stripe.CancelSubscription(ctx, ss.ID, "")
+	ended, err := s.use(ctx).Stripe.CancelSubscription(ctx, ss.ID, "")
 	if err != nil {
 		return s.endedMeanwhile(ctx, ss, err)
 	}
@@ -515,7 +516,7 @@ func (s *Service) periodPaid(ctx context.Context, ss stripe.Subscription) (bool,
 	if inv == nil || inv.Status == stripe.InvoicePaid && inv.Bills(ss.CurrentPeriodStart, ss.CurrentPeriodEnd) {
 		return true, nil
 	}
-	paid, err := s.stripe.PaidInvoices(ctx, ss.ID, ss.CurrentPeriodStart)
+	paid, err := s.use(ctx).Stripe.PaidInvoices(ctx, ss.ID, ss.CurrentPeriodStart)
 	return slices.ContainsFunc(paid, func(i stripe.Invoice) bool { return i.Bills(ss.CurrentPeriodStart, ss.CurrentPeriodEnd) }), err
 }
 
@@ -524,7 +525,7 @@ func (s *Service) endWithPeriod(ctx context.Context, ss stripe.Subscription) (st
 	if ss.CancelAtPeriodEnd {
 		return ss, nil
 	}
-	ending, err := s.stripe.UpdateSubscription(ctx, ss.ID, stripe.NewParams().Set("cancel_at_period_end", "true"), "")
+	ending, err := s.use(ctx).Stripe.UpdateSubscription(ctx, ss.ID, stripe.NewParams().Set("cancel_at_period_end", "true"), "")
 	if err != nil {
 		return s.endedMeanwhile(ctx, ss, err)
 	}
@@ -534,7 +535,7 @@ func (s *Service) endWithPeriod(ctx context.Context, ss stripe.Subscription) (st
 // endedMeanwhile returns a subscription that could not be ended, for err, as
 // it had ended.
 func (s *Service) endedMeanwhile(ctx context.Context, ss stripe.Subscription, err error) (stripe.Subscription, error) {
-	now, rerr := s.stripe.Subscription(ctx, ss.ID)
+	now, rerr := s.use(ctx).Stripe.Subscription(ctx, ss.ID)
 	if rerr != nil || now.Status != stripe.SubCanceled && now.Status != stripe.SubIncompleteExpired {
 		return ss, err
 	}
@@ -545,10 +546,10 @@ func (s *Service) endedMeanwhile(ctx context.Context, ss stripe.Subscription, er
 // what a change of plan added: Stripe charges it also when a subscription
 // ends with its period.
 func (c *closing) dropItems(ctx context.Context, customer string) {
-	items, err := c.s.stripe.PendingInvoiceItems(ctx, customer)
+	items, err := c.s.use(ctx).Stripe.PendingInvoiceItems(ctx, customer)
 	c.fail("Stripe's invoice items", err)
 	for _, id := range items {
-		if err := c.s.stripe.DeleteInvoiceItem(ctx, id); err != nil && !stripe.IsNotFound(err) {
+		if err := c.s.use(ctx).Stripe.DeleteInvoiceItem(ctx, id); err != nil && !stripe.IsNotFound(err) {
 			c.fail("invoice item "+id, err)
 		}
 	}

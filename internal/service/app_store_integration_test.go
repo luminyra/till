@@ -64,22 +64,21 @@ func newApple(t *testing.T) *apple {
 	}
 	st := store.New(db).Strict()
 	push := &pushes{}
-	svc := service.New(service.Deps{Store: st, Ledger: ledger, Stripe: fake.Client(), AppStore: client, Now: clk.Now,
+	settings := service.Settings{Stripe: fake.Client(), AppStore: client, Apps: map[string]service.App{
+		"shop": {AppStore: &service.AppStoreApp{BundleID: appstoretest.BundleID, Group: appstoretest.Group},
+			Plans: []domain.Plan{
+				{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true, AppStoreProducts: []string{"pro.month"}},
+				{ID: "max", Name: "Max", AppStoreProducts: []string{"max.month"}},
+			},
+			Packs: []domain.Pack{
+				{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true, AppStoreProducts: []string{"points.100"}},
+			}},
+		"other": {},
+	}}
+	svc := service.New(service.Deps{Store: st, Ledger: ledger, Settings: service.Fixed(settings), Now: clk.Now,
 		Events: service.Events{Outbox: box, Publish: true, Prefix: event.DefaultSubjectPrefix, Webhooks: queue,
 			HasWebhook: func(app string, _ event.Type) bool { return app == "shop" }},
-		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
-		Apps: map[string]service.App{
-			"shop": {AppStore: &service.AppStoreApp{BundleID: appstoretest.BundleID, Group: appstoretest.Group},
-				Plans: []domain.Plan{
-					{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true, AppStoreProducts: []string{"pro.month"}},
-					{ID: "max", Name: "Max", AppStoreProducts: []string{"max.month"}},
-				},
-				Packs: []domain.Pack{
-					{ID: "pts-100", Name: "100 points", Amount: 990, Currency: "USD", Credit: 100, CreditCurrency: "PTS", UserSelectable: true, AppStoreProducts: []string{"points.100"}},
-				}},
-			"other": {},
-		},
-	})
+		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{})
 	return &apple{env: &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}, store: as, client: client}
 }
 

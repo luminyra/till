@@ -66,12 +66,14 @@ func newChina(t *testing.T, bills ...domain.Provider) *china {
 	wcfg.Now = clk.Now
 	ach, wch := mustChannel(alipay.New(acfg)), mustChannel(wechatpay.New(wcfg))
 	push := &pushes{}
-	svc := service.New(service.Deps{Store: st, Ledger: ledger, Channels: []provider.Channel{ach, wch}, Events: events, Now: clk.Now,
-		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{
+	settings := service.Settings{Channels: map[domain.Provider]provider.Channel{domain.Alipay: ach, domain.WeChatPay: wch}, Bills: map[domain.Provider]bool{},
 		Apps: map[string]service.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000,
-			Packs: []domain.Pack{{ID: "points", Name: "Points", Amount: 1000, Currency: "CNY", Credit: 100, CreditCurrency: "PTS"}}}},
-		Currencies: []string{"CNY"}, Bills: bills,
-	})
+			Packs: []domain.Pack{{ID: "points", Name: "Points", Amount: 1000, Currency: "CNY", Credit: 100, CreditCurrency: "PTS"}}}}}
+	for _, p := range bills {
+		settings.Bills[p] = true
+	}
+	svc := service.New(service.Deps{Store: st, Ledger: ledger, Settings: service.Fixed(settings), Events: events, Now: clk.Now,
+		Logger: slog.New(slog.DiscardHandler), Push: push}, service.Config{Currencies: []string{"CNY"}})
 	e := &env{t: t, ctx: t.Context(), db: db, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 	return &china{env: e, alipay: ali, wechat: wx, ach: ach, wch: wch}
 }

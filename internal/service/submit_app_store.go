@@ -23,7 +23,7 @@ type submitAppStoreTransaction struct{ s *Service }
 
 func (h submitAppStoreTransaction) Handle(ctx context.Context, in SubmitAppStoreTransaction) (AppStoreResult, error) {
 	s, app := h.s, in.App
-	a, err := s.appStoreApp(app)
+	a, err := s.appStoreApp(ctx, app)
 	if err != nil {
 		return AppStoreResult{}, err
 	}
@@ -31,7 +31,7 @@ func (h submitAppStoreTransaction) Handle(ctx context.Context, in SubmitAppStore
 	if err != nil {
 		return AppStoreResult{}, err
 	}
-	t, err := s.appstore.VerifyTransaction(ctx, a.BundleID, in.Signed)
+	t, err := s.use(ctx).AppStore.VerifyTransaction(ctx, a.BundleID, in.Signed)
 	if err != nil {
 		return AppStoreResult{}, appStoreFailure("submitted transaction", err)
 	}
