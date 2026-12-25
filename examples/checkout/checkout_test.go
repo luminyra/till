@@ -314,7 +314,10 @@ func TestOnlyOperators(t *testing.T) {
 	if len(h.asked) != 0 {
 		t.Errorf("a fake was asked %q", h.asked)
 	}
-	h.ward.roles = []string{"till.admin"}
+	// A machine is nobody, whatever its roles.
+	h.ward.user, h.ward.roles = "machine_ci", []string{"till.admin"}
+	h.open("/login", nil, http.StatusForbidden)
+	h.ward.user = "tsukikage"
 	h.open("/login?again=1", nil, http.StatusOK)
 	if h.ward.asked.Get("prompt") != "login" || h.ward.asked.Get("code_challenge_method") != "S256" {
 		t.Errorf("asked ward %v", h.ward.asked)
@@ -343,6 +346,8 @@ func TestSignIn(t *testing.T) {
 		}
 	}
 	h.open("/callback?code=c1&state=forged", nil, http.StatusBadRequest)
+	// Without the cookie of a sign-in there is no state to compare with.
+	h.open("/callback?code=c1&state=", nil, http.StatusBadRequest)
 	body, _ := h.open("/logout", url.Values{}, http.StatusOK)
 	h.contains(body, "Signed out")
 	h.ward.broken = true
@@ -352,6 +357,31 @@ func TestSignIn(t *testing.T) {
 	_, resp = h.open("/login", nil, http.StatusSeeOther)
 	to := must(url.Parse(resp.Header.Get("Location")))
 	h.open("/callback?error=access_denied&state="+to.Query().Get("state"), nil, http.StatusBadGateway)
+}
+
+// No script reads the shop's cookies, no other site's form sends them, and
+// they never leave in the clear.
+func TestCookies(t *testing.T) {
+	h := start(t)
+	h.browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	_, resp := h.open("/login", nil, http.StatusSeeOther)
+	got := resp.Cookies()
+	to := must(url.Parse(must(h.browser.Get(resp.Header.Get("Location"))).Header.Get("Location")))
+	_, resp = h.open("/callback?"+to.RawQuery, nil, http.StatusSeeOther)
+	got = append(got, resp.Cookies()...)
+	set := map[string]bool{}
+	for _, c := range got {
+		set[c.Name] = set[c.Name] || c.Value != ""
+		if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/demo/" || c.Secure {
+			t.Errorf("cookie %v", c)
+		}
+	}
+	if !set[loginCookie] || !set[tokenCookie] {
+		t.Errorf("cookies %v", got)
+	}
+	if c := (&shop{url: "https://till.test/demo"}).cookie(tokenCookie, "x", time.Minute); !c.Secure {
+		t.Errorf("cookie over https %v", c)
+	}
 }
 
 func TestOtherSitesPostNothing(t *testing.T) {

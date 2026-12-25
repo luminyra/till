@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -39,9 +40,19 @@ func Marshal(v any) ([]byte, error) {
 
 // Unmarshal decodes what Marshal made into the value that v points to. A
 // field that data does not name keeps its value, and one that v does not
-// have is an error.
+// have is an error. The maps of a struct that v points to are never nil
+// after it: a fake writes to them, whatever its file left out.
 func Unmarshal(data []byte, v any) error {
-	return decode(data, reflect.ValueOf(v).Elem())
+	rv := reflect.ValueOf(v).Elem()
+	if err := decode(data, rv); err != nil || rv.Kind() != reflect.Struct {
+		return err
+	}
+	for _, field := range rv.Fields() {
+		if f := open(field); f.Kind() == reflect.Map && f.IsNil() {
+			f.Set(reflect.MakeMap(f.Type()))
+		}
+	}
+	return nil
 }
 
 var timeType = reflect.TypeFor[time.Time]()
@@ -168,6 +179,12 @@ func decode(data []byte, v reflect.Value) error {
 	return json.Unmarshal(data, v.Addr().Interface())
 }
 
+// Number returns the number of what a fake makes next, after last: the time in
+// milliseconds, or last plus one when that is later. A fake whose file was
+// lost, or is older than till's database, thus gives no number twice, which
+// till would take for a notification or a trade that it knows.
+func Number(last int) int { return max(last+1, int(time.Now().UnixMilli())) }
+
 // Keeper is a fake whose state can be kept.
 type Keeper interface {
 	// Save returns the state, and Restore takes back what Save returned.
@@ -192,6 +209,9 @@ func Open(path string, fakes map[string]Keeper) (*File, error) {
 		return nil, nil
 	}
 	f := &File{path: path, fakes: fakes}
+	if err := f.sweep(); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -213,6 +233,21 @@ func Open(path string, fakes map[string]Keeper) (*File, error) {
 	}
 	f.last = data
 	return f, nil
+}
+
+// sweep removes what writes that were killed left next to the file.
+func (f *File) sweep() error {
+	entries, err := os.ReadDir(filepath.Dir(f.path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		n, ok := strings.CutPrefix(e.Name(), filepath.Base(f.path)+".")
+		if ok && n != "" && strings.Trim(n, "0123456789") == "" && e.Type().IsRegular() {
+			err = errors.Join(err, os.Remove(filepath.Join(filepath.Dir(f.path), e.Name())))
+		}
+	}
+	return err
 }
 
 // Write writes the state when it changed since the last time. The file is

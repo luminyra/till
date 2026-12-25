@@ -110,6 +110,14 @@ describe("what the overview says", { concurrency: 3 }, () => {
     await close();
   });
 
+  test("nothing of them when till is older than the console", async () => {
+    const { page, problems, close } = await open("payments", {}, "old");
+    await page.getByRole("table").getByText("48.90 USD", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("complementary", { name: "Simulated payments" }).count(), 0);
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
   test("its figures are till's, and pending refunds lead nowhere", async () => {
     const { page, close } = await open("");
     const todo = page.getByRole("region", { name: "To do" });

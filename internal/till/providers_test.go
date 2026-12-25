@@ -160,7 +160,14 @@ func TestTestProviders(t *testing.T) {
 	if got := cfg.TestProviders(); len(got) != 0 {
 		t.Fatalf("live ones: %v", got)
 	}
+	for _, address := range []string{"https://api.stripe.com:443", "HTTPS://API.Stripe.com/"} {
+		cfg.Stripe.BaseURL = address
+		if got := cfg.TestProviders(); len(got) != 0 {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
 	for name, change := range map[string]func(*till.Config){
+		"stripe   ":  func(c *till.Config) { c.Stripe.BaseURL = "https://api.stripe.com:8443" },
 		"stripe":     func(c *till.Config) { c.Stripe.SecretKey = "sk_test_1" },
 		"stripe ":    func(c *till.Config) { c.Stripe.SecretKey = "rk_test_1" },
 		"stripe  ":   func(c *till.Config) { c.Stripe.BaseURL = "http://127.0.0.1:12111" },

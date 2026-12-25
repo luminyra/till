@@ -378,7 +378,7 @@ var (
 func (c *Config) TestProviders() []domain.Provider {
 	elsewhere := func(address string, hosts []string) bool {
 		u, err := url.Parse(address)
-		return err != nil || u.Scheme != "https" || !slices.Contains(hosts, u.Host)
+		return err != nil || u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") || !slices.Contains(hosts, strings.ToLower(u.Hostname()))
 	}
 	out := []domain.Provider{}
 	if s := c.Stripe; s.Enabled() && (strings.Contains(s.SecretKey, "k_test_") || elsewhere(s.BaseURL, stripeHosts)) {

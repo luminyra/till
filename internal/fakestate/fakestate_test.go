@@ -3,12 +3,16 @@ package fakestate_test
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +155,96 @@ func TestFakes(t *testing.T) {
 	}
 }
 
+// What till knows by its number stays known: a fake that starts over, its file
+// lost, or goes on from an older one, gives none of the numbers again.
+func TestNumbersAreNotRepeated(t *testing.T) {
+	root, appKey := appstoretest.NewRoot(), appstoretest.NewKey()
+	seen := map[string]bool{}
+	give := func(id string) {
+		t.Helper()
+		if id == "" || seen[id] {
+			t.Errorf("number %q was given twice", id)
+		}
+		seen[id] = true
+	}
+	alipay, wechat := alipaytest.Unstarted(), wechatpaytest.Unstarted()
+	oldA, errA := alipay.Save()
+	oldW, errW := wechat.Save()
+	if err := errors.Join(errA, errW); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		switch i {
+		case 1: // lost
+			alipay, wechat = alipaytest.Unstarted(), wechatpaytest.Unstarted()
+		case 2: // older than till's database
+			if err := errors.Join(alipay.Restore(oldA), wechat.Restore(oldW)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A person starts a fake again no sooner than this.
+		time.Sleep(20 * time.Millisecond)
+		alipay.PlaceTrade("pay_1", 500)
+		trade, _ := alipay.Trade("pay_1")
+		give("trade " + trade.TradeNo)
+		for range 2 {
+			v, err := url.ParseQuery(string(alipay.Notification("pay_1")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			give("alipay " + v.Get("notify_id"))
+		}
+		wechat.PlaceOrder("pay_1", 600)
+		order, _ := wechat.Order("pay_1")
+		give("order " + order.TransactionID)
+		refund := wechat.ConsoleRefund("pay_1", 300, "SUCCESS")
+		give("refund " + refund.RefundID)
+		_, paid := wechat.Notification("pay_1")
+		_, refunded := wechat.RefundNotification(refund.OutRefundNo)
+		for _, body := range [][]byte{paid, refunded} {
+			var n struct{ ID string }
+			if err := json.Unmarshal(body, &n); err != nil {
+				t.Fatal(err)
+			}
+			give("wechatpay " + n.ID)
+		}
+		give("apple " + appstoretest.Unstarted(root, appKey, "http://fake").Subscribe(appstoretest.Purchase{Account: "a", Product: "pro", Price: 100, Currency: "USD"}).ID)
+	}
+}
+
+// A fake whose file leaves out a map, or has none, takes payments all the same.
+func TestMissingMaps(t *testing.T) {
+	root, appKey := appstoretest.NewRoot(), appstoretest.NewKey()
+	for _, state := range []string{"{}", "null", "of nulls"} {
+		stripe, alipay, wechat := stripetest.Unstarted(), alipaytest.Unstarted(), wechatpaytest.Unstarted()
+		apple := appstoretest.Unstarted(root, appKey, "http://fake")
+		for name, k := range map[string]fakestate.Keeper{"stripe": stripe, "alipay": alipay, "wechatpay": wechat, "appstore": apple} {
+			data := []byte(state)
+			if state == "of nulls" {
+				saved, err := k.Save()
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = regexp.MustCompile(`\{\}`).ReplaceAll(saved, []byte("null"))
+			}
+			if err := k.Restore(data); err != nil {
+				t.Fatalf("%s: %s: %v", name, data, err)
+			}
+		}
+		stripe.AddPrice("price_pro", 1500, "usd", "month", 1)
+		intent := stripe.NewIntent(900, "usd", nil)
+		stripe.Pay(intent, stripetest.CardVisa)
+		stripe.RefundDashboard(intent, 100)
+		if _, err := stripe.OpenDispute(intent); err != nil {
+			t.Error(err)
+		}
+		alipay.PlaceTrade("pay_1", 500)
+		wechat.PlaceOrder("pay_1", 600)
+		wechat.ConsoleRefund("pay_1", 300, "SUCCESS")
+		apple.Subscribe(appstoretest.Purchase{Account: "a", Product: "pro", Price: 100, Currency: "USD"})
+	}
+}
+
 type note struct {
 	text string
 	err  error
@@ -215,6 +309,30 @@ func TestFile(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/third", nil))
 	if rec.Code != http.StatusInternalServerError || failed == nil {
 		t.Errorf("answer %d, %v", rec.Code, failed)
+	}
+}
+
+// A write that was killed leaves its temporary file, as large as the state:
+// the next start removes it, and nothing that is not one.
+func TestLeftovers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	others := []string{path + ".old", path + ".", path + ".1a", filepath.Join(filepath.Dir(path), "other.json.12")}
+	for _, name := range append([]string{path + ".123", path + ".4567890"}, others...) {
+		if err := os.WriteFile(name, []byte("half"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(path+".99", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fakestate.Open(path, map[string]fakestate.Keeper{"note": &note{text: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(path), "*"))
+	want := append(others, path, path+".99")
+	slices.Sort(want)
+	if err != nil || !slices.Equal(left, want) {
+		t.Errorf("left %q, want %q, %v", left, want, err)
 	}
 }
 
