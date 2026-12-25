@@ -86,8 +86,9 @@ func Subjects(prefix, app string) string {
 
 // The headers of an event published to NATS, besides dove's envelope
 // (Dove-Id, the event's ID, and Dove-Key, the payment's ID, or the
-// subscription's for the subscription and invoice events). Webhooks carry
-// neither: their body says the same.
+// subscription's for the subscription and invoice events) and the content
+// type, application/json. Webhooks carry none of them: their body says the
+// same.
 const (
 	// HeaderType holds the event's Type.
 	HeaderType = "Till-Event-Type"
@@ -99,41 +100,42 @@ const (
 // Message is the body of an event: PaymentData for the payment events,
 // RefundData for the refund events, SubscriptionData for the subscription
 // events and InvoiceData for the invoice events.
-type Message[D any] struct {
-	// ID identifies the event, the same in every delivery of it and by
-	// either way: drop one already handled. It is the webhook-id header of a
-	// webhook and the message ID on NATS.
-	ID string `json:"id"`
-	// Type says what happened.
-	Type Type `json:"type"`
-	// App is the ID of the app whose payment or subscription it is.
-	App string `json:"app"`
-	// Time is when it happened.
-	Time time.Time `json:"time"`
-	// Data is what changed, as it is after the change.
-	Data D `json:"data"`
-}
+//
+// Its ID is the webhook-id header of a webhook, and the Dove-Id header of a
+// NATS message, the same in every delivery of the event and by either way:
+// drop one already handled. It is not part of the body.
+type Message[D any] = envelope.Message[D]
 
-// PaymentData is the data of the payment events.
+// PaymentData is the data of the payment events. Like that of the others, it
+// begins with the app's ID and that of the customer, who is a user of the
+// app.
 type PaymentData struct {
+	AppID   string  `json:"appId"`
+	UserID  string  `json:"userId"`
 	Payment Payment `json:"payment"`
 }
 
 // RefundData is the data of the refund events: the refund, and its payment
 // as the refund left it.
 type RefundData struct {
+	AppID   string  `json:"appId"`
+	UserID  string  `json:"userId"`
 	Refund  Refund  `json:"refund"`
 	Payment Payment `json:"payment"`
 }
 
 // SubscriptionData is the data of the subscription events.
 type SubscriptionData struct {
+	AppID        string       `json:"appId"`
+	UserID       string       `json:"userId"`
 	Subscription Subscription `json:"subscription"`
 }
 
 // InvoiceData is the data of the invoice events: the invoice, its
 // subscription and, once it is paid, the payment that paid it.
 type InvoiceData struct {
+	AppID        string       `json:"appId"`
+	UserID       string       `json:"userId"`
 	Invoice      Invoice      `json:"invoice"`
 	Subscription Subscription `json:"subscription"`
 	Payment      *Payment     `json:"payment,omitempty"`
@@ -143,7 +145,7 @@ type InvoiceData struct {
 // currency's smallest unit, such as cents.
 type Payment struct {
 	ID         string `json:"id"`
-	CustomerID string `json:"customer_id"`
+	CustomerID string `json:"customerId"`
 	// Purpose is order, top_up or subscription. The reference of a
 	// subscription's payment is the subscription's ID.
 	Purpose  string `json:"purpose"`
@@ -155,93 +157,93 @@ type Payment struct {
 	Description    string            `json:"description,omitempty"`
 	Reference      string            `json:"reference,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
-	AmountRefunded int64             `json:"amount_refunded"`
+	AmountRefunded int64             `json:"amountRefunded"`
 	Fee            int64             `json:"fee"`
-	FailureCode    string            `json:"failure_code,omitempty"`
-	FailureMessage string            `json:"failure_message,omitempty"`
+	FailureCode    string            `json:"failureCode,omitempty"`
+	FailureMessage string            `json:"failureMessage,omitempty"`
 	Disputed       bool              `json:"disputed"`
 	// StripePaymentIntentID is the PaymentIntent that paid it.
-	StripePaymentIntentID string `json:"stripe_payment_intent_id,omitempty"`
+	StripePaymentIntentID string `json:"stripePaymentIntentId,omitempty"`
 	// Provider is stripe, alipay, wechatpay or appstore.
 	Provider string `json:"provider,omitempty"`
 	// ProviderTradeID is the trade of Alipay, trade_no, or WeChat Pay,
 	// transaction_id, or the transaction of the App Store that paid it.
-	ProviderTradeID string `json:"provider_trade_id,omitempty"`
+	ProviderTradeID string `json:"providerTradeId,omitempty"`
 	// Pack is the credit pack the payment buys, which credits Credit in
 	// CreditCurrency.
 	Pack           string    `json:"pack,omitempty"`
 	Credit         int64     `json:"credit,omitempty"`
-	CreditCurrency string    `json:"credit_currency,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	SucceededAt    time.Time `json:"succeeded_at,omitzero"`
+	CreditCurrency string    `json:"creditCurrency,omitempty"`
+	CreateTime     time.Time `json:"createTime"`
+	SucceedTime    time.Time `json:"succeedTime,omitzero"`
 }
 
 // Refund is a refund as an event tells of it.
 type Refund struct {
 	ID        string `json:"id"`
-	PaymentID string `json:"payment_id"`
+	PaymentID string `json:"paymentId"`
 	Amount    int64  `json:"amount"`
 	Currency  string `json:"currency"`
 	// Status is pending, succeeded, failed or canceled.
 	Status         string `json:"status"`
 	Reason         string `json:"reason,omitempty"`
-	FailureReason  string `json:"failure_reason,omitempty"`
-	StripeRefundID string `json:"stripe_refund_id,omitempty"`
+	FailureReason  string `json:"failureReason,omitempty"`
+	StripeRefundID string `json:"stripeRefundId,omitempty"`
 	// ProviderRefundID is WeChat Pay's refund_id or Alipay's trade_no.
-	ProviderRefundID string    `json:"provider_refund_id,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	ProviderRefundID string    `json:"providerRefundId,omitempty"`
+	CreateTime       time.Time `json:"createTime"`
 }
 
 // Subscription is a subscription as an event tells of it.
 type Subscription struct {
 	ID         string `json:"id"`
-	CustomerID string `json:"customer_id"`
-	PlanID     string `json:"plan_id"`
+	CustomerID string `json:"customerId"`
+	PlanID     string `json:"planId"`
 	// Status is pending, incomplete, trialing, active, past_due, unpaid,
 	// canceled or incomplete_expired.
 	Status             string            `json:"status"`
 	Reference          string            `json:"reference,omitempty"`
 	Metadata           map[string]string `json:"metadata,omitempty"`
-	CurrentPeriodStart time.Time         `json:"current_period_start,omitzero"`
-	CurrentPeriodEnd   time.Time         `json:"current_period_end,omitzero"`
-	TrialEnd           time.Time         `json:"trial_end,omitzero"`
+	CurrentPeriodStart time.Time         `json:"currentPeriodStart,omitzero"`
+	CurrentPeriodEnd   time.Time         `json:"currentPeriodEnd,omitzero"`
+	TrialEnd           time.Time         `json:"trialEnd,omitzero"`
 	// CancelAtPeriodEnd is true when it ends with its period.
-	CancelAtPeriodEnd    bool      `json:"cancel_at_period_end"`
-	CanceledAt           time.Time `json:"canceled_at,omitzero"`
-	StripeSubscriptionID string    `json:"stripe_subscription_id,omitempty"`
-	CreatedAt            time.Time `json:"created_at"`
+	CancelAtPeriodEnd    bool      `json:"cancelAtPeriodEnd"`
+	CancelTime           time.Time `json:"cancelTime,omitzero"`
+	StripeSubscriptionID string    `json:"stripeSubscriptionId,omitempty"`
+	CreateTime           time.Time `json:"createTime"`
 	// Provider is stripe or appstore.
 	Provider string `json:"provider,omitempty"`
 	// ManageURL is the page where the customer cancels or changes one that
 	// till cannot, as Apple's for the App Store.
-	ManageURL string `json:"manage_url,omitempty"`
+	ManageURL string `json:"manageUrl,omitempty"`
 	// AppStoreOriginalTransactionID is Apple's ID of it.
-	AppStoreOriginalTransactionID string `json:"app_store_original_transaction_id,omitempty"`
+	AppStoreOriginalTransactionID string `json:"appStoreOriginalTransactionId,omitempty"`
 }
 
 // Invoice is an invoice of a subscription as an event tells of it.
 type Invoice struct {
 	ID             string `json:"id"`
-	SubscriptionID string `json:"subscription_id"`
+	SubscriptionID string `json:"subscriptionId"`
 	// PaymentID is the payment that paid it.
-	PaymentID  string `json:"payment_id,omitempty"`
-	AmountDue  int64  `json:"amount_due"`
-	AmountPaid int64  `json:"amount_paid"`
+	PaymentID  string `json:"paymentId,omitempty"`
+	AmountDue  int64  `json:"amountDue"`
+	AmountPaid int64  `json:"amountPaid"`
 	Currency   string `json:"currency"`
 	// Status is open, paid, void or uncollectible.
 	Status           string    `json:"status"`
-	PeriodStart      time.Time `json:"period_start,omitzero"`
-	PeriodEnd        time.Time `json:"period_end,omitzero"`
-	HostedInvoiceURL string    `json:"hosted_invoice_url,omitempty"`
-	AttemptCount     int       `json:"attempt_count"`
-	// NextAttemptAt is when Stripe tries to collect it again.
-	NextAttemptAt   time.Time `json:"next_attempt_at,omitzero"`
-	StripeInvoiceID string    `json:"stripe_invoice_id,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	PaidAt          time.Time `json:"paid_at,omitzero"`
+	PeriodStart      time.Time `json:"periodStart,omitzero"`
+	PeriodEnd        time.Time `json:"periodEnd,omitzero"`
+	HostedInvoiceURL string    `json:"hostedInvoiceUrl,omitempty"`
+	AttemptCount     int       `json:"attemptCount"`
+	// NextAttemptTime is when Stripe tries to collect it again.
+	NextAttemptTime time.Time `json:"nextAttemptTime,omitzero"`
+	StripeInvoiceID string    `json:"stripeInvoiceId,omitempty"`
+	CreateTime      time.Time `json:"createTime"`
+	PaidTime        time.Time `json:"paidTime,omitzero"`
 	// AppStoreTransactionID is the transaction with which the App Store
 	// charged the period.
-	AppStoreTransactionID string `json:"app_store_transaction_id,omitempty"`
+	AppStoreTransactionID string `json:"appStoreTransactionId,omitempty"`
 }
 
 // ErrMalformed marks a body that is not an event, which no retry can handle:
@@ -252,12 +254,7 @@ var ErrMalformed = envelope.ErrMalformed
 func TypeOf(body []byte) (Type, error) { return envelope.TypeOf(body) }
 
 // Decode decodes body, the event whose ID is id, as a Message of D, the data
-// of its type. An empty id leaves the one in body.
+// of its type.
 func Decode[D any](id string, body []byte) (Message[D], error) {
-	m, err := envelope.Unmarshal[Message[D]](body)
-	if err != nil {
-		return m, err
-	}
-	m.ID = cmp.Or(id, m.ID)
-	return m, nil
+	return envelope.Decode[D](id, body)
 }
