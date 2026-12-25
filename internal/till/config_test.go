@@ -70,6 +70,9 @@ func TestValidate(t *testing.T) {
 		"ward path":      {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_WARD_WEBHOOK_PATH": "/metrics"},
 		"ward no path":   {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_WARD_WEBHOOK_PATH": "hooks"},
 		"ward internal":  {"TILL_WARD_WEBHOOK_SECRETS": wardHook, "TILL_INTERNAL_DISABLED": "true"},
+		"events host":    {"TILL_EVENTS_ENABLED": "true", "TILL_EVENTS_NATS_URL": "nats"},
+		"ward host":      {"TILL_WARD_EVENTS_ENABLED": "true", "TILL_WARD_EVENTS_NATS_URL": "nats"},
+		"push host":      {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": "nats"},
 		"push nats":      {"TILL_PUSH_ENABLED": "true", "TILL_PUSH_NATS_URL": ""},
 	}
 	for name, secrets := range map[string]string{

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal/box"
 	"github.com/luminyra/seal/pass"
@@ -140,6 +141,7 @@ func (w Ward) validate() error {
 		if e.NATS.URL == "" {
 			p.Addf("events.nats.url", "is required with ward.events on")
 		}
+		p.Check("events.nats.url", dovenats.CheckURL(e.NATS.URL))
 		if e.SubjectPrefix == "" || strings.ContainsAny(e.SubjectPrefix, " *>") {
 			p.Addf("events.subject_prefix", "must be a NATS subject without wildcards")
 		}
@@ -213,6 +215,7 @@ func (e Events) validate() error {
 	if e.NATS.URL == "" {
 		p.Addf("nats.url", "is required with events on")
 	}
+	p.Check("nats.url", dovenats.CheckURL(e.NATS.URL))
 	if e.SubjectPrefix == "" || strings.ContainsAny(e.SubjectPrefix, " *>") {
 		p.Addf("subject_prefix", "must be a NATS subject without wildcards")
 	}
@@ -234,6 +237,7 @@ func (s Push) validate() error {
 	if s.NATS.URL == "" {
 		p.Addf("nats.url", "is required with push on")
 	}
+	p.Check("nats.url", dovenats.CheckURL(s.NATS.URL))
 	if s.Service < 1 || s.Service > 0xffff {
 		p.Addf("service", "must be 1 to 65535")
 	}
