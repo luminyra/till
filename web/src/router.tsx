@@ -1,7 +1,8 @@
 import { NotFound } from "@luminyra/console/not-found";
 import type { RouterPlace } from "@luminyra/console/embed";
+import { record, scrolls, withRecords } from "@luminyra/console/records";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
+import { type AnyRouter, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
@@ -23,6 +24,30 @@ const getParentRoute = () => root;
 const text = z.coerce.string().optional().catch(undefined);
 const day = z.iso.date().optional().catch(undefined);
 
+const payments = createRoute({
+  getParentRoute,
+  path: "/payments",
+  validateSearch: z.object({ q: text, app: text, customer: text, status: text, provider: text, currency: text, disputed: z.literal("true").optional().catch(undefined), from: day, to: day }),
+  component: withRecords(lazyRouteComponent(() => import("@/features/payments"), "Payments")),
+});
+
+const subscriptions = createRoute({
+  getParentRoute,
+  path: "/subscriptions",
+  validateSearch: z.object({ q: text, app: text, status: text, plan: text }),
+  component: withRecords(lazyRouteComponent(() => import("@/features/subscriptions"), "Subscriptions")),
+});
+
+const credit = createRoute({ getParentRoute, path: "/credit", validateSearch: z.object({ customer: text, app: text, currency: text }), component: withRecords(lazyRouteComponent(() => import("@/features/credit"), "Credit")) });
+
+const reconciliation = createRoute({ getParentRoute, path: "/reconciliation", component: withRecords(lazyRouteComponent(() => import("@/features/reconciliation"), "Reconciliation")) });
+
+const ledger = createRoute({ getParentRoute, path: "/ledger", component: withRecords(lazyRouteComponent(() => import("@/features/ledger"), "Ledger")) });
+
+const apps = createRoute({ getParentRoute, path: "/apps", component: withRecords(lazyRouteComponent(() => import("@/features/apps"), "Apps")) });
+
+const providers = createRoute({ getParentRoute, path: "/providers", component: withRecords(lazyRouteComponent(() => import("@/features/providers"), "Providers")) });
+
 const routeTree = root.addChildren([
   createRoute({
     getParentRoute,
@@ -30,31 +55,14 @@ const routeTree = root.addChildren([
     validateSearch: z.object({ days: z.union([z.literal(7), z.literal(90)]).optional().catch(undefined), app: text, currency: text }),
     component: lazyRouteComponent(() => import("@/features/overview"), "OverviewPage"),
   }),
-  createRoute({
-    getParentRoute,
-    path: "/payments",
-    validateSearch: z.object({ q: text, app: text, customer: text, status: text, provider: text, currency: text, disputed: z.literal("true").optional().catch(undefined), from: day, to: day }),
-    component: lazyRouteComponent(() => import("@/features/payments"), "Payments"),
-  }),
-  createRoute({ getParentRoute, path: "/payments/$payment", component: lazyRouteComponent(() => import("@/features/payments/payment-detail"), "PaymentDetailPage") }),
-  createRoute({
-    getParentRoute,
-    path: "/subscriptions",
-    validateSearch: z.object({ q: text, app: text, status: text, plan: text }),
-    component: lazyRouteComponent(() => import("@/features/subscriptions"), "Subscriptions"),
-  }),
-  createRoute({ getParentRoute, path: "/subscriptions/$subscription", component: lazyRouteComponent(() => import("@/features/subscriptions/subscription-detail"), "SubscriptionDetailPage") }),
-  createRoute({ getParentRoute, path: "/credit", validateSearch: z.object({ customer: text, app: text, currency: text }), component: lazyRouteComponent(() => import("@/features/credit"), "Credit") }),
-  createRoute({ getParentRoute, path: "/credit/$app/$customer", component: lazyRouteComponent(() => import("@/features/credit/customer-detail"), "CustomerDetail") }),
+  payments.addChildren([createRoute({ getParentRoute: () => payments, path: "$payment", ...record(lazyRouteComponent(() => import("@/features/payments/payment-detail"), "PaymentDetailPage")) })]),
+  subscriptions.addChildren([createRoute({ getParentRoute: () => subscriptions, path: "$subscription", ...record(lazyRouteComponent(() => import("@/features/subscriptions/subscription-detail"), "SubscriptionDetailPage")) })]),
+  credit.addChildren([createRoute({ getParentRoute: () => credit, path: "$app/$customer", ...record(lazyRouteComponent(() => import("@/features/credit/customer-detail"), "CustomerDetail")) })]),
   createRoute({ getParentRoute, path: "/disputes", validateSearch: z.object({ state: z.enum(["open", "closed"]).optional().catch(undefined), app: text }), component: lazyRouteComponent(() => import("@/features/disputes"), "Disputes") }),
-  createRoute({ getParentRoute, path: "/reconciliation", component: lazyRouteComponent(() => import("@/features/reconciliation"), "Reconciliation") }),
-  createRoute({ getParentRoute, path: "/reconciliation/$day", component: lazyRouteComponent(() => import("@/features/reconciliation/day-detail"), "DayDetail") }),
-  createRoute({ getParentRoute, path: "/ledger", component: lazyRouteComponent(() => import("@/features/ledger"), "Ledger") }),
-  createRoute({ getParentRoute, path: "/ledger/$account", component: lazyRouteComponent(() => import("@/features/ledger/account-detail"), "AccountDetail") }),
-  createRoute({ getParentRoute, path: "/apps", component: lazyRouteComponent(() => import("@/features/apps"), "Apps") }),
-  createRoute({ getParentRoute, path: "/apps/$id", component: lazyRouteComponent(() => import("@/features/apps/app-detail"), "AppDetailPage") }),
-  createRoute({ getParentRoute, path: "/providers", component: lazyRouteComponent(() => import("@/features/providers"), "Providers") }),
-  createRoute({ getParentRoute, path: "/providers/$provider", component: lazyRouteComponent(() => import("@/features/providers/provider-detail"), "ProviderDetailPage") }),
+  reconciliation.addChildren([createRoute({ getParentRoute: () => reconciliation, path: "$day", ...record(lazyRouteComponent(() => import("@/features/reconciliation/day-detail"), "DayDetail")) })]),
+  ledger.addChildren([createRoute({ getParentRoute: () => ledger, path: "$account", ...record(lazyRouteComponent(() => import("@/features/ledger/account-detail"), "AccountDetail")) })]),
+  apps.addChildren([createRoute({ getParentRoute: () => apps, path: "$id", ...record(lazyRouteComponent(() => import("@/features/apps/app-detail"), "AppDetailPage")) })]),
+  providers.addChildren([createRoute({ getParentRoute: () => providers, path: "$provider", ...record(lazyRouteComponent(() => import("@/features/providers/provider-detail"), "ProviderDetailPage")) })]),
   createRoute({
     getParentRoute,
     path: "/audit",
@@ -65,14 +73,17 @@ const routeTree = root.addChildren([
 
 // makeRouter makes the router of these pages, for a history and the part of the
 // address before them.
-export const makeRouter = (at: RouterPlace) => createRouter({
-  routeTree,
-  ...at,
-  // Whoever renders the router passes the session and query client.
-  context: { session: undefined!, queryClient: undefined! },
-  defaultPreload: "intent",
-  scrollRestoration: true,
-});
+export const makeRouter = (at: RouterPlace) => {
+  const router = createRouter({
+    routeTree,
+    ...at,
+    // Whoever renders the router passes the session and query client.
+    context: { session: undefined!, queryClient: undefined! },
+    defaultPreload: "intent",
+    scrollRestoration: scrolls((): AnyRouter => router),
+  });
+  return router;
+};
 
 export type Router = ReturnType<typeof makeRouter>;
 

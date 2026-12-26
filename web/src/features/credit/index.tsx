@@ -53,7 +53,7 @@ export function Credit() {
       id: "customer",
       header: t("common.customer"),
       cell: ({ row: { original: a } }) => (
-        <Link to="/credit/$app/$customer" params={{ app: a.app, customer: a.customer_id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
+        <Link to="/credit/$app/$customer" params={{ app: a.app, customer: a.customer_id }} search className="group block rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell icon={Wallet} title={<span className="font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere] group-hover:text-brand-ink">{a.customer_id}</span>} sub={<AppName app={a.app} />} />
         </Link>
       ),

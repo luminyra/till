@@ -16,9 +16,8 @@ const CommandMenu = lazy(() => import("@/components/layout/command-menu"));
 export function AuthenticatedLayout() {
   const { agreed, served } = useAppOfPage();
   return (
-    <Shell sidebar={<AppSidebar />} menu={CommandMenu} user={<NavUser />}>
+    <Shell sidebar={<AppSidebar />} menu={CommandMenu} user={<NavUser />} notices={<TestMode />}>
       <PageCrumbs />
-      <TestMode />
       {agreed && (served ? <Outlet /> : <Unserved />)}
     </Shell>
   );

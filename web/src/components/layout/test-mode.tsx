@@ -1,4 +1,5 @@
 import { FlaskConical } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useSession } from "@/context/session";
@@ -14,14 +15,15 @@ export function useTestProviders(): string {
 // TestMode says, on every page, which providers take no real money, so that
 // nobody takes what they are said to have paid for income.
 export function TestMode() {
+  const id = useId();
   const { t } = useTranslation();
   const providers = useTestProviders();
   if (!providers) return null;
   return (
-    <aside aria-labelledby="test-mode" className="mb-6 flex items-start gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-3 text-sm">
+    <aside aria-labelledby={id} className="mb-6 flex items-start gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-3 text-sm">
       <FlaskConical className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
       <p>
-        <strong id="test-mode" className="font-medium">{t("testMode.title")}</strong>
+        <strong id={id} className="font-medium">{t("testMode.title")}</strong>
         <span className="ml-2 text-muted-foreground">{t("testMode.description", { providers })}</span>
       </p>
     </aside>

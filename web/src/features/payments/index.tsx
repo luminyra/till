@@ -48,7 +48,7 @@ export function Payments() {
       id: "payment",
       header: t("payments.payment"),
       cell: ({ row: { original: p } }) => (
-        <Link to="/payments/$payment" params={{ payment: p.id }} className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
+        <Link to="/payments/$payment" params={{ payment: p.id }} search className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell mark={<ProviderTile provider={p.provider} />} title={<span className="group-hover:text-brand-ink">{p.description || p.pack || label("payments.purposes", p.purpose)}</span>} sub={<span className="font-mono" title={p.id}>{p.id}</span>} />
         </Link>
       ),

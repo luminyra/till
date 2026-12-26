@@ -38,7 +38,7 @@ export function Subscriptions() {
       id: "subscription",
       header: t("subscriptions.plan"),
       cell: ({ row: { original: s } }) => (
-        <Link to="/subscriptions/$subscription" params={{ subscription: s.id }} className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
+        <Link to="/subscriptions/$subscription" params={{ subscription: s.id }} search className="group block max-w-72 rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell mark={<EntityIcon kind="payment" mark={<Repeat />} />} title={<span className="group-hover:text-brand-ink">{s.plan}</span>} sub={<span className="font-mono" title={s.id}>{s.id}</span>} />
         </Link>
       ),

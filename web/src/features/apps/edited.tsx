@@ -3,6 +3,7 @@ import { useAction } from "@luminyra/console/lib/use-action";
 import { Row } from "@luminyra/console/section";
 import { Button } from "@luminyra/console/ui/button";
 import { Spinner } from "@luminyra/console/ui/spinner";
+import { Unsaved } from "@luminyra/console/unsaved";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -15,6 +16,7 @@ export function Edited<T>({ title, description, value, onSave, children }: { tit
   const changed = JSON.stringify(now) !== JSON.stringify(value);
   return (
     <Row title={title} description={description}>
+      <Unsaved dirty={changed} />
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {children(now, setNow)}
         <ErrorAlert error={save.error} />

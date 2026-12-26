@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Changed
+
+- Web console: a payment, a subscription, a customer's credit, a day, an account, an app and a provider open in a dialog over the list, each with an address of its own. The list keeps its filters and its place. What was typed there and not saved is asked about before it is lost.
+
 ## [0.14.0] - 2026-12-27
 
 Released as `v0.14.0`.

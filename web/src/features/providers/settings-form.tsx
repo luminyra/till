@@ -9,6 +9,7 @@ import { Switch } from "@luminyra/console/ui/switch";
 import { Textarea } from "@luminyra/console/ui/textarea";
 import { ChevronRight, KeyRound } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { Unsaved } from "@luminyra/console/unsaved";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, api, type Provider, providerPath, type ProviderName } from "@/lib/api";
@@ -53,6 +54,7 @@ export function SettingsForm({ provider: p, readOnly }: { provider: Provider; re
   };
   return (
     <Section title={t("providerForm.title")} description={t(readOnly ? "providerForm.readOnly" : "providerForm.hint")}>
+      <Unsaved dirty={changed} />
       <form
         ref={box}
         noValidate

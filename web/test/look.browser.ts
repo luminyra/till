@@ -70,11 +70,16 @@ async function audit(page: Page): Promise<string[]> {
       runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"],
       rules: { "target-size": { enabled: false }, region: { enabled: !document.querySelector("[role=menu],[role=listbox],[data-sonner-toast]") } },
     });
-    return violations.flatMap((v: { id: string; nodes: { target: string[]; failureSummary: string }[] }) => v.nodes.map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
+    // Scrolled out of sight in a dialog, a link to a page, whose address begins
+    // with a hash, is taken for a skip link.
+    const route = (v: { id: string }, n: { html: string }) => v.id === "skip-link" && /href="[^"]*#\//.test(n.html);
+    return violations.flatMap((v: { id: string; nodes: { target: string[]; html: string; failureSummary: string }[] }) => v.nodes.filter((n) => !route(v, n)).map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
   });
 }
 
 async function sound({ page, problems }: { page: Page; problems: string[] }) {
+  // An address of a record opens it over its list.
+  if (/#\/(payments|subscriptions|credit|reconciliation|ledger|apps|providers)\/[^/?]/.test(page.url())) await page.locator("[data-slot=record]").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
   assert.equal(await page.locator("h1").count(), 1, "one h1");
   assert.deepEqual(await audit(page), []);
@@ -201,7 +206,7 @@ describe("by the keyboard", { concurrency: 3 }, () => {
     const refund = page.getByRole("button", { name: "Refund" });
     await refund.focus();
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("[role=dialog][data-nested]");
     await dialog.getByLabel("Reason").fill("A test");
     assert.deepEqual(await audit(page), []);
     await dialog.getByRole("button", { name: "Continue" }).press("Enter");
@@ -210,6 +215,61 @@ describe("by the keyboard", { concurrency: 3 }, () => {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("Refund"));
+    await close();
+  });
+
+  test("a payment opens over the list, and closing it leaves the list as it was", async () => {
+    const { page, problems, close } = await open("payments?provider=stripe");
+    const link = page.locator("tbody a[href*='payments/']").nth(7);
+    // The router notes where the list is as it hears of the scrolling, which is
+    // in the next frame: a click by a script would come before that.
+    await link.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await link.click();
+    const record = page.locator("[data-slot=record]");
+    await record.getByRole("region", { name: "Timeline" }).waitFor();
+    assert.match(page.url(), /payments\/pay_\w+\?provider=stripe$/);
+    const at = await page.evaluate(() => scrollY);
+    await page.keyboard.press("Escape");
+    await record.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.getAttribute("href")?.includes("payments/pay_"));
+    assert.match(page.url(), /payments\?provider=stripe$/);
+    assert.equal(await page.evaluate(() => scrollY), at);
+    await page.goForward();
+    await record.waitFor();
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  test("a payment opened by its address closes to the list", async () => {
+    const { page, close } = await open(`payments/${payment}`);
+    await page.locator("[data-slot=record]").getByRole("region", { name: "Timeline" }).waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.waitForURL(/payments$/);
+    await page.getByRole("table").waitFor();
+    await close();
+  });
+
+  test("something typed in a record is not lost without a question", async () => {
+    const { page, problems, close } = await open("providers");
+    await page.locator("main a[href$='providers/stripe']").first().click();
+    const record = page.locator("[data-slot=record]");
+    const secret = record.getByPlaceholder("sk_live_…");
+    await secret.fill("sk_test_typed");
+    const ask = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    for (const leave of [() => page.keyboard.press("Escape"), () => page.mouse.click(5, 450), () => page.goBack()]) {
+      await leave();
+      await ask.waitFor();
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await ask.waitFor({ state: "detached" });
+      assert.equal(await secret.inputValue(), "sk_test_typed");
+      assert.match(page.url(), /providers\/stripe$/);
+    }
+    await page.keyboard.press("Escape");
+    await ask.getByRole("button", { name: "Leave" }).click();
+    await record.waitFor({ state: "detached" });
+    assert.match(page.url(), /providers$/);
+    assert.deepEqual(problems, []);
     await close();
   });
 

@@ -1,5 +1,6 @@
 import { useHost, useHostApp } from "@luminyra/console/embed";
-import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { usePagePath } from "@luminyra/console/records";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
 import { useSession } from "@/context/session";
 
@@ -13,7 +14,7 @@ const byApp = ["/", "/payments", "/subscriptions", "/credit", "/disputes", "/aud
 export function useAppOfPage(): { agreed: boolean; served: boolean } {
   const host = useHost();
   const { me } = useSession();
-  const pathname = useLocation({ select: (l) => l.pathname });
+  const pathname = usePagePath();
   const { app: of } = useParams({ strict: false });
   const { app: only } = useSearch({ strict: false });
   const navigate = useNavigate();
