@@ -304,7 +304,11 @@ func (c legacyConfig) moved(dir string, callback func(domain.Provider) string) (
 		case a.Webhook.URL != "" || now != "":
 			note("app %s: its webhook was off and is incomplete, so it is left out", a.ID)
 		}
-		x.Secrets.WardKey = c.WardKeys[a.ID]
+		if key := c.WardKeys[a.ID]; strings.HasPrefix(key, "sk_") {
+			note("app %s: its key at ward, sk_, is left out, since it can change users: enter one that only reads, rk_, in the console", a.ID)
+		} else {
+			x.Secrets.WardKey = key
+		}
 		offer := func(id, name string, selectable bool, products []string) settings.Offer {
 			return settings.Offer{App: a.ID, ID: id, Name: name, UserSelectable: selectable, OnSale: true, AppStoreProducts: products}
 		}

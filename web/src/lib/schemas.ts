@@ -46,3 +46,9 @@ export const offerId = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9._-]{1,64}$/, { error: () => i18n.t("forms.offerId") });
+
+// wardKey is a secret key of an app at ward that only reads.
+export const wardKey = z
+  .string()
+  .trim()
+  .regex(/^rk_[!-~]{1,253}$/, { error: () => i18n.t("forms.wardKey") });

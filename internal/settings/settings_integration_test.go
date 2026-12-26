@@ -528,3 +528,78 @@ func TestDeleteTestData(t *testing.T) {
 		t.Fatal("the apps are gone")
 	}
 }
+
+// wardSays answers for ward about keys: only is the one that reads, and away has
+// ward not answer.
+type wardSays struct {
+	only string
+	away bool
+}
+
+func (w *wardSays) Has(context.Context, string) (bool, error) { return true, nil }
+
+func (w *wardSays) CheckReader(_ context.Context, app, key string) (bool, error) {
+	if w.away {
+		return false, errors.New("connection refused")
+	}
+	return app == "shop" && key == w.only, nil
+}
+
+// The key at ward is one that ward says is the app's and only reads, wherever
+// it comes from, and one from before that is not used.
+func TestWardKeyOnlyReads(t *testing.T) {
+	e := newEnv(t)
+	hint := func() string {
+		t.Helper()
+		all, err := e.set.Everything(e.ctx)
+		e.ok(err)
+		a, err := all.App("shop")
+		e.ok(err)
+		return a.Secrets.Hints["ward_key"]
+	}
+	shop := func(key string) settings.Import {
+		return settings.Import{Apps: []settings.ImportApp{{ID: "shop", Secrets: settings.AppSecrets{WardKey: key}}}}
+	}
+	ward := &wardSays{only: "rk_shop"}
+	_, err := e.set.Import(e.ctx, sue, shop("rk_shop"), true)
+	e.fails(err, domain.ErrInvalid, "key") // no address of ward.
+	e.set.Ward = ward
+	_, err = e.set.Import(e.ctx, sue, shop("rk_blog"), true)
+	e.fails(err, domain.ErrInvalid, "key")
+	ward.away = true
+	if _, err := e.set.Import(e.ctx, sue, shop("rk_shop"), true); !errors.Is(err, domain.ErrWardUnavailable) {
+		t.Errorf("imported while ward is away: %v", err)
+	}
+	ward.away = false
+	_, err = e.set.Import(e.ctx, sue, shop("rk_shop"), true)
+	e.ok(err)
+	if key, err := e.live.WardKey("shop"); key != "rk_shop" || err != nil {
+		t.Fatalf("%q, %v", key, err)
+	}
+
+	before := hint()
+	for _, key := range []string{"sk_shop", "rk_blog", "shop", "rk_ shop"} {
+		e.fails(e.set.SetWardKey(e.ctx, sue, "shop", key), domain.ErrInvalid, "key")
+	}
+	ward.away = true
+	if err := e.set.SetWardKey(e.ctx, sue, "shop", "rk_shop"); !errors.Is(err, domain.ErrWardUnavailable) {
+		t.Errorf("set while ward is away: %v", err)
+	}
+	if hint() != before {
+		t.Error("a key that was refused took the place of the other")
+	}
+
+	// A till from before may have stored a full key.
+	sealed, err := stored.Seal(e.keys, settings.AppBinding("shop"), nil, map[string]string{"ward_key": "sk_shop"})
+	e.ok(err)
+	_, err = e.db.Exec(e.ctx, "UPDATE apps SET secrets = @sealed WHERE app_id = 'shop'", cask.Args{"sealed": sealed.Sealed})
+	e.ok(err)
+	e.with(e.keys)
+	if key, err := e.live.WardKey("shop"); key != "" || !errors.Is(err, live.ErrFullWardKey) || strings.Contains(err.Error(), "sk_shop") {
+		t.Errorf("%q, %v", key, err)
+	}
+	e.ok(e.set.SetWardKey(e.ctx, sue, "shop", "")) // which takes no word of ward's.
+	if key, err := e.live.WardKey("shop"); key != "" || err != nil {
+		t.Errorf("%q, %v after its removal", key, err)
+	}
+}

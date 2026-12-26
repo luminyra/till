@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { useMaySetUp } from "@/context/session";
 import { api, appPath, type AppSettings } from "@/lib/api";
-import { customer as text } from "@/lib/schemas";
+import { wardKey } from "@/lib/schemas";
 
 // WardKey is the key with which till asks ward whom it deleted. It is written
 // and never read.
@@ -20,7 +20,7 @@ export function WardKey({ app: a }: { app: AppSettings }) {
   const { t } = useTranslation();
   const may = useMaySetUp();
   const [open, setOpen] = useState(false);
-  const form = useForm({ resolver: zodResolver(z.object({ key: text })), defaultValues: { key: "" } });
+  const form = useForm({ resolver: zodResolver(z.object({ key: wardKey })), defaultValues: { key: "" } });
   const set = (key: string) => api.put(appPath(a.id, "/ward-key"), { key });
   const title = t(a.ward_key_hint ? "apps.wardKeyReplace" : "apps.wardKeySet");
   return (
@@ -30,7 +30,7 @@ export function WardKey({ app: a }: { app: AppSettings }) {
         {may && (
           <FormDialog form={form} trigger={<Button size="sm" variant="outline">{title}</Button>} open={open} onOpenChange={(next) => { if (next) form.reset(); setOpen(next); }} title={title} description={t("apps.wardKeyChecked")} onSubmit={(v) => set(v.key)}>
             <FormField control={form.control} name="key" label={t("apps.wardKeyLabel")}>
-              {(field) => <Input {...field} type="password" autoComplete="new-password" spellCheck={false} placeholder="sk_…" />}
+              {(field) => <Input {...field} type="password" autoComplete="new-password" spellCheck={false} placeholder="rk_…" />}
             </FormField>
           </FormDialog>
         )}

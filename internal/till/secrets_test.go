@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/luminyra/codec/toml"
@@ -60,4 +63,21 @@ webhook = { enabled = true, url = "https://user:hunter2@shop.test/hook", secrets
 			return err
 		},
 	})
+}
+
+// An import leaves out a key of ward's that can change users, and says so
+// without the key.
+func TestImportLeavesOutFullWardKeys(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "old.toml")
+	doc := "apps = [{ id = \"shop\" }, { id = \"blog\" }]\nward = { secret_keys = { shop = \"sk_hunter2\", blog = \"rk_blog\" } }\n"
+	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in, notes, err := ReadOld(file, func(string) (string, bool) { return "", false }, func(domain.Provider) string { return "" })
+	if err != nil || len(in.Apps) != 2 || in.Apps[0].Secrets.WardKey != "" || in.Apps[1].Secrets.WardKey != "rk_blog" {
+		t.Fatalf("%+v, %v", in.Apps, err)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "app shop") || !strings.Contains(notes[0], "rk_") || strings.Contains(notes[0], "hunter2") {
+		t.Errorf("notes %q", notes)
+	}
 }

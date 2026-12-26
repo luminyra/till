@@ -19,8 +19,9 @@ import (
 type Ward interface {
 	// Has reports whether ward has an app.
 	Has(ctx context.Context, app string) (bool, error)
-	// CheckKey reports whether key is one of an app's secret keys.
-	CheckKey(ctx context.Context, app, key string) (bool, error)
+	// CheckReader reports whether key is one of an app's secret keys that only
+	// read. It fails when ward does not say.
+	CheckReader(ctx context.Context, app, key string) (bool, error)
 }
 
 // Service is the use cases.
@@ -28,8 +29,8 @@ type Service struct {
 	Store     Store
 	Secrets   stored.Sealer
 	Providers *providers.Providers
-	// Ward, when nil, is not asked: neither the apps nor their keys at ward are
-	// checked.
+	// Ward, when nil, is not asked: whether it has an app is not checked, and no
+	// key at ward is taken.
 	Ward Ward
 	// ConsoleApp is the app that operators sign in to. till does not serve it:
 	// its backend could make its users operators.

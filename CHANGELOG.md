@@ -195,7 +195,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 0.13.0 knows nothing of deleted customers: it sells to them again, and what `GET /closures` still listed is not ended. Subscriptions that already end with their period at Stripe do so all the same. Events go out with the old body again, so go back with their receivers. To return to this version, set its checksum again, and [catch up](README.md#deleted-customers) with the deletions since.
 
-**After the upgrade**, turn on `ward.events` or `ward.webhook`, then find those whom ward deleted before with `till customer close APP`, look through the list, and close them with `-yes`: [how](README.md#deleted-customers). It takes a secret key of the app at ward, in `ward.secret_keys`.
+**After the upgrade**, turn on `ward.events` or `ward.webhook`, then find those whom ward deleted before with `till customer close APP`, look through the list, and close them with `-yes`: [how](README.md#deleted-customers). It takes a secret key of the app at ward that only reads, `rk_`, in the app's settings in the console.
 
 ### Added
 
@@ -221,6 +221,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Changed
 
+- **Breaking:** the key of an app at ward, with which `till customer close` asks who was deleted, must only read, `rk_`, which takes ward's of 26 December 2026 or later. ward has to say that it is the app's and only reads before it is saved; while ward does not answer, till saves nothing and says that. A full key, `sk_`, is refused, an import leaves it out and says so, and one that is stored already is not used, which `till check` finds: make a read-only one at ward, enter it in the console, and revoke the old one.
 - The poller looks at what a provider did not answer for in turn, so that however many payments and refunds wait for one provider, those of the others get theirs. A payment or a subscription that is given up after `payments.abandon_after` waits for a look at the provider first.
 - A day is no longer reconciled as `ok` while the settings of a provider that is set up cannot be used: it has the problem `provider_unusable`, and is run again by itself for 85 days.
 - `till test-data delete -yes` refuses while a till serves with the database.
