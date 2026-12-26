@@ -44,7 +44,7 @@
       "reconciliation": "Reconciliation",
       "ledger": "Ledger",
       "audit": "Audit log",
-      "apps": "Apps",
+      "settings": "App settings",
       "providers": "Payment providers"
     }
   },
@@ -566,7 +566,7 @@
       "provider_switch": "Provider turned on or off",
       "provider_rollback": "Provider version restored",
       "provider_delete": "Provider settings deleted",
-      "app_create": "App added",
+      "app_create": "Set up an app",
       "app_update": "App changed",
       "app_delete": "App deleted",
       "app_ward_key": "ward key changed",
@@ -923,10 +923,13 @@
     "empty": "No apps yet.",
     "id": "App ID",
     "idHint": "The app's ID in ward.",
-    "add": "Add app",
+    "add": "Set up app",
     "addHint": "Create the app in ward first.",
-    "added": "App added",
-    "facts": "About the app",
+    "added": "App set up",
+    "settingsHint": "What the app sells, who may call till for it, and where its events go.",
+    "statusHint": "While it is off, neither the app's backend nor its users can call till. Subscriptions go on being charged, and events go on being sent.",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteHint": "Only an app without any data of customers can be deleted. Turn the others off.",
     "plans": "Plans",
     "packs": "Packs",
     "keys": "Keys",
@@ -938,7 +941,6 @@
       "unreadable": "Settings, plans or packs of this app cannot be read. Those from before stay in use, if there are any. Save them again.",
       "invalid": "The secrets of this app cannot be used. Make a new webhook signing secret and enter the ward key again."
     },
-    "offHint": "The app's backend and users cannot call till. Open subscriptions go on being charged, and events are still sent.",
     "openSubscriptions": "Open subscriptions",
     "openPayments": "Unfinished payments",
     "updated": "Last changed",
@@ -1000,16 +1002,16 @@
     "invoice": "Invoices"
   },
   "appKeys": {
-    "title": "Backend keys",
+    "title": "Keys for backends",
     "hint": "The app's backend calls till with these.",
     "name": "Name",
     "nameHint": "Such as the service that uses it. Whoever has this key can refund payments and grant credit.",
-    "create": "Create key",
+    "create": "New key",
     "empty": "No keys yet, so the backend cannot call till.",
     "made": "Key “{{name}}” created",
     "madeHint": "Store it now. It cannot be shown again. Whoever has it can refund payments and grant credit: give it to the app's backend alone.",
     "revoke": "Revoke",
-    "revoked": "Key revoked",
+    "revoked": "The key was revoked",
     "revokeConfirm": "Backends that use “{{name}}” can no longer call till, at once. This cannot be undone."
   },
   "plans": {

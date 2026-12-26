@@ -112,7 +112,7 @@ function Resource({ event: e }: { event: AuditEvent }) {
   if (e.resource_type === "subscription") return <Link to="/subscriptions/$subscription" params={{ subscription: id }} className={className}>{id}</Link>;
   if (e.resource_type === "reconciliation") return <Link to="/reconciliation/$day" params={{ day: id }} className={className}>{id}</Link>;
   if (e.resource_type === "provider") return <Link to="/providers/$provider" params={{ provider: id }} className={className}>{id}</Link>;
-  if (e.app && ["app", "key", "plan", "pack"].includes(e.resource_type)) return <Link to="/apps/$id" params={{ id: e.app }} className={className}>{id}</Link>;
+  if (e.app && ["app", "key", "plan", "pack"].includes(e.resource_type)) return <Link to="/settings" search={{ app: e.app }} className={className}>{id}</Link>;
   // A customer's credit is app/customer/currency, and the customer's own ID
   // may have a slash.
   const m = e.resource_type === "credit" && /^([^/]+)\/(.+)\/([^/]+)$/.exec(id);

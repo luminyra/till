@@ -2,7 +2,7 @@ import { NotFound } from "@luminyra/console/not-found";
 import type { RouterPlace } from "@luminyra/console/embed";
 import { record, scrolls, withRecords } from "@luminyra/console/records";
 import type { QueryClient } from "@tanstack/react-query";
-import { type AnyRouter, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
+import { type AnyRouter, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
@@ -44,8 +44,6 @@ const reconciliation = createRoute({ getParentRoute, path: "/reconciliation", co
 
 const ledger = createRoute({ getParentRoute, path: "/ledger", component: withRecords(lazyRouteComponent(() => import("@/features/ledger"), "Ledger")) });
 
-const apps = createRoute({ getParentRoute, path: "/apps", component: withRecords(lazyRouteComponent(() => import("@/features/apps"), "Apps")) });
-
 const providers = createRoute({ getParentRoute, path: "/providers", component: withRecords(lazyRouteComponent(() => import("@/features/providers"), "Providers")) });
 
 const routeTree = root.addChildren([
@@ -61,7 +59,22 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute, path: "/disputes", validateSearch: z.object({ state: z.enum(["open", "closed"]).optional().catch(undefined), app: text }), component: lazyRouteComponent(() => import("@/features/disputes"), "Disputes") }),
   reconciliation.addChildren([createRoute({ getParentRoute: () => reconciliation, path: "$day", ...record(lazyRouteComponent(() => import("@/features/reconciliation/day-detail"), "DayDetail")) })]),
   ledger.addChildren([createRoute({ getParentRoute: () => ledger, path: "$account", ...record(lazyRouteComponent(() => import("@/features/ledger/account-detail"), "AccountDetail")) })]),
-  apps.addChildren([createRoute({ getParentRoute: () => apps, path: "$id", ...record(lazyRouteComponent(() => import("@/features/apps/app-detail"), "AppDetailPage")) })]),
+  createRoute({ getParentRoute, path: "/settings", validateSearch: z.object({ app: text }), component: lazyRouteComponent(() => import("@/features/apps/app-settings"), "AppSettingsPage") }),
+  // Where the settings of apps were before.
+  createRoute({
+    getParentRoute,
+    path: "/apps",
+    beforeLoad: () => {
+      throw redirect({ to: "/settings", replace: true });
+    },
+  }),
+  createRoute({
+    getParentRoute,
+    path: "/apps/$id",
+    beforeLoad: ({ params }) => {
+      throw redirect({ to: "/settings", search: { app: params.id }, replace: true });
+    },
+  }),
   providers.addChildren([createRoute({ getParentRoute: () => providers, path: "$provider", ...record(lazyRouteComponent(() => import("@/features/providers/provider-detail"), "ProviderDetailPage")) })]),
   createRoute({
     getParentRoute,

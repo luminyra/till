@@ -19,7 +19,7 @@ const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.
 const payment = "pay_01kd4x7m0001q8r2v5w9z3";
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const twice = "pay_01kd4x7m0777q8r2v5w9z3";
-const pages = ["", `payments/${twice}`, "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "apps", "apps/01a2a202-8d43-7a49-bd6d-8588e016ad4d", "apps/01a2a202-8d51-76f5-a2d8-edf9261bb394", "providers", "providers/stripe", "providers/wechatpay", "providers/appstore", "nowhere"];
+const pages = ["", `payments/${twice}`, "payments", "payments?currency=UGX", `payments/${payment}`, "subscriptions", "subscriptions/sub_01kd4x7m0001", "credit", "credit/01a2a202-8d43-7a49-bd6d-8588e016ad4d/customer-1054", "disputes", "reconciliation", `reconciliation/${day(1)}`, `reconciliation/${day(2)}`, "reconciliation/2026-01-01", "ledger", "ledger/stripe:USD", "audit", "settings", "settings?app=01a2a202-8d43-7a49-bd6d-8588e016ad4d", "settings?app=01a2a202-8d51-76f5-a2d8-edf9261bb394", "providers", "providers/stripe", "providers/wechatpay", "providers/appstore", "nowhere"];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -79,7 +79,7 @@ async function audit(page: Page): Promise<string[]> {
 
 async function sound({ page, problems }: { page: Page; problems: string[] }) {
   // An address of a record opens it over its list.
-  if (/#\/(payments|subscriptions|credit|reconciliation|ledger|apps|providers)\/[^/?]/.test(page.url())) await page.locator("[data-slot=record]").waitFor();
+  if (/#\/(payments|subscriptions|credit|reconciliation|ledger|providers)\/[^/?]/.test(page.url())) await page.locator("[data-slot=record]").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
   assert.equal(await page.locator("h1").count(), 1, "one h1");
   assert.deepEqual(await audit(page), []);
@@ -98,7 +98,7 @@ for (const look of looks) {
     }
     for (const state of ["empty", "error", "slow", "denied"]) {
       test(`when the API is ${state}`, async () => {
-        for (const address of state === "denied" ? [""] : ["", "payments", `payments/${payment}`, "ledger", "apps", "providers"]) {
+        for (const address of state === "denied" ? [""] : ["", "payments", `payments/${payment}`, "ledger", "settings", "providers"]) {
           const opened = await open(address, look, state);
           if (state !== "slow") await opened.page.waitForLoadState("networkidle");
           await sound(opened);
@@ -161,6 +161,57 @@ describe("what the overview says", { concurrency: 3 }, () => {
     const { page, close } = await open(`payments/${payment}`, {}, "viewer");
     await page.getByRole("region", { name: "Timeline" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Refund" }).count(), 0);
+    await close();
+  });
+});
+
+describe("the settings of an app", { concurrency: 2 }, () => {
+  const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d";
+  const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394";
+
+  test("stand in the order that every console has", async () => {
+    const { page, close } = await open(`settings?app=${shop}`);
+    await page.getByRole("region", { name: "Delete app" }).waitFor();
+    const names = await page.locator("main section").evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")));
+    const at = ["Status", "Webhook", "Keys for backends", "ward key", "Delete app"].map((n) => names.findIndex((x) => x?.toLowerCase() === n.toLowerCase()));
+    assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), `${names}`);
+    await close();
+  });
+
+  test("are found at the addresses they had before", async () => {
+    const { page, close } = await open(`apps/${shop}`);
+    await page.waitForURL((u) => u.hash === `#/settings?app=${shop}`);
+    await page.goto(`${base}/#/apps`);
+    await page.waitForURL((u) => u.hash === "#/settings");
+    await page.getByRole("table").getByRole("link", { name: "Fieldnotes" }).click();
+    await page.waitForURL((u) => u.hash === `#/settings?app=${notes}`);
+    await close();
+  });
+
+  test("open for an app that was just set up", async () => {
+    const { page, close } = await open("settings");
+    const fresh = "01a2a202-0000-7000-8000-00000000aaaa";
+    await page.route("**/v1/apps", (r) => (r.request().method() === "POST" ? r.fulfill({ json: {} }) : r.continue()));
+    await page.getByRole("button", { name: "Set up app" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("App ID").fill(fresh);
+    const [sent] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/v1/apps")), dialog.getByRole("button", { name: "Set up app" }).click()]);
+    assert.deepEqual(sent.postDataJSON(), { id: fresh });
+    await page.waitForURL((u) => u.hash === `#/settings?app=${fresh}`);
+    await page.getByRole("region", { name: "Status" }).waitFor();
+    await close();
+  });
+
+  test("ask before another app is picked with something unsaved", async () => {
+    const { page, close } = await open(`settings?app=${shop}`);
+    const bundle = page.getByLabel("Bundle ID");
+    await bundle.fill("com.example.other");
+    await page.getByRole("combobox", { name: "App", exact: true }).click();
+    await page.getByRole("option", { name: "Fieldnotes" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await bundle.inputValue(), "com.example.other");
+    assert.match(page.url(), new RegExp(`app=${shop}$`));
     await close();
   });
 });

@@ -6,7 +6,7 @@ import { useSession } from "@/context/session";
 
 // The pages that show one app or every app, by app in their address. The
 // others, such as the ledger, are of till as a whole.
-const byApp = ["/", "/payments", "/subscriptions", "/credit", "/disputes", "/audit"];
+const byApp = ["/", "/payments", "/subscriptions", "/credit", "/disputes", "/settings", "/audit"];
 
 // useAppOfPage ties the app of the open page to the one picked in the page
 // this console is embedded in. The page is shown once they agree, and when

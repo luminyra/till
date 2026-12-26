@@ -1,9 +1,9 @@
 import type { LinkProps } from "@tanstack/react-router";
-import { Blocks, BookOpen, CalendarCheck, CreditCard, Landmark, LayoutDashboard, type LucideIcon, Repeat, Scale, ScrollText, Wallet } from "lucide-react";
+import { BookOpen, CalendarCheck, CreditCard, Landmark, LayoutDashboard, type LucideIcon, Repeat, Scale, ScrollText, Settings2, Wallet } from "lucide-react";
 
 export interface NavItem {
   to: NonNullable<LinkProps["to"]>;
-  label: "overview" | "payments" | "subscriptions" | "credit" | "disputes" | "reconciliation" | "ledger" | "audit" | "apps" | "providers";
+  label: "overview" | "payments" | "subscriptions" | "credit" | "disputes" | "reconciliation" | "ledger" | "audit" | "settings" | "providers";
   icon: LucideIcon;
 }
 
@@ -36,7 +36,7 @@ export const nav: NavGroup[] = [
   {
     title: "setup",
     items: [
-      { to: "/apps", label: "apps", icon: Blocks },
+      { to: "/settings", label: "settings", icon: Settings2 },
       { to: "/providers", label: "providers", icon: Landmark },
     ],
   },

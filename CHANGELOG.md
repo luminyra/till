@@ -9,6 +9,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Changed
 
+- Web console: the settings of an app are called App settings, and stand in the order that every console has: its status, what the service does for it, its webhook, the keys for its backends, its key at ward, and deleting it. An app is set up rather than added, as it is made at ward. till has them on a page of their own, at `/settings`; the addresses under `/apps` lead there. In deck, an app that till does not serve can be set up on the spot.
 - Web console: a payment, a subscription, a customer's credit, a day, an account, an app and a provider open in a dialog over the list, each with an address of its own. The list keeps its filters and its place. What was typed there and not saved is asked about before it is lost.
 
 ## [0.14.0] - 2026-12-27
