@@ -16,7 +16,9 @@ function counts(o?: Overview) {
 export const waiting = (o?: Overview) => Object.values(counts(o)).filter((n) => n > 0).length;
 
 // Waiting is what waits behind an overview's figures and where each is dealt
-// with. till has no list of pending refunds, so theirs leads nowhere.
+// with, the most pressing first: a dispute that nobody answers in time is lost,
+// and a card shows but the first few. till has no list of pending refunds, so
+// theirs leads nowhere.
 export function Waiting({ overview: o, app }: { overview?: Overview; app?: string }) {
   const { t, i18n } = useTranslation();
   const { closures, twice, due, disputes, pastDue, refunds, problems } = counts(o);
@@ -24,6 +26,11 @@ export function Waiting({ overview: o, app }: { overview?: Overview; app?: strin
   const first = o?.closures?.[0];
   return (
     <>
+      {due > 0 && (
+        <Todo icon={<Scale />} tone="bad" title={t("overview.disputesDueTodo", { count: due })} action={<Link to="/disputes" search={{ state: "open", app }} className={moreLink}>{t("overview.fix.disputes")}</Link>}>
+          {t("overview.disputesDueNote")}
+        </Todo>
+      )}
       {o?.refusals?.map((x) => (
         <Todo key={x.provider} icon={<KeyRound />} tone="bad" title={t("overview.refusedTodo", { provider: t(`providers.${x.provider}`) })} action={<Link to="/providers/$provider" params={{ provider: x.provider }} className={moreLink}>{t("overview.fix.refused")}</Link>}>
           {t("overview.refusedNote", { since: time(x.since), count: x.payments + x.refunds + x.subscriptions })}
@@ -42,11 +49,6 @@ export function Waiting({ overview: o, app }: { overview?: Overview; app?: strin
       {twice > (o?.refunds_due?.length ?? 0) && (
         <Todo icon={<CopyX />} tone="bad" title={t("overview.twiceMore", { count: twice - (o?.refunds_due?.length ?? 0) })}>
           {t("overview.twiceMoreNote")}
-        </Todo>
-      )}
-      {due > 0 && (
-        <Todo icon={<Scale />} tone="bad" title={t("overview.disputesDueTodo", { count: due })} action={<Link to="/disputes" search={{ state: "open", app }} className={moreLink}>{t("overview.fix.disputes")}</Link>}>
-          {t("overview.disputesDueNote")}
         </Todo>
       )}
       {disputes > 0 && (
