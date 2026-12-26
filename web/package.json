@@ -61,8 +61,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/console": "github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573&path:/console",
-    "@luminyra/theme": "github:luminyra/theme#3e0337090dac687138a16d43ae92ed7d7734f573",
+    "@luminyra/console": "github:luminyra/theme#ac6861450f46f110dd9457e5a49afae8d78610c8&path:/console",
+    "@luminyra/theme": "github:luminyra/theme#ac6861450f46f110dd9457e5a49afae8d78610c8",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",
