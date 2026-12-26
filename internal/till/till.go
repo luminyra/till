@@ -234,7 +234,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		addrs["internal"] = internal.Addr
 		lifecycle.Add(srv.Serve("internal", internal))
 	}
-	auth := newAuth(cfg, id, set.live)
+	auth := newAuth(cfg, id, set.live, logger)
 	middleware := rpc.Middleware(auth, logger)
 	var httpMiddleware []func(http.Handler) http.Handler
 	if id != nil {
@@ -390,12 +390,12 @@ func serviceConfig(cfg Config) service.Config {
 // newAuth checks backends by their keys and, with an issuer, users by
 // ward's tokens or a gateway's signature. With an identity, ward's keys are
 // read with it.
-func newAuth(cfg Config, id *workload.Identity, served rpc.Apps) rpc.Auth {
+func newAuth(cfg Config, id *workload.Identity, served rpc.Apps, logger *slog.Logger) rpc.Auth {
 	auth := rpc.Auth{Apps: served}
 	if cfg.Auth.Issuer != "" {
 		config := verifierConfig(cfg, id)
 		config.GatewaySecrets = cfg.Auth.GatewaySecrets
-		auth.Users = &apps.Verifier{Apps: served.IDs, Config: config}
+		auth.Users = &apps.Verifier{Apps: served.IDs, Config: config, Logger: logger}
 	}
 	return auth
 }

@@ -39,7 +39,7 @@ require (
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
 	github.com/luminyra/ward/event v0.4.1-0.20261225145814-eff957b56131
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225235740-5461d50ae60c
+	github.com/luminyra/ward/sdk v0.10.1-0.20261226002736-e59a15a0a09e
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/luminyra/writ/writsql v0.7.0

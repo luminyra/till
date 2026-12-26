@@ -513,6 +513,9 @@ func TestAppsWithoutWard(t *testing.T) {
 	if code, reason := user("shop"); code != http.StatusForbidden || reason != "TILL_UNKNOWN_APP" {
 		t.Errorf("a user of an app that is off: %d %s", code, reason)
 	}
+	if !strings.Contains(a.logs(), `"level":"INFO","msg":"refused a user of an app that is not served","app":"shop"`) {
+		t.Error("the log does not tell of it")
+	}
 	if code, _ := user(consoleApp); code != http.StatusUnauthorized {
 		t.Errorf("an operator: %d", code)
 	}
