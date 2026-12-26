@@ -199,7 +199,7 @@ UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598
 
 ### Added
 
-- The console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages, a card for bridge's first page, and what till knows of one customer. By itself it works as before.
+- The console can be embedded in [deck](https://github.com/luminyra/deck), one console for all services: `web/` is a package that exports its pages, a card for deck's first page, and what till knows of one customer. By itself it works as before.
 - **The payment providers, the apps, their plans and packs are set up in the console,** and kept in the database: see [Setting till up](README.md#setting-till-up). A change holds for every replica within about a second, without a restart. Provider secrets are sealed with the key of `[secrets]` and never shown again. till asks a provider whose account a key is of, and whether money moves, before it saves it. A provider stays with the account that payments are recorded at, and test accounts are never mixed with live ones. Every save is a version that can be restored.
 - Another price of a plan or a pack is a new version: subscriptions keep the price they have, and what was paid for in the App Store credits what it did at the time. Plans and packs can be taken off sale. The console compares the plans with their prices at Stripe.
 - The console and the log say when a provider refuses till's key, since when, and how much waits for another; after an hour the log has it as an error. The metric `till.provider.key_refused` has it in seconds, by provider.

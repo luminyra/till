@@ -13,7 +13,7 @@ import { qk } from "@/lib/query-keys";
 import { product, queryClient } from "@/own";
 import { makeRouter } from "@/router";
 
-// The console as a part of another page, bridge's. App (app.tsx) is its
+// The console as a part of another page, deck's. App (app.tsx) is its
 // counterpart where the console stands alone: here the page signed the
 // operator in, and till is only asked who that is.
 
