@@ -19,7 +19,7 @@ require (
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/resil v0.8.0 // indirect
-	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26 // indirect
+	github.com/luminyra/till/api v0.7.0 // indirect
 	github.com/luminyra/trans v0.8.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/rest v0.7.0 // indirect

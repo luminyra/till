@@ -5,11 +5,11 @@ go 1.27
 require (
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136
+	github.com/luminyra/dove/envelope v0.2.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/resil v0.8.0
-	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
-	github.com/luminyra/till/event v0.2.1-0.20261225134310-cfda83dbfc69
+	github.com/luminyra/till/api v0.7.0
+	github.com/luminyra/till/event v0.3.0
 	github.com/luminyra/trans/rpc v0.8.1
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/grpc v1.86.0
