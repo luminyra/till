@@ -367,11 +367,19 @@ func (s *Settings) Currencies() []string {
 	return slices.Compact(out)
 }
 
-// WardKey returns the key of an app at ward, empty for one that has none.
+// ErrFullWardKey is that the key of an app at ward, which was set before till
+// took only those that read, can change users. It is not used.
+var ErrFullWardKey = errors.New("it can change users: replace it in the console with one that only reads, which starts with rk_")
+
+// WardKey returns the key of an app at ward, empty for one that has none, or
+// fails with ErrFullWardKey.
 func (s *Settings) WardKey(id string) (string, error) {
 	a := s.now().apps[id]
 	if a.secrets.WardKey == "" {
 		return "", a.problem
+	}
+	if !strings.HasPrefix(a.secrets.WardKey, settings.WardKeyPrefix) {
+		return "", ErrFullWardKey
 	}
 	return a.secrets.WardKey, nil
 }

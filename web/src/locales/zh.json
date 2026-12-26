@@ -21,6 +21,7 @@
     "positive": "必须大于零。",
     "atMost": "最多 {{max}}。",
     "day": "请输入日期，例如 2026-12-31。",
+    "wardKey": "请填写应用在 ward 的只读密钥，以 rk_ 开头。till 不接受能修改用户的密钥。",
     "offerId": "1 到 64 个字母、数字、点、下划线或连字符。"
   },
   "filters": {
@@ -982,13 +983,13 @@
     "secretMade": "签名密钥已生成",
     "secretMadeHint": "请现在保存到应用后端，之后无法再查看。",
     "wardKey": "ward 密钥",
-    "wardKeyHint": "用来向 ward 查询哪些用户已注销，好停止向他们收款。",
+    "wardKeyHint": "用来向 ward 查询哪些用户已注销，好停止向他们收款。只接受只读密钥，以 rk_ 开头。",
     "wardKeyNone": "未设置",
     "wardKeySet": "设置",
     "wardKeyReplace": "更换",
     "wardKeyRemove": "移除",
-    "wardKeyLabel": "应用在 ward 的密钥",
-    "wardKeyChecked": "保存前会向 ward 核对。",
+    "wardKeyLabel": "应用在 ward 的只读密钥",
+    "wardKeyChecked": "保存前会向 ward 核对密钥属于这个应用，而且只读。",
     "wardKeyRemoveConfirm": "移除后，无法再补查漏掉的注销用户。"
   },
   "eventGroup": {

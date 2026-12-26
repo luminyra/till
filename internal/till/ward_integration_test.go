@@ -17,6 +17,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
+	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/till"
 	wardevent "github.com/luminyra/ward/event"
 	"github.com/luminyra/ward/sdk/leavers"
@@ -173,17 +174,23 @@ const (
 	other      = "0198c0de-0000-7000-8000-000000000003"
 	oldMachine = "machine_0198c0de-0000-7000-8000-000000000004"
 	newcomer   = "0198c0df-0000-7000-8000-000000000005" // made after the others
-	appKey     = "sk_shop"
+	appKey     = "rk_shop"
 )
 
 // fakeWard answers as ward does to who has the app's key: that it has those
 // in there alone, and nothing else about unclear.
 func fakeWard(t *testing.T, unclear string, there ...string) *httptest.Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /oauth2/revoke", func(w http.ResponseWriter, r *http.Request) {
-		if r.PostFormValue("client_id") != "shop" || r.PostFormValue("client_secret") != appKey {
+	mux.HandleFunc("GET /v1/access/key", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer " + appKey:
+			_, _ = io.WriteString(w, `{"appId":"shop","readOnly":true}`)
+		case "Bearer rk_full":
+			_, _ = io.WriteString(w, `{"appId":"shop"}`)
+		case "Bearer rk_ill":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `{"error":"invalid_client"}`)
 		}
 	})
 	mux.HandleFunc("GET /oauth2/apps", func(w http.ResponseWriter, r *http.Request) {
@@ -249,11 +256,26 @@ func TestCloseByHand(t *testing.T) {
 	wardKey := func(key string) answer {
 		return a.console(http.MethodPut, "/v1/apps/shop/ward-key", setUp, map[string]string{"key": key})
 	}
-	wardKey("sk_mall").want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	for _, key := range []string{"rk_mall", "rk_full", "sk_shop", "shop"} {
+		wardKey(key).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	}
+	// That ward does not say is no word against the key, and none for it.
+	wardKey("rk_ill").want(http.StatusServiceUnavailable, "TILL_WARD_UNAVAILABLE")
 	if err := till.CloseCustomers(t.Context(), a.cfg, "shop", nil, true, io.Discard); err == nil {
 		t.Error("closed without a key")
 	}
 	wardKey(appKey).ok()
+	check := func(origin string) error {
+		cfg := a.cfg
+		cfg.Ward.Origin = origin
+		return till.Check(t.Context(), cfg, io.Discard)
+	}
+	if err := check(ward.URL); err != nil {
+		t.Errorf("checked with the key in order: %v", err)
+	}
+	if err := check("http://127.0.0.1:1"); !errors.Is(err, domain.ErrWardUnavailable) {
+		t.Errorf("checked while ward is away: %v", err)
+	}
 	a.subscribed(stays)
 	latest := a.subscribed(newcomer)
 	gone, machine, unsure, guest := a.subscribed(leaver), a.subscribed(oldMachine), a.subscribed(other), a.subscribed("guest-7")

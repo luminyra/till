@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { amountIssue, currency, customer, day, reason } from "./schemas.ts";
+import { amountIssue, currency, customer, day, reason, wardKey } from "./schemas.ts";
 
 test("a reason may not be blank nor endless", () => {
   assert.equal(reason.safeParse("  ").success, false);
@@ -28,4 +28,9 @@ test("a day is empty or YYYY-MM-DD", () => {
   assert.equal(day.safeParse("").success, true);
   assert.equal(day.safeParse("2026-12-23").success, true);
   assert.equal(day.safeParse("23/12/2026").success, false);
+});
+
+test("a key at ward is one that only reads", () => {
+  assert.equal(wardKey.parse(" rk_a-B_9 "), "rk_a-B_9");
+  for (const key of ["", "rk_", "sk_a", "a", "rk_a b", "rk_" + "a".repeat(254)]) assert.equal(wardKey.safeParse(key).success, false);
 });

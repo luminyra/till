@@ -281,7 +281,7 @@ till customer settle shop CUSTOMER... -yes -config till.toml
 
 Should Stripe tell of a subscription of theirs that renews after all, till ends it as before.
 
-**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. till finds them by asking ward about all its customers, one app at a time. Do it once after turning either on, and after such an outage. Give it a secret key of the app at ward, in the app's settings in the console, which `till customer close` alone uses:
+**Deletions that till never heard of** go on being charged: those from before you turned `ward.events` or `ward.webhook` on, and those of an outage longer than ward keeps its events, 7 days in NATS by default and 72 hours for a webhook. till finds them by asking ward about all its customers, one app at a time. Do it once after turning either on, and after such an outage. Give it a secret key of the app at ward that only reads, `rk_`, in the app's settings in the console, which `till customer close` alone uses. ward has to confirm that it is the app's and only reads before till saves it, so ward has to be up then. A full key, `sk_`, is refused, since it could give a user of the app any role:
 
 ```sh
 till customer close shop -config till.toml        # who was deleted, and what each still has; changes nothing
@@ -292,7 +292,7 @@ IDs after the app limit it to these. It does what the event would have done, the
 
 It takes nobody for deleted whom ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/leavers):
 
-- ward has to confirm that the key is this app's. till asks at `ward.origin`, or else `auth.issuer`.
+- ward has to confirm that the key is this app's. A full key, `sk_`, that an earlier till stored is not used: replace it in the console; `till check` finds it, and asks ward about the others. till asks at `ward.origin`, or else `auth.issuer`.
 - Only an ID as ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others, such as an app's own `guest-7`, are left alone.
 - Only ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
 - When ward knows not a single one of the app's customers, it stops, also for IDs you name, since then more likely something else is wrong.
@@ -446,7 +446,7 @@ The payment providers, the apps, and the plans and packs they sell are in the da
 - **Broken settings** concern their provider or app alone, which goes on with those from before; the console says so. After a start there are none from before: then a provider's payments and refunds wait, and an app is not served and its events wait, until its settings are saved again.
 - **The key of `[secrets]`.** Rotate it by putting the old key under `secrets.previous` by its ID, setting the new one with another `key_id`, and restarting: till seals everything again at the start, after which the old key can go. Lost, the providers' keys have to be entered again; nothing else is lost.
 
-`till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it. Payments that are recorded already have to be known to the account that the keys are of: otherwise it writes nothing.
+`till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it. Payments that are recorded already have to be known to the account that the keys are of: otherwise it writes nothing. A key at ward that starts with `sk_` is left out, and the import says so: enter one that only reads, `rk_`, in the console.
 
 ## API
 

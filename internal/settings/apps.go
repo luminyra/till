@@ -270,12 +270,48 @@ func (s *Service) seal(a *App, secrets AppSecrets) error {
 // over with none by a change of something else.
 var errUnread = domain.Fail(domain.ErrInvalid, "The settings of this app cannot be read. Save them again first.", "the settings of the app are not readable")
 
+// WardKeyPrefix starts the secret keys of ward's that only read. till needs no
+// more, and any other could give a user of the app any role.
+const WardKeyPrefix = "rk_"
+
+// ValidateWardKey checks that key looks like a secret key of ward's that only
+// reads.
+func ValidateWardKey(key string) error {
+	switch {
+	case strings.HasPrefix(key, "sk_"):
+		return domain.InvalidField("key", "This key can change users. Give one of the app's secret keys at ward that only reads, which starts with rk_.")
+	case !strings.HasPrefix(key, WardKeyPrefix) || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }):
+		return domain.InvalidField("key", "Give one of the app's secret keys at ward that only read, which start with rk_.")
+	}
+	return nil
+}
+
+// CheckWardKey has ward say that key is the app's and only reads. That ward does
+// not answer is an error of its own, which says nothing of the key.
+func (s *Service) CheckWardKey(ctx context.Context, app, key string) error {
+	if err := ValidateWardKey(key); err != nil {
+		return err
+	}
+	if s.Ward == nil {
+		return domain.InvalidField("key", "till has no address of ward to check the key with. Set auth.issuer or ward.origin in its configuration first.")
+	}
+	switch ok, err := s.Ward.CheckReader(ctx, app, key); {
+	case err != nil:
+		return domain.Fail(domain.ErrWardUnavailable, "", "key of %s: %v", app, err)
+	case !ok:
+		return domain.InvalidField("key", "ward does not take this as a secret key of the app that only reads.")
+	}
+	return nil
+}
+
 // SetWardKey sets the key with which till asks ward who was deleted, or removes
 // it when key is empty.
 func (s *Service) SetWardKey(ctx context.Context, op Operator, app, key string) error {
 	key = strings.TrimSpace(key)
-	if key != "" && (!strings.HasPrefix(key, "sk_") || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' })) {
-		return domain.InvalidField("key", "Give one of the app's secret keys at ward, which start with sk_.")
+	if key != "" {
+		if err := ValidateWardKey(key); err != nil {
+			return err
+		}
 	}
 	return s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
 		a, err := all.App(app)
@@ -285,13 +321,9 @@ func (s *Service) SetWardKey(ctx context.Context, op Operator, app, key string) 
 		if a.Err != nil {
 			return nil, errUnread
 		}
-		if key != "" && s.Ward != nil {
-			ok, err := s.Ward.CheckKey(ctx, app, key)
-			if err != nil {
-				return nil, domain.Fail(domain.ErrWardUnavailable, "", "key of %s: %v", app, err)
-			}
-			if !ok {
-				return nil, domain.InvalidField("key", "ward does not take this as a secret key of the app.")
+		if key != "" {
+			if err := s.CheckWardKey(ctx, app, key); err != nil {
+				return nil, err
 			}
 		}
 		// Secrets that cannot be opened any more are given up for the new one.

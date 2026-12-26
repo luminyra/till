@@ -36,8 +36,9 @@ var ErrImported = errors.New("the database has providers or apps already; an imp
 
 // Import stores all of in at once, once every provider takes its settings, and
 // returns the accounts that they are of. Without write it stores nothing. The
-// signing secrets of the past are taken for another week. ward is not asked: till
-// served the apps before.
+// signing secrets of the past are taken for another week. ward is
+// asked about the apps' keys there, but not whether it has the apps: till served
+// them before.
 func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool) (map[domain.Provider]providers.Account, error) {
 	accounts := map[domain.Provider]providers.Account{}
 	err := s.change(ctx, func(ctx context.Context, all Everything) (func(context.Context) error, error) {
@@ -52,6 +53,11 @@ func (s *Service) Import(ctx context.Context, op Operator, in Import, write bool
 			a, err := s.newApp(all, x.ID)
 			if err != nil {
 				return nil, fmt.Errorf("app %s: %w", x.ID, err)
+			}
+			if key := x.Secrets.WardKey; key != "" {
+				if err := s.CheckWardKey(ctx, x.ID, key); err != nil {
+					return nil, fmt.Errorf("app %s: ward.secret_keys: %w", x.ID, Public(err))
+				}
 			}
 			if x.Secrets.WebhookSecretOld != "" {
 				x.WebhookOldUntil = s.now().Add(maxOverlap)

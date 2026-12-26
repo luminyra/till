@@ -127,8 +127,8 @@ type AppSettings struct {
 
 // AppSecrets are the secrets of an app, none of which is shown again.
 type AppSecrets struct {
-	// WardKey is one of the app's sk_ keys at ward, with which till asks who
-	// was deleted.
+	// WardKey is one of the app's keys at ward that only read, rk_, with which
+	// till asks who was deleted.
 	WardKey string `toml:"ward_key" secret:"true"`
 	// WebhookSecret signs the webhooks, and WebhookSecretOld too until
 	// WebhookOldUntil.

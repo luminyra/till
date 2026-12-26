@@ -124,8 +124,9 @@ func withSettings(ctx context.Context, cfg Config, now func() time.Time, do func
 	return errors.Join(do(ctx, db, s.settings), db.Close())
 }
 
-// Check asks every provider that is set up whether it still takes its keys, and
-// Stripe about the prices of the plans, and says so on out.
+// Check asks every provider that is set up whether it still takes its keys,
+// Stripe about the prices of the plans, and ward about the apps' keys there, and
+// says so on out.
 func Check(ctx context.Context, cfg Config, out io.Writer) error {
 	db, s, _, err := open(cfg, nil)
 	if err != nil {
@@ -164,6 +165,9 @@ func Check(ctx context.Context, cfg Config, out io.Writer) error {
 		if _, err := settings.OpenApp(s.keys, a); err != nil {
 			errs = append(errs, fmt.Errorf("app %s: %w", a.ID, err))
 		}
+		if err := s.checkWardKey(ctx, a.ID); err != nil {
+			errs = append(errs, fmt.Errorf("app %s: its key at ward: %w", a.ID, err))
+		}
 		if _, ok := all.Find(domain.Stripe); !ok {
 			continue
 		}
@@ -179,6 +183,19 @@ func Check(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	say("%d providers, %d apps, %d plans, %d packs", len(all.Channels), len(all.Apps), len(all.Plans), len(all.Packs))
 	return errors.Join(errs...)
+}
+
+// checkWardKey asks ward whether the key of an app there, if it has one, still
+// is the app's and only reads.
+func (s *setup) checkWardKey(ctx context.Context, app string) error {
+	key, err := s.live.WardKey(app)
+	if err != nil && !errors.Is(err, live.ErrFullWardKey) {
+		return nil // that the app's secrets cannot be opened is said already.
+	}
+	if err != nil || key == "" {
+		return err
+	}
+	return s.settings.CheckWardKey(ctx, app, key)
 }
 
 // DeleteTestData deletes what customers did in a till that took no real money,

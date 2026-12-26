@@ -21,6 +21,7 @@
     "positive": "More than zero.",
     "atMost": "At most {{max}}.",
     "day": "A day, such as 2026-12-31.",
+    "wardKey": "Enter a key of the app in ward that only reads, which starts with rk_. till takes no key that can change users.",
     "offerId": "1 to 64 letters, digits, dots, underscores or hyphens."
   },
   "filters": {
@@ -983,13 +984,13 @@
     "secretMade": "Signing secret created",
     "secretMadeHint": "Store it in the app's backend now. It cannot be shown again.",
     "wardKey": "ward key",
-    "wardKeyHint": "Asks ward which users were deleted, so that they are no longer charged.",
+    "wardKeyHint": "Asks ward which users were deleted, so that they are no longer charged. till takes keys that only read, rk_, and no other.",
     "wardKeyNone": "Not set",
     "wardKeySet": "Set",
     "wardKeyReplace": "Replace",
     "wardKeyRemove": "Remove",
-    "wardKeyLabel": "The app's secret key in ward",
-    "wardKeyChecked": "Checked with ward before it is saved.",
+    "wardKeyLabel": "The app's read-only key in ward",
+    "wardKeyChecked": "ward has to confirm that it is the app’s and only reads before it is saved.",
     "wardKeyRemoveConfirm": "Without it, deleted users that till never heard of cannot be looked up."
   },
   "eventGroup": {
