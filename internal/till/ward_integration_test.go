@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -221,6 +222,74 @@ func fakeWard(t *testing.T, unclear string, there ...string) *httptest.Server {
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
+}
+
+// TestAppDeleted has ward delete the app shop: nobody is charged for it any
+// more, and what was paid stays. An app that was never used goes.
+func TestAppDeleted(t *testing.T) {
+	var gone atomic.Value
+	gone.Store("")
+	ward := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apps := []map[string]string{}
+		for _, id := range r.URL.Query()["app_id"] {
+			if !strings.Contains(gone.Load().(string), id) {
+				apps = append(apps, map[string]string{"app_id": id, "name": id})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"apps": apps})
+	}))
+	t.Cleanup(ward.Close)
+	a := start(t, map[string]string{"TILL_WARD_ORIGIN": ward.URL})
+	first, second := a.subscribed("ada"), a.subscribed("bob")
+	deleted := func(app string) []byte {
+		return must(json.Marshal(wardevent.Message[wardevent.AppData]{Type: wardevent.AppDeleted, Timestamp: time.Now().UTC(), Data: wardevent.AppData{AppID: app}}))
+	}
+	count := func(query string) int {
+		t.Helper()
+		n, err := a.db.Get[int](t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if code := a.wardPosts("e1", deleted("shop"), wardSecret); code != http.StatusInternalServerError {
+		t.Fatalf("an app that ward still has: %d", code)
+	}
+	if n := count("SELECT count(*) FROM apps WHERE enabled"); n != 2 {
+		t.Fatalf("%d apps are on", n)
+	}
+	gone.Store("shop other")
+	for _, app := range []string{"shop", "other", "shop"} { // the last is told again
+		if code := a.wardPosts("e-"+app, deleted(app), wardSecret); code != http.StatusNoContent {
+			t.Fatalf("%s: %d", app, code)
+		}
+	}
+	if n := count("SELECT count(*) FROM apps WHERE app_id = 'shop' AND NOT enabled"); n != 1 {
+		t.Error("the app that was used is not kept, turned off")
+	}
+	if n := count("SELECT count(*) FROM apps WHERE app_id = 'other'") + count("SELECT count(*) FROM app_keys"); n != 0 {
+		t.Errorf("%d unused apps and keys are left", n)
+	}
+	if n := count("SELECT count(*) FROM customer_closures WHERE app = 'shop'"); n != 2 {
+		t.Errorf("%d customers are closed", n)
+	}
+	if n := count("SELECT count(*) FROM subscriptions WHERE app = 'shop'"); n != 2 {
+		t.Errorf("%d subscriptions are kept", n)
+	}
+	_, err := a.subs.GetSubscription(backend(t.Context()), &paymentv1.GetSubscriptionRequest{Id: first.Id})
+	if err == nil {
+		t.Error("the key of a deleted app works")
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for count("SELECT count(*) FROM subscriptions WHERE app = 'shop' AND NOT cancel_at_period_end AND status NOT IN ('canceled', 'incomplete_expired')") > 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s or %s still renews", first.Id, second.Id)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := count("SELECT count(*) FROM wake_events WHERE stream = 'shop' AND actor_id = 'ward' AND action IN ('app.update', 'key.revoke')"); n < 2 {
+		t.Errorf("%d records of it", n)
+	}
 }
 
 // closures returns what the internal listener lists.

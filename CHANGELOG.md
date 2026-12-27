@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- **When ward deletes an app, till stops charging its customers**: it turns the app off, deletes the keys of its backends and closes every customer, as when ward deletes them. Payments, refunds, invoices and the ledger are kept, and only an app that was never used is deleted. It hears of it over NATS with `ward.events`, or by a webhook of ward's configuration, and needs a ward that sends `app.deleted`. There is nothing to configure and no database change; apps deleted before are not found by it.
+
 ## [0.15.0] - 2026-12-27
 
 Released as `v0.15.0`.

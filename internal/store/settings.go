@@ -461,6 +461,12 @@ func (s *Store) SaveApp(ctx context.Context, a settings.App) error {
 	return errs.Wrap(err, "till: write app")
 }
 
+// TurnOffApp turns an app off, whatever its settings are.
+func (s *Store) TurnOffApp(ctx context.Context, id string, at time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE apps SET enabled = false, revision = revision + 1, updated_at = @at WHERE app_id = @app`, cask.Args{"app": id, "at": at})
+	return errs.Wrap(err, "till: turn off app")
+}
+
 // DeleteApp deletes an app with its keys, plans and packs.
 func (s *Store) DeleteApp(ctx context.Context, id string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM apps WHERE app_id = @app`, cask.Args{"app": id})

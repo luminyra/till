@@ -224,7 +224,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 			"POST /closures":        closeCustomer(svc, now, logger),
 		}
 		if hook := cfg.Ward.Webhook; hook.Configured() {
-			h, err := ward.Webhook{Events: deletions(svc), Secrets: hook.Secrets, AppSecrets: hook.AppSecrets, Logger: logger}.Handler()
+			h, err := ward.Webhook{Events: deletions(svc, newAppGone(set.settings, svc, logger)), Secrets: hook.Secrets, AppSecrets: hook.AppSecrets, Logger: logger}.Handler()
 			if err != nil {
 				return srv.UsageError(err)
 			}
@@ -320,7 +320,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		lifecycle.Add(srv.Serve("events", relay))
 	}
 	if cfg.Ward.Events.Enabled {
-		consumer, closeNATS, err := wardConsumer(cfg.Ward.Events, svc, logger)
+		consumer, closeNATS, err := wardConsumer(cfg.Ward.Events, svc, newAppGone(set.settings, svc, logger), logger)
 		if err != nil {
 			return err
 		}

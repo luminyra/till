@@ -73,6 +73,21 @@ func (s *Service) CustomerDeleted(ctx context.Context, app, customer string, at 
 	return err
 }
 
+// AppDeleted closes every customer of an app that ward deleted, as
+// CustomerDeleted does each. It is safe to repeat.
+func (s *Service) AppDeleted(ctx context.Context, app string, at time.Time) error {
+	customers, err := s.store.OpenCustomers(ctx, app)
+	if err != nil {
+		return err
+	}
+	for _, customer := range customers {
+		if err := s.CustomerDeleted(ctx, app, customer, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CloseCustomer does what CustomerDeleted does, for an operator who found
 // that till never heard of a deletion, and reports whether that was news. It
 // fails for an app that till does not serve, and with domain.ErrNotFound for

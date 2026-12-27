@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -422,6 +423,50 @@ func (s *Service) DeleteApp(ctx context.Context, op Operator, id string) error {
 			return s.record(ctx, op, id, ActionDeleteApp, ResourceApp, id, nil)
 		}, nil
 	})
+}
+
+// RetireApp turns off an app that ward deleted and deletes its keys, those of its
+// backends and its own at ward, so that nothing is sold for it any more. What was
+// paid, and how the app is set up, stays: the records of payments have to be kept,
+// and what is still charged has to be ended with the plans that it was sold by. It
+// returns since when the app is off, and false for one that till does not serve.
+func (s *Service) RetireApp(ctx context.Context, op Operator, id string) (since time.Time, found bool, err error) {
+	err = s.change(ctx, func(_ context.Context, all Everything) (func(context.Context) error, error) {
+		a, err := all.App(id)
+		if errors.Is(err, domain.ErrNotFound) {
+			found = false
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		found, since = true, a.UpdateTime
+		var keys []Key
+		for _, k := range all.Keys {
+			if k.App == id {
+				keys = append(keys, k)
+			}
+		}
+		if !a.Enabled && len(keys) == 0 {
+			return nil, nil
+		}
+		since = s.now()
+		return func(ctx context.Context) error {
+			for _, k := range keys {
+				if err := s.Store.DeleteKey(ctx, id, k.ID); err != nil {
+					return err
+				}
+				if err := s.record(ctx, op, id, ActionRevokeKey, ResourceKey, k.ID, map[string]any{"name": k.Name}); err != nil {
+					return err
+				}
+			}
+			if err := s.Store.TurnOffApp(ctx, id, since); err != nil {
+				return err
+			}
+			return s.record(ctx, op, id, ActionUpdateApp, ResourceApp, id, map[string]any{"fields": "enabled", "enabled": false})
+		}, nil
+	})
+	return since, found, err
 }
 
 // CreateKey makes a key for the backends of an app and returns it: it is shown

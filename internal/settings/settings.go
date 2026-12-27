@@ -246,6 +246,8 @@ type Store interface {
 	Samples(ctx context.Context, p domain.Provider) ([]Sample, error)
 
 	SaveApp(ctx context.Context, a App) error
+	// TurnOffApp turns an app off, whatever its settings are.
+	TurnOffApp(ctx context.Context, id string, at time.Time) error
 	// DeleteApp deletes an app with its keys, plans and packs.
 	DeleteApp(ctx context.Context, id string) error
 	// AppUsed reports whether anything of the app's customers is kept, and

@@ -14,8 +14,10 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/service"
+	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/ward/event"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -24,11 +26,56 @@ type closer interface {
 	CustomerDeleted(ctx context.Context, app, customer string, at time.Time) error
 }
 
+// appGone handles ward's event of a deleted app.
+type appGone func(ctx context.Context, m event.Message[event.AppData]) error
+
+// othersHear is how long after an app was turned off no replica sells anything
+// for it any more: each asks for new settings every second.
+const othersHear = 3 * time.Second
+
+// newAppGone has nothing sold or charged any more for an app that ward deleted,
+// once ward says itself that it is gone. The app is turned off and its customers
+// are closed, twice: the second time finds whom another replica took on before it
+// heard. An app that was never used is deleted; what was paid for any other is
+// kept, as is the app, by whose plans its subscriptions are ended.
+func newAppGone(set *settings.Service, svc *service.Service, logger *slog.Logger) appGone {
+	directory, _ := set.Ward.(*apps.Directory)
+	return func(ctx context.Context, m event.Message[event.AppData]) error {
+		return directory.WhenDeleted(func(ctx context.Context, app string) error {
+			by := settings.Operator{Name: "ward"}
+			since, found, err := set.RetireApp(ctx, by, app)
+			if err != nil || !found {
+				return err
+			}
+			if err := svc.AppDeleted(ctx, app, m.Timestamp); err != nil {
+				return err
+			}
+			if wait := time.Until(since.Add(othersHear)); wait > 0 {
+				select {
+				case <-time.After(wait):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				if err := svc.AppDeleted(ctx, app, m.Timestamp); err != nil {
+					return err
+				}
+			}
+			err = set.DeleteApp(ctx, by, app)
+			if errors.Is(err, domain.ErrInUse) || errors.Is(err, domain.ErrNotFound) {
+				return nil
+			}
+			return err
+		}, logger)(ctx, m)
+	}
+}
+
 // deletions act on the users and machines that ward deleted, which are till's
-// customers by the same IDs. One that is gone never comes back, so neither a
-// repeated event nor the order matters. ward sends one for each app.
-func deletions(c closer) ward.Events {
+// customers by the same IDs, and on the apps. One that is gone never comes back,
+// so neither a repeated event nor the order matters. ward sends one of a user for
+// each app.
+func deletions(c closer, gone appGone) ward.Events {
 	return ward.Events{
+		App: gone,
 		User: func(ctx context.Context, m event.Message[event.UserData]) error {
 			if m.Type != event.UserDeleted {
 				return nil
@@ -48,7 +95,7 @@ func deletions(c closer) ward.Events {
 // all replicas share. NATS, or ward's stream, may come later: till serves on
 // without them, and subscribes once they are there. An event is never given
 // up while the database is away.
-func wardConsumer(cfg WardEvents, c closer, logger *slog.Logger) (*dove.Consumer, func(context.Context) error, error) {
+func wardConsumer(cfg WardEvents, c closer, gone appGone, logger *slog.Logger) (*dove.Consumer, func(context.Context) error, error) {
 	nc, err := dovenats.Connect(cfg.NATS, dovenats.ConnectOptions{Name: "till-ward", Logger: logger, Retry: true})
 	if err != nil {
 		return nil, nil, fmt.Errorf("ward.events: nats: %w", err)
@@ -58,7 +105,7 @@ func wardConsumer(cfg WardEvents, c closer, logger *slog.Logger) (*dove.Consumer
 		var consumer *dove.Consumer
 		consumer, err = dovenats.NewConsumer(dovenats.Config{JS: js, Stream: cfg.Stream},
 			dovenats.Subscription{Topic: event.Filter(cfg.SubjectPrefix, "", "*.deleted"), Group: cfg.Group},
-			deletions(c).Dove(), dove.ConsumerConfig{Concurrency: 2, Logger: logger.With(slog.String("source", "ward events"))})
+			deletions(c, gone).Dove(), dove.ConsumerConfig{Concurrency: 2, HandlerTimeout: 5 * time.Minute, Logger: logger.With(slog.String("source", "ward events"))})
 		if err == nil {
 			return consumer, func(context.Context) error { nc.Close(); return nil }, nil
 		}
