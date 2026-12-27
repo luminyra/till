@@ -97,12 +97,12 @@ func shopSettings(fake *stripetest.Server) service.Settings {
 	}}, "mall": {Plans: []domain.Plan{{ID: "pro", Name: "Pro", StripePrice: "price_pro", UserSelectable: true}}}, "other": {}}}
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, layers ...writ.Layer) *env {
 	t.Helper()
-	return newEnvWith(t, func(fake *stripetest.Server) func() *service.Settings { return service.Fixed(shopSettings(fake)) })
+	return newEnvWith(t, func(fake *stripetest.Server) func() *service.Settings { return service.Fixed(shopSettings(fake)) }, layers...)
 }
 
-func newEnvWith(t *testing.T, settings func(*stripetest.Server) func() *service.Settings) *env {
+func newEnvWith(t *testing.T, settings func(*stripetest.Server) func() *service.Settings, layers ...writ.Layer) *env {
 	t.Helper()
 	db := casktest.Open(t, "TILL_TEST_DATABASE_URL", migrations.FS)
 	clk := newClock(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC))
@@ -138,7 +138,7 @@ func newEnvWith(t *testing.T, settings func(*stripetest.Server) func() *service.
 		t.Fatal(err)
 	}
 	svc := service.New(service.Deps{Store: st, Ledger: ledger, Settings: settings(fake), Events: events, Now: clk.Now,
-		Logger: slog.New(slog.DiscardHandler), Push: push, Audit: auditor}, service.Config{})
+		Logger: slog.New(slog.DiscardHandler), Push: push, Audit: auditor, Layers: layers}, service.Config{})
 	return &env{t: t, ctx: t.Context(), db: db, fake: fake, svc: svc, ledger: ledger, store: st, clock: clk, push: push}
 }
 
@@ -541,6 +541,78 @@ func TestRefunds(t *testing.T) {
 	unpaid := e.order(backend, "order-2", 100)
 	_, err = e.svc.RefundPayment(e.ctx, backend, service.RefundRequest{PaymentID: unpaid.ID(), IdempotencyKey: "r4"})
 	wantErr(t, "refund an unpaid payment", err, domain.ErrNotRefundable)
+}
+
+func TestConcurrentFullRefund(t *testing.T) {
+	for _, tc := range []struct {
+		name, key, reason string
+		wantErr           error
+	}{
+		{"same request", "same", "", nil},
+		{"same key with another reason", "same", "requested_by_customer", domain.ErrConflict},
+		{"another key", "other", "", domain.ErrNotRefundable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Let both requests miss the key before either locks the payment.
+			var arrived atomic.Int32
+			both := make(chan struct{})
+			e := newEnv(t, writ.Middleware(func(ctx context.Context, call writ.Call, next func(context.Context) error) error {
+				if _, ok := call.Input.(service.RequestRefund); ok {
+					if arrived.Add(1) == 2 {
+						close(both)
+					}
+					select {
+					case <-both:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return next(ctx)
+			}))
+			p := e.paid(backend, "order", 5000)
+			reqs := [2]service.RefundRequest{
+				{PaymentID: p.ID(), IdempotencyKey: "same"},
+				{PaymentID: p.ID(), IdempotencyKey: tc.key, Reason: tc.reason},
+			}
+			ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+			defer cancel()
+			var wg sync.WaitGroup
+			var results [2]domain.Refund
+			var errs [2]error
+			for i := range reqs {
+				wg.Go(func() {
+					results[i], errs[i] = e.svc.RefundPayment(ctx, backend, reqs[i])
+				})
+			}
+			wg.Wait()
+			// Either request may win the lock.
+			winner := 0
+			if errs[0] != nil {
+				winner = 1
+			}
+			if err := errs[winner]; err != nil {
+				t.Fatalf("neither refund succeeded: %v", errs)
+			}
+			wantErr(t, "second request", errs[1-winner], tc.wantErr)
+			if tc.wantErr == nil {
+				want(t, "replayed ID", results[0].ID, results[1].ID)
+			}
+			refunds, err := e.store.Refunds(e.ctx, p.ID())
+			if err != nil || len(refunds) != 1 || refunds[0].ID != results[winner].ID {
+				t.Fatalf("returned %v, recorded %+v, %v", results, refunds, err)
+			}
+			var calls int
+			for _, r := range e.fake.Requests() {
+				if r.Path == "/v1/refunds" {
+					calls++
+				}
+			}
+			want(t, "calls to Stripe", calls, 1)
+			want(t, "refunded", e.payment(p.ID()).AmountRefunded, p.Amount)
+			want(t, "refunds in the ledger", e.balance("refunds:USD"), p.Amount)
+			want(t, "events", slices.Equal(e.events("shop"), []string{"payment.succeeded", "refund.succeeded"}), true)
+		})
+	}
 }
 
 func TestTopUpRefund(t *testing.T) {

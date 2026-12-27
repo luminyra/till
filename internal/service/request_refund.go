@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/luminyra/book"
+	"github.com/luminyra/cask"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/wake"
 )
@@ -32,6 +33,13 @@ func (h requestRefund) Handle(ctx context.Context, in RequestRefund) (domain.Ref
 	refunds, err := s.store.Refunds(ctx, p.ID())
 	if err != nil {
 		return domain.Refund{}, err
+	}
+	// A concurrent request may have used up the refundable amount while
+	// we waited for the payment lock. Check its key before holding credit.
+	for _, existing := range refunds {
+		if existing.IdempotencyKey == r.IdempotencyKey {
+			return domain.Refund{}, cask.ErrConflict
+		}
 	}
 	pending, taken := refundCredits(refunds, "")
 	left := p.Refundable(pending)

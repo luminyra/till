@@ -52,10 +52,7 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 	} else if err := s.stripeOff(ctx, p); err != nil {
 		return domain.Refund{}, err
 	}
-	if existing, err := s.store.RefundByKey(ctx, c.App, r.IdempotencyKey); err == nil {
-		if existing.PaymentID != r.PaymentID || r.Amount != 0 && r.Amount != existing.Amount || r.Reason != existing.Reason {
-			return domain.Refund{}, domain.Fail(domain.ErrConflict, "", "refund %s under key %s", existing.ID, r.IdempotencyKey)
-		}
+	if existing, err := h.existing(ctx, in); err == nil {
 		if existing.Status == domain.RefundPending && existing.ProviderID() == "" {
 			return s.submitRefund(ctx, existing, true)
 		}
@@ -68,11 +65,22 @@ func (h refundPayment) Handle(ctx context.Context, in RefundPayment) (domain.Ref
 	}
 	rf, err := s.cmd.requestRefund.Handle(ctx, RequestRefund{RefundRequest: r, audit: in.audit})
 	if errors.Is(err, cask.ErrConflict) {
-		// A concurrent request with the key made it.
-		return h.Handle(ctx, in)
+		// The winning request submits the refund, even if it is still pending.
+		return h.existing(ctx, in)
 	}
 	if err != nil {
 		return domain.Refund{}, err
 	}
 	return s.submitRefund(ctx, rf, false)
+}
+
+func (h refundPayment) existing(ctx context.Context, in RefundPayment) (domain.Refund, error) {
+	rf, err := h.s.store.RefundByKey(ctx, in.App, in.IdempotencyKey)
+	if err != nil {
+		return domain.Refund{}, err
+	}
+	if rf.PaymentID != in.PaymentID || in.Amount != 0 && in.Amount != rf.Amount || rf.Reason != in.Reason {
+		return domain.Refund{}, domain.Fail(domain.ErrConflict, "", "refund %s under key %s", rf.ID, in.IdempotencyKey)
+	}
+	return rf, nil
 }

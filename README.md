@@ -117,6 +117,8 @@ Inside, till's use cases are [writ](https://github.com/luminyra/writ) commands. 
 
 ## Refunds
 
+Use the same `idempotency_key` to retry a refund. Concurrent calls can see different stages of the same refund, such as `pending` and `succeeded`. Both return its ID. Use a new key for each further refund.
+
 Backends refund all of what is left (no `amount`) or part of it, as often as there is money left. Refunds the provider settles later, as Stripe and WeChat Pay may, stay `pending` until its webhook, its notification or the poller says `succeeded` or `failed`; Alipay refunds at once. A top-up's refund first holds the customer's credit and is refused with `TILL_INSUFFICIENT_CREDIT` when it was spent; a failed refund gives it back. Refunds made in Stripe's dashboard are recorded too, and so are [those made in the consoles of Alipay and WeChat Pay](#refunds-made-in-the-consoles-of-alipay-and-wechat-pay); one of spent credit is written off to `adjustments`. A pack's refund made there takes back its share of the pack's credit net of what the payment's other refunds took or hold, all that is left when it refunds the rest, and records it as the refund's `credit`, so a later refund through till does not take it again.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/till/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/till/demo.webp" alt="A successful 5,000-cent payment has 1,200 cents refunded and 800 pending. Another 3,000 cents can be refunded." width="760"></a></p>
