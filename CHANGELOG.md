@@ -7,9 +7,21 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
+Released as `v0.16.0`.
+
 ### Added
 
 - **When ward deletes an app, till stops charging its customers**: it turns the app off, deletes the keys of its backends and closes every customer, as when ward deletes them. Payments, refunds, invoices and the ledger are kept, and only an app that was never used is deleted. It hears of it over NATS with `ward.events`, or by a webhook of ward's configuration, and needs a ward that sends `app.deleted`. There is nothing to configure and no database change; apps deleted before are not found by it.
+
+### Fixed
+
+- Concurrent requests for the same refund now return the same refund ID even when it takes all that was left. A request waiting for the payment lock could previously fail with `TILL_NOT_REFUNDABLE`.
+
+### Changed
+
+- The standalone `web/` directory has been removed. Use the [till management pages in Deck](https://github.com/luminyra/deck/tree/main/modules/till).
 
 ## [0.15.0] - 2026-12-27
 
@@ -26,7 +38,9 @@ Released as `v0.14.0`.
 
 ### Upgrading an existing database
 
-`0001_init.sql` changes in place. From 0.13.0, stop till, back up the database, and run this SQL before the new version starts. Without its last statement, the new checksum, till refuses to start.
+`0001_init.sql` changes in place. From 0.13.0, stop till and back up the database and `till.toml`. Run **all three SQL blocks below in order** before importing settings or starting till. The first two checksums identify intermediate builds. Only the third matches this release.
+
+**1. Add customer closures.** Start here for 0.13.0 (checksum `ac18a2be…`).
 
 ```sql
 BEGIN;
@@ -50,14 +64,7 @@ UPDATE cask_migrations SET checksum = 'ee825ee5b08ed8f486a49141852a5bd4b5de47ad2
 COMMIT;
 ```
 
-From a till of `main` that has `customer_closures` already, or after the SQL above, move the providers and apps into the database. **till no longer takes `[[apps]]`, `[stripe]`, `[alipay]`, `[wechatpay]`, `[appstore]`, `ward.secret_keys` and `webhooks.allow_private_networks`.**
-
-1. Stop till, and back up the database and `till.toml`.
-2. Run the SQL below. It adds tables and a column.
-3. Keep the old file as `old.toml`. In the new `till.toml`, leave those settings out, and set `secrets.key` or `secrets.key_file` with what `till keygen` prints, `http.public_url`, and, for fakes or internal webhooks, `channels.allow_networks`.
-4. `till import old.toml -config till.toml` asks the providers whose accounts the keys are of, and says what it would move. The providers, also fakes, have to be up. Run it again with `-yes`. It moves all or nothing, once.
-5. Start till. Backends keep their `till_sk_` keys.
-6. In ward, add the role `till.settings` to the console's app, and give it to those who may change the settings.
+**2. Add the settings tables and the column for plan changes.** Start here if you already ran step 1 or have a build of `main` with checksum `ee825ee5…`. Stop till and back up the database and `till.toml` first.
 
 ```sql
 BEGIN;
@@ -187,7 +194,7 @@ UPDATE cask_migrations SET checksum = 'b7c3363d751a9a42352c9083af47936de91656d18
 COMMIT;
 ```
 
-From a till of `main` with the checksum `b7c3363d…`, or after the SQL above, add an index. It takes a moment for a million payments.
+**3. Add the index and set the release checksum.** Start here if you already ran step 2 or have a build of `main` with checksum `b7c3363d…`. Stop till and back up the database first.
 
 ```sql
 BEGIN;
@@ -200,17 +207,22 @@ UPDATE cask_migrations SET checksum = 'a87a10688125501aab46487acf6eb5a453c545377
 COMMIT;
 ```
 
-To go back over this step alone, put the checksum `b7c3363d751a9a42352c9083af47936de91656d18e5c6d7f848b7638220c83d6` back; the index may stay.
+**After step 3**, move the providers and apps into the database if they are still in the file. **till no longer takes `[[apps]]`, `[stripe]`, `[alipay]`, `[wechatpay]`, `[appstore]`, `ward.secret_keys` and `webhooks.allow_private_networks`.**
 
-**Going back** from that needs the backup of the database and the old `till.toml`.
+1. Keep the old file as `old.toml`. In the new `till.toml`, leave those settings out, and set `secrets.key` or `secrets.key_file` with what `till keygen` prints, `http.public_url`, and, for fakes or internal webhooks, `channels.allow_networks`.
+2. `till import old.toml -config till.toml` asks the providers whose accounts the keys are of, and says what it would move. The providers, also fakes, have to be up. Run it again with `-yes`. It moves all or nothing, once.
+3. Start till. Backends keep their `till_sk_` keys.
+4. In ward, add the role `till.settings` to the console's app, and give it to those who may change the settings.
 
-**Going back to 0.13.0.** It refuses to start on the upgraded database. Restore the backup, or, to keep what happened since, stop till and put the old checksum back; the new table may stay:
+**Going back.** To undo step 3 alone, stop till and restore checksum `b7c3363d751a9a42352c9083af47936de91656d18e5c6d7f848b7638220c83d6`. The index may stay. To go back across step 2, restore the database backup and the old `till.toml`.
+
+**Going back to 0.13.0 after step 1 alone.** With till stopped, restore the backup or restore the old checksum and leave `customer_closures` in place:
 
 ```sql
 UPDATE cask_migrations SET checksum = 'ac18a2bea5515290fc728e449655eb1618468c598e5abbe92835fce892272d1a' WHERE version = 1;
 ```
 
-0.13.0 knows nothing of deleted customers: it sells to them again, and what `GET /closures` still listed is not ended. Subscriptions that already end with their period at Stripe do so all the same. Events go out with the old body again, so go back with their receivers. To return to this version, set its checksum again, and [catch up](README.md#deleted-customers) with the deletions since.
+0.13.0 knows nothing of deleted customers: it sells to them again, and what `GET /closures` still listed is not ended. Subscriptions that already end with their period at Stripe do so all the same. Events go out with the old body again, so go back with their receivers. To upgrade again after leaving `customer_closures` in place, restore the step 1 checksum, continue with steps 2 and 3, and [catch up](README.md#deleted-customers) with the deletions since.
 
 **After the upgrade**, turn on `ward.events` or `ward.webhook`, then find those whom ward deleted before with `till customer close APP`, look through the list, and close them with `-yes`: [how](README.md#deleted-customers). It takes a secret key of the app at ward that only reads, `rk_`, in the app's settings in the console.
 
