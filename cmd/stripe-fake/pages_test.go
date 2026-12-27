@@ -25,9 +25,12 @@ func TestMoney(t *testing.T) {
 	}
 }
 
-// The console writes amounts in TypeScript, from lists of its own.
+// In a workspace, compare the fake's lists with the ones Deck uses.
 func TestDecimalsAreTheConsoles(t *testing.T) {
-	source, err := os.ReadFile("../../web/src/lib/money.ts")
+	if _, err := os.Stat("../../../deck"); os.IsNotExist(err) {
+		t.Skip("Deck is not checked out next to Till")
+	}
+	source, err := os.ReadFile("../../../deck/modules/till/src/lib/money.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

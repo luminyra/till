@@ -13,7 +13,7 @@ WORKSPACE := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../go.work)
 export GOWORK ?= $(if $(wildcard $(WORKSPACE)),$(WORKSPACE),off)
 
 .DEFAULT_GOAL := help
-.PHONY: help generate fmt fmt-check tidy vet fix test sdk-cover cover check integration live run build image web web-check
+.PHONY: help generate fmt fmt-check tidy vet fix test sdk-cover cover check integration live run build image
 
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -87,9 +87,3 @@ build: ## Build bin/till
 
 image: ## Build the till image from the workspace root, using go.work
 	docker build --build-arg GOPROXY="$$($(GO) env GOPROXY)" -f Dockerfile -t till:dev ..
-
-web: ## Build the web console into web/dist, a static site deployed apart from till
-	cd web && pnpm install --frozen-lockfile && pnpm build
-
-web-check: ## Lint, type check, test and build the web console
-	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm types:check && pnpm test && pnpm build

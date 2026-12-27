@@ -1,9 +1,0 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@luminyra/theme";
-@import "@luminyra/theme/console.css";
-@import "@luminyra/console/styles.css";
-@import "@fontsource-variable/ibm-plex-sans/wdth.css";
-
-@source "./";

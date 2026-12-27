@@ -52,8 +52,8 @@ type pageData struct {
 	CancelURL, Next                    string
 }
 
-// The currencies whose amounts do not have two decimals at Stripe, as in the
-// console's web/src/lib/money.ts. UGX is on Stripe's list of those without
+// The currencies whose amounts do not have two decimals at Stripe, as in
+// Deck's Till module. UGX is on Stripe's list of those without
 // decimals too, but its special cases say that 5 UGX is an amount of 500:
 // https://docs.stripe.com/currencies#special-cases
 var (

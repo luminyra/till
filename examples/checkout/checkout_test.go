@@ -420,7 +420,7 @@ func TestPay(t *testing.T) {
 		if resp.Request.URL.String() != h.base+"/payments/"+id {
 			t.Fatalf("%s ended at %s", c.method, resp.Request.URL)
 		}
-		h.contains(body, "http://console.test/#/payments/"+id, `http-equiv="refresh"`, "Waiting to be paid")
+		h.contains(body, "http://console.test/#/till/payments/"+id, `http-equiv="refresh"`, "Waiting to be paid")
 		m := link.FindStringSubmatch(body)
 		if m == nil || m[1] != h.base+c.cashier {
 			t.Fatalf("%s: cashier %q, want %s", c.method, m, c.cashier)

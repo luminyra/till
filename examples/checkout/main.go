@@ -10,7 +10,7 @@
 // to the same people, so that the fakes themselves stay on the machine.
 //
 //	DEMO_TILL_KEY=till_sk_... checkout -addr 127.0.0.1:8094 \
-//	  -url https://pay-console.example.com/demo -console https://pay-console.example.com \
+//	  -url https://shop.example.com/demo -console https://deck.example.com \
 //	  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console \
 //	  -stripe http://127.0.0.1:12111 -china http://127.0.0.1:12112 -appstore http://127.0.0.1:12113
 //
@@ -74,7 +74,7 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 	fs.SetOutput(out)
 	fs.StringVar(&cfg.addr, "addr", "127.0.0.1:8094", "listen address")
 	fs.StringVar(&cfg.url, "url", "http://localhost:8094", "the shop's URL as browsers reach it; it serves what is under its path")
-	fs.StringVar(&cfg.console, "console", "", "the URL of till's web console, to link to")
+	fs.StringVar(&cfg.console, "console", "", "the base URL of Deck, for links to payments")
 	fs.StringVar(&cfg.till, "till", "127.0.0.1:9090", "till's gRPC address")
 	fs.StringVar(&cfg.issuer, "issuer", "", "ward's public URL")
 	fs.StringVar(&cfg.ward, "ward", "", "where the shop reaches ward; -issuer by default")

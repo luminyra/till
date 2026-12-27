@@ -21,7 +21,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 - **Daily reconciliation.** Each day's Stripe balance transactions are matched against payments and refunds, and each day's Alipay and WeChat Pay trades are read back. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
 - **Pushed to devices.** With `push.enabled`, changes of a customer's balance, payments and subscriptions reach their connected devices through [pier](https://github.com/luminyra/pier), at once.
-- **A console for operators.** [`web/`](web) is a static site where people who sign in at ward look into payments, credit, subscriptions, disputes, reconciliations and the ledger, refund and grant, with every change in an audit log.
+- **A console for operators.** The Payments pages in [Deck](https://github.com/luminyra/deck) let people who sign in at ward look into payments, credit, subscriptions, disputes, reconciliations and the ledger, refund and grant, with every change in an audit log.
 - **Replicas.** till keeps its state in PostgreSQL; run as many replicas as you like. Jobs run once per occurrence across them.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
@@ -398,7 +398,7 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 
 ## The web console
 
-[`web/`](web) is a static site, built and deployed apart from till, in English and Simplified Chinese. It shows:
+[Deck](https://github.com/luminyra/deck) provides the Payments pages at `#/till` in English and Simplified Chinese.
 
 | Page | What it has |
 | --- | --- |
@@ -413,12 +413,12 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 | Apps | Which apps of ward till serves, with their plans, packs, webhook, top-ups and backend keys. |
 | Payment providers | The merchant account of each, its keys and their versions, and the address it posts to. |
 
-Operators sign in at [ward](https://github.com/luminyra/ward) by OpenID Connect with an app of the console's own. Turn it on by naming that app:
+Operators sign in at [ward](https://github.com/luminyra/ward) by OpenID Connect with Deck's operator app. Name that app in till's configuration.
 
 ```toml
 [admin]
 console_app = "pay-console"                             # its ID in ward; not an app that till serves
-cors_origins = ["https://pay-console.example.com"]      # where the console is served
+# cors_origins = ["https://deck.example.com"]           # for direct cross-origin API calls
 ```
 
 The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles`, `settings_roles` or `viewer_roles`. Refunds, grants and cancellations need one of `admin_roles`, and changes of the providers, the apps and what they sell one of `settings_roles`; neither includes the other, so give both to who does both. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
@@ -429,7 +429,7 @@ The admin API that the console calls is JSON over HTTP on `admin.addr`, apart fr
 - **Simulated payments.** While a provider takes no real money, the console says so on every page and names it, and till logs a warning when it starts: a Stripe test key, the sandbox of Alipay or the App Store, or an address that is not the provider's own, such as a [fake](#a-shop-to-try-paying-in). `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart. The fakes' `-state` files belong to till's database: keep, restore and clear them together, or a fake does not know the payments that till wants to refund.
 - **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
 
-See [web/README.md](web/README.md) for the app in ward, building and deploying.
+Set `TILL_SERVER` on [Deck](https://github.com/luminyra/deck#deploy) to the admin listener (`admin.addr`), such as `http://till:8081`. If till uses a separate Ward app, set `TILL_APP` to its ID on Deck as well.
 
 ## Setting till up
 
@@ -556,7 +556,6 @@ make integration   # with a disposable PostgreSQL in Docker and an embedded NATS
 make check         # formatting, tidy, vet, go fix, tests and coverage
 make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
 make generate      # the API's Go bindings, with buf
-make web-check     # lint, types, tests and build of the web console, with Node 24 and pnpm
 ```
 
 The use cases are in `internal/service`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/notify` turns the events into webhooks and outbox messages.
@@ -648,7 +647,7 @@ Whenever its state changes, through these or through till's own calls (cancellat
 
 ```sh
 DEMO_TILL_KEY=till_sk_... go run ./examples/checkout -addr 127.0.0.1:8094 \
-  -url https://pay-console.example.com/demo -console https://pay-console.example.com \
+  -url https://shop.example.com/demo -console https://deck.example.com \
   -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console \
   -stripe http://127.0.0.1:12111 -china http://127.0.0.1:12112 -appstore http://127.0.0.1:12113
 ```

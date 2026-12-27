@@ -26,15 +26,15 @@ nats = { url = "nats://localhost:4222" }
 #   [ward.webhook]
 #   secrets = ["whsec_..."]
 
-# The API of the web console in web/, for operators who sign in at ward with
-# an app of its own. Without console_app it is off.
+# Set TILL_SERVER in Deck to this listener and console_app below to the
+# operator app in ward. Without console_app the admin listener is off.
 [admin]
 console_app = "pay-console"  # the console's app ID in ward, not one that till serves
 admin_roles = ["till.admin"]  # may refund, grant credit and cancel
 settings_roles = ["till.settings"]  # may change the providers, the apps and what they sell
 viewer_roles = ["till.viewer"]  # may only read
 addr = ":8081"
-cors_origins = ["https://pay-console.example.com"]
+cors_origins = ["https://pay-console.example.com"]  # Deck origin for direct API calls
 
 # till's address on the internet. The providers post under it: /stripe/webhook,
 # /alipay/notify, /wechatpay/notify and /appstore/notify.

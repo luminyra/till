@@ -411,7 +411,7 @@ func (s *shop) payment(w http.ResponseWriter, r *http.Request) {
 	}
 	v := view{Title: "Payment", Me: person(r), Payment: p, Open: open(p), Cashier: s.cashierURL(p), Refresh: !settled(p)}
 	if s.console != "" {
-		v.ConsoleLink = s.console + "/#/payments/" + url.PathEscape(p.GetId())
+		v.ConsoleLink = s.console + "/#/till/payments/" + url.PathEscape(p.GetId())
 	}
 	v.CanDispute = s.stripe != "" && p.GetStripePaymentIntentId() != "" && p.GetStatus() == paymentv1.PaymentStatus_PAYMENT_STATUS_SUCCEEDED
 	s.render(w, r, http.StatusOK, "payment", v)
