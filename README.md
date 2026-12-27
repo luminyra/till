@@ -32,7 +32,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 ## Status
 
-Pre-1.0. The API, events and configuration may change between minor versions. The database schema is one migration, `0001_init.sql`.
+Pre-1.0. The API, events and configuration may change between minor versions. Database migrations run at startup. See the v0.14.0 [upgrade instructions](CHANGELOG.md) before upgrading from v0.13.0.
 
 Four modules:
 
@@ -528,7 +528,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRE
 - **The admin listener.** `admin.addr` is meant for operators' browsers: serve it over HTTPS, and only where they are if you can. With `[identity]` it serves mutual TLS like the others, so browsers reach it through a gateway or a proxy with a certificate, unless `client_certs` is `optional`.
 - **What needs a person,** read from the database at each scrape, for 2 seconds at most: while it does not answer, `/metrics` is without these, has all others, and the log warns. Alert on their absence too. `till.closures.review`, the deleted customers who may still be charged; `till.disputes.due`, the open disputes whose evidence is due within three days and not given; `till.refunds.due`, the payments that a second subscription charged and nobody has refunded; `till.provider.key_refused`, for how many seconds a provider has refused till's key, by `provider`, 0 while it does not. They are gauges, and each replica reports the same.
 - **Metrics.** `till.payments.created`, `till.payments.succeeded`, `till.payments.amount`, `till.refunds.succeeded`, `till.refunds.amount`, `till.stripe.events`, `till.provider.notifications`, `till.reconciliations`, `till.closures`, `till.pushes`, besides those of trans, cask, hail, tick, the outbox and writ (`writ.call.duration`, by `writ.operation`).
-- **Migrations.** till applies `0001_init.sql` at start; until 1.0 it is edited in place, so a new version needs a new database. It holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
+- **Migrations.** Keep `0001_init.sql` as shipped in v0.15.0 and add later changes in new files. From v0.13.0, stop till, back up the database and configuration, then run all three SQL blocks in the v0.14.0 [changelog](CHANGELOG.md) before importing settings or starting till. The schema holds till's tables, whose payments and subscriptions carry a `version`, book's ledger (`book_*`), the event outbox (`till_events*`), the webhook queue (`till_webhooks*`) and the audit log of the console (`wake_events*`).
 - **Keys.** Rotate a till key by creating the new one in the console, giving it to the backend and revoking the old. For the rest see [Setting till up](#setting-till-up).
 
 ## Limitations
