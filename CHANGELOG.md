@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
+Released as `v0.17.0`.
+
 ### Added
 
 - The admin listener supports the shared Deck operations to list and enable Ward apps and set their Ward read keys under `/v1/admin/apps`. Existing `/v1/apps` endpoints and permissions are unchanged.
