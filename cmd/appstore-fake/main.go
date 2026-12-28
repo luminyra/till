@@ -50,10 +50,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/luminyra/till/internal/appstore"
-	"github.com/luminyra/till/internal/appstore/appstoretest"
+	"github.com/luminyra/till/internal/adapter/appstore"
+	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
+	"github.com/luminyra/till/internal/adapter/provider"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/provider"
 )
 
 func main() {

@@ -56,9 +56,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/luminyra/till/internal/alipay/alipaytest"
-	"github.com/luminyra/till/internal/provider"
-	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
+	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/provider"
+	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 )
 
 func main() {

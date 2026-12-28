@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luminyra/till/internal/fakestate"
-	"github.com/luminyra/till/internal/stripe"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/fakestate"
+	"github.com/luminyra/till/internal/adapter/stripe"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 )
 
 // event is an event to post: its type and the ID of its object, which is

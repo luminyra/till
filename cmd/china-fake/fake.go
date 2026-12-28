@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luminyra/till/internal/alipay/alipaytest"
-	"github.com/luminyra/till/internal/fakestate"
-	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
+	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/fakestate"
+	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 )
 
 // notice is a notification to post: built when it is posted, so that its

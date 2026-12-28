@@ -14,7 +14,7 @@ import (
 	pier "github.com/luminyra/pier/api"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/grpc/codes"

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/luminyra/till/internal/alipay/alipaytest"
-	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
+	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 )
 
 var page = template.Must(template.New("page").Parse(`<!doctype html>

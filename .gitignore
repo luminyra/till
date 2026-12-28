@@ -8,5 +8,5 @@
 *.out
 *.test
 bin/
-!internal/provider/testdata/*.pem
-!internal/appstore/testdata/*.pem
+!internal/adapter/provider/testdata/*.pem
+!internal/adapter/appstore/testdata/*.pem

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/internal/settings"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
+	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/till"
 )
 

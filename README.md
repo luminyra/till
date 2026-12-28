@@ -425,6 +425,16 @@ console_app = "pay-console"                             # its ID in ward; not an
 
 The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles`, `settings_roles` or `viewer_roles`. Refunds, grants and cancellations need one of `admin_roles`, and changes of the providers, the apps and what they sell one of `settings_roles`; neither includes the other, so give both to who does both. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
 
+Deck uses these admin endpoints to set up an existing Ward app in Till. The payment settings and their existing `/v1/apps` routes stay available.
+
+| Request | Result |
+| --- | --- |
+| `GET /v1/admin/apps` | Lists `apps` with `appId`, `enabled` and an optional `problem`. Any console role may read it. |
+| `POST /v1/admin/apps` with `{"appId":"shop"}` | Enables a new app in Till. Requires a settings role. An app already served returns HTTP 400. |
+| `POST /v1/admin/apps/shop:setWardKey` with `{"key":"rk_…"}` | Saves the app's read-only Ward key. An empty key removes it. Requires a settings role. |
+
+Both writes return `{"appId":"shop"}` on success. No key is returned.
+
 - **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
 - **Audited.** A refund and a grant need a reason, and canceling and resuming may have one. Every change is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
 - **Reasons.** The reason of a grant is also the note of its ledger entry, which the customer's app may show in `ListEntries`.
@@ -560,9 +570,11 @@ make live          # against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_
 make generate      # the API's Go bindings, with buf
 ```
 
-The use cases are in `internal/service`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/notify` turns the events into webhooks and outbox messages.
+The payment service owns its channel interfaces and values in `internal/application/payments/{stripe,appstore,provider}`. The adapters implement them and own credentials, HTTP calls and signature verification. `internal/adapter/live` supplies a snapshot of the enabled clients. Each operation keeps that snapshot through a settings change.
 
-The tests use a fake Stripe (`internal/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/alipay/alipaytest`) and WeChat Pay (`internal/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The fake App Store (`internal/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
+The console changes settings through typed commands in `internal/application/settings`. Its queries read directly. Payment use cases are in `internal/application/payments`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/adapter/notify` turns the events into webhooks and outbox messages.
+
+The tests use a fake Stripe (`internal/adapter/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/adapter/alipay/alipaytest`) and WeChat Pay (`internal/adapter/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The fake App Store (`internal/adapter/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
 
 ### A fake Alipay and WeChat Pay for development and tests
 

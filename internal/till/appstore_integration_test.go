@@ -17,8 +17,8 @@ import (
 
 	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/seal"
-	"github.com/luminyra/till/internal/appstore"
-	"github.com/luminyra/till/internal/appstore/appstoretest"
+	"github.com/luminyra/till/internal/adapter/appstore"
+	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
 	"github.com/luminyra/till/internal/till"
 )
 

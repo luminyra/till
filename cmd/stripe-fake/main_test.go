@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/till/internal/stripe"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 )
 
 const secret = "whsec_test_secret"

@@ -9,7 +9,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/postgres"
-	"github.com/luminyra/till/internal/store"
+	"github.com/luminyra/till/internal/adapter/persistence"
 )
 
 // presence says in the database that a till serves, for as long as it does, so
@@ -42,7 +42,7 @@ func (p *presence) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Present(ctx, conn); err != nil {
+	if err := persistence.Present(ctx, conn); err != nil {
 		_ = conn.Close()
 		return err
 	}

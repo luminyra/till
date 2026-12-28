@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/luminyra/till/internal/stripe"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 )
 
 var page = template.Must(template.New("page").Parse(`<!doctype html>

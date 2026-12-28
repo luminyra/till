@@ -17,20 +17,21 @@ import (
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/till/internal/adapter/live"
+	"github.com/luminyra/till/internal/adapter/persistence"
+	"github.com/luminyra/till/internal/adapter/providers"
+	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/live"
-	"github.com/luminyra/till/internal/providers"
-	"github.com/luminyra/till/internal/settings"
-	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/sdk/apps"
+	"github.com/luminyra/writ"
 )
 
 // setup is what sets till up: the use cases of the settings, and the settings
 // in use.
 type setup struct {
 	keys     *safe.Keyring
-	store    *store.Store
+	store    *persistence.Store
 	settings *settings.Service
 	live     *live.Settings
 }
@@ -43,6 +44,7 @@ type tools struct {
 	now       func() time.Time
 	logger    *slog.Logger
 	audit     *wake.Recorder
+	layers    []writ.Layer
 }
 
 func newSetup(cfg Config, db *cask.DB, id *workload.Identity, t tools) (*setup, error) {
@@ -58,11 +60,11 @@ func newSetup(cfg Config, db *cask.DB, id *workload.Identity, t tools) (*setup, 
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("channels.allow_networks: %w", err))
 	}
-	st := store.New(db)
+	st := persistence.New(db)
 	s := &setup{keys: keys, store: st}
 	s.live = live.New(live.Config{Source: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Logger: t.logger, Now: t.now})
-	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Currencies: cfg.currencies(),
-		Changed: s.live.Changed, Audit: t.audit, Logger: t.logger, Now: t.now}
+	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known.Settings(), ConsoleApp: cfg.Admin.ConsoleApp, Currencies: cfg.currencies(),
+		Changed: s.live.Changed, Layers: t.layers, Audit: t.audit, Logger: t.logger, Now: t.now}
 	if at := cfg.ward(); at != "" {
 		directory := &apps.Directory{URL: at}
 		if id != nil {

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/store"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -55,7 +55,7 @@ const gaugeTimeout = 2 * time.Second
 // watch has the gauges of what waits for a person be read from the database, at
 // each collection. While the database does not answer, a collection is without
 // them and has all others.
-func (m *metrics) watch(p metric.MeterProvider, logger *slog.Logger, attention func(context.Context) (store.Attention, error), refusals func(context.Context) ([]store.Refusal, error)) error {
+func (m *metrics) watch(p metric.MeterProvider, logger *slog.Logger, attention func(context.Context) (payments.Attention, error), refusals func(context.Context) ([]payments.Refusal, error)) error {
 	meter := p.Meter("github.com/luminyra/till")
 	closures, err := meter.Int64ObservableGauge("till.closures.review", metric.WithUnit("{customer}"),
 		metric.WithDescription("Deleted customers who may still be charged and wait for a person."))

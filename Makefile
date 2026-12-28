@@ -77,7 +77,7 @@ integration: ## Run unit and integration tests against a disposable PostgreSQL
 	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)"
 
 live: ## Run the opt-in test against Stripe's test mode, with STRIPE_SECRET_KEY=sk_test_...
-	$(GO) test -count=1 -run Live -v ./internal/stripe/
+	$(GO) test -count=1 -run Live -v ./internal/adapter/stripe/
 
 run: ## Run till with the configuration file CONFIG, deploy/till.toml by default
 	$(GO) run ./cmd/till -config $(or $(CONFIG),deploy/till.toml)

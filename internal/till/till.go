@@ -39,15 +39,16 @@ import (
 	"github.com/luminyra/tick"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
-	"github.com/luminyra/till/internal/admin"
-	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/live"
-	"github.com/luminyra/till/internal/providers"
-	"github.com/luminyra/till/internal/push"
-	"github.com/luminyra/till/internal/rpc"
-	"github.com/luminyra/till/internal/service"
-	"github.com/luminyra/till/internal/store"
+	"github.com/luminyra/till/internal/adapter/live"
+	"github.com/luminyra/till/internal/adapter/notify"
+	"github.com/luminyra/till/internal/adapter/persistence"
 	"github.com/luminyra/till/internal/store/migrations"
+	"github.com/luminyra/till/internal/adapter/providers"
+	"github.com/luminyra/till/internal/adapter/push"
+	"github.com/luminyra/till/internal/application/payments"
+	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/port/admin"
+	"github.com/luminyra/till/internal/port/rpc"
 	"github.com/luminyra/trans"
 	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
@@ -149,12 +150,13 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		return err
 	}
 	retries := otelresil.New(ins)
+	layers := []writ.Layer{otelwrit.Middleware(ins)}
 	set, err := newSetup(cfg, db, id, tools{
 		transport: func(t http.RoundTripper) http.RoundTripper { return ins.HTTPTransport(t) },
 		retry: func(name string) resil.Retry {
 			return retries.Retry(name, resil.Retry{Attempts: 3, Delay: 500 * time.Millisecond, MaxDelay: 5 * time.Second})
 		},
-		now: now, logger: logger, audit: auditor,
+		now: now, logger: logger, audit: auditor, layers: layers,
 	})
 	if err != nil {
 		return err
@@ -168,11 +170,11 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
-	var svc *service.Service
+	var svc *payments.Service
 	var pusher *push.Pusher
 	if cfg.Push.Enabled {
 		var closeNATS func(context.Context) error
-		pusher, closeNATS, err = newPusher(cfg, ins, logger, func(ctx context.Context, app, customer, currency, transfer string) (service.Balance, *service.Entry, error) {
+		pusher, closeNATS, err = newPusher(cfg, ins, logger, func(ctx context.Context, app, customer, currency, transfer string) (payments.Balance, *payments.Entry, error) {
 			return svc.CreditChange(ctx, app, customer, currency, transfer)
 		})
 		if err != nil {
@@ -180,14 +182,14 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		}
 		closers = append(closers, closeNATS)
 	}
-	deps := service.Deps{
-		Store: store.New(db), Ledger: ledger, Settings: set.live.Use, Events: events, Now: now, Logger: logger, Metrics: metrics,
-		Layers: []writ.Layer{otelwrit.Middleware(ins)}, Audit: auditor,
+	deps := payments.Deps{
+		Store: persistence.New(db), Ledger: ledger, Settings: set.live.Use, Commit: notify.Commit(db, events), Now: now, Logger: logger, Metrics: metrics,
+		Layers: layers, Audit: auditor,
 	}
 	if pusher != nil {
 		deps.Push = pusher
 	}
-	svc = service.New(deps, serviceConfig(cfg))
+	svc = payments.New(deps, serviceConfig(cfg))
 	if err := metrics.watch(ins.MeterProvider(), logger, svc.Attention, svc.Refusals); err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
@@ -370,7 +372,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 // webhookHandlers are the endpoints the providers post to: Stripe's
 // webhook, and the notifications of Alipay, WeChat Pay and the App Store. They
 // are there whether or not the provider is set up.
-func webhookHandlers(set *live.Settings, svc *service.Service, logger *slog.Logger) map[string]http.Handler {
+func webhookHandlers(set *live.Settings, svc *payments.Service, logger *slog.Logger) map[string]http.Handler {
 	at := func(p domain.Provider) string { return "POST " + providers.CallbackPath(p) }
 	return map[string]http.Handler{
 		at(domain.Stripe):    &stripeWebhook{settings: set, service: svc, logger: logger},
@@ -380,8 +382,8 @@ func webhookHandlers(set *live.Settings, svc *service.Service, logger *slog.Logg
 	}
 }
 
-func serviceConfig(cfg Config) service.Config {
-	return service.Config{
+func serviceConfig(cfg Config) payments.Config {
+	return payments.Config{
 		Currencies: cfg.currencies(), PollAfter: cfg.Payments.PollAfter,
 		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
@@ -411,7 +413,7 @@ func verifierConfig(cfg Config, id *workload.Identity) ward.VerifierConfig {
 
 // adminHandler is the API of the console. It takes the access tokens of the
 // console's app alone: no till key, and no gateway's word.
-func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, set *setup, logger *slog.Logger) (http.Handler, error) {
+func adminHandler(cfg Config, id *workload.Identity, svc *payments.Service, set *setup, logger *slog.Logger) (http.Handler, error) {
 	config := verifierConfig(cfg, id)
 	config.Apps = []string{cfg.Admin.ConsoleApp}
 	v, err := ward.NewVerifier(config)
@@ -428,7 +430,7 @@ func adminHandler(cfg Config, id *workload.Identity, svc *service.Service, set *
 
 // jobs are what till does on a schedule. The outbox's claimer runs each
 // occurrence on one replica.
-func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.Logger) []tick.Job {
+func jobs(cfg Config, svc *payments.Service, now func() time.Time, logger *slog.Logger) []tick.Job {
 	list := []tick.Job{
 		{
 			Name: "till.poll", Schedule: tick.Every(cfg.Payments.PollInterval), Timeout: cfg.Payments.PollInterval * 5,
@@ -476,7 +478,7 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 						continue
 					}
 					level := slog.LevelInfo
-					if r.Status != service.ReconciledOK {
+					if r.Status != payments.ReconciledOK {
 						level = slog.LevelWarn
 					}
 					logger.Log(ctx, level, "reconciled", slog.String("day", day.Format(time.DateOnly)),
@@ -490,7 +492,7 @@ func jobs(cfg Config, svc *service.Service, now func() time.Time, logger *slog.L
 }
 
 // reconciliations lists the latest reconciliations.
-func reconciliations(svc *service.Service) http.Handler {
+func reconciliations(svc *payments.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		list, err := svc.Reconciliations(r.Context(), 62)
 		if err != nil {
@@ -503,7 +505,7 @@ func reconciliations(svc *service.Service) http.Handler {
 }
 
 // reconcile reconciles the day that ?day=YYYY-MM-DD names now.
-func reconcile(svc *service.Service, logger *slog.Logger) http.Handler {
+func reconcile(svc *payments.Service, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		day, err := time.Parse(time.DateOnly, r.URL.Query().Get("day"))
 		if err != nil {
@@ -523,17 +525,17 @@ func reconcile(svc *service.Service, logger *slog.Logger) http.Handler {
 
 // stagedEvents has the changes of customers stage their events in db, for the
 // relay and the dispatcher of a till that serves. queue is completed.
-func stagedEvents(cfg Config, db *cask.DB, accepts func(app, typ string) bool, queue hail.QueueConfig) (service.Events, error) {
+func stagedEvents(cfg Config, db *cask.DB, accepts func(app, typ string) bool, queue hail.QueueConfig) (notify.Events, error) {
 	box, err := outbox.New(db.Pool(), outbox.Config{Table: eventsTable, Dialect: outbox.Postgres})
 	if err != nil {
-		return service.Events{}, err
+		return notify.Events{}, err
 	}
 	queue.Table, queue.TxOf = webhooksTable, db.TxOf
 	hooks, err := hail.NewQueue(db.Pool(), queue)
 	if err != nil {
-		return service.Events{}, err
+		return notify.Events{}, err
 	}
-	return service.Events{
+	return notify.Events{
 		Outbox: box, Publish: cfg.Events.Enabled, Prefix: cfg.Events.SubjectPrefix, Webhooks: hooks,
 		HasWebhook: func(app string, t event.Type) bool { return accepts(app, string(t)) },
 	}, nil
@@ -595,7 +597,7 @@ func newPusher(cfg Config, ins *telemetry.Instruments, logger *slog.Logger, cred
 
 // refreshPrices prices the plans at start and every hour, on each replica,
 // and again a minute after a failure, until ctx ends.
-func refreshPrices(ctx context.Context, svc *service.Service, logger *slog.Logger) error {
+func refreshPrices(ctx context.Context, svc *payments.Service, logger *slog.Logger) error {
 	for {
 		wait := time.Hour
 		if err := svc.RefreshPrices(ctx); err != nil && ctx.Err() == nil {

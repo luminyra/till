@@ -42,7 +42,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 )
 
 func main() {

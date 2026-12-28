@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/luminyra/till/internal/appstore/appstoretest"
+	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
 )
 
 // appStoreDoc is an old configuration with the App Store alone.

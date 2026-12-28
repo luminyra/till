@@ -17,7 +17,7 @@ import (
 
 	"github.com/luminyra/seal"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/internal/stripe/stripetest"
+	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 	"github.com/luminyra/till/internal/till"
 	"google.golang.org/grpc/codes"
 )
@@ -119,15 +119,64 @@ var endpoints = []struct {
 	{"POST", "/v1/reconciliations/2026-12-01/runs", true}, {"GET", "/v1/ledger/accounts", false}, {"GET", "/v1/ledger/entries", false},
 	{"GET", "/v1/audit", false}, {"GET", "/v1/nothing", false},
 	{"GET", "/v1/providers", false}, {"GET", "/v1/providers/stripe/versions", false}, {"GET", "/v1/apps", false}, {"GET", "/v1/apps/shop", false},
-	{"GET", "/v1/apps/shop/prices", false},
+	{"GET", "/v1/apps/shop/prices", false}, {"GET", "/v1/admin/apps", false},
 }
 
 // Every endpoint that changes what is set up, for which refunding is no right.
 var setUps = []struct{ method, path string }{
+	{"POST", "/v1/admin/apps"}, {"POST", "/v1/admin/apps/shop:setWardKey"},
 	{"PUT", "/v1/providers/stripe"}, {"DELETE", "/v1/providers/stripe"}, {"POST", "/v1/providers/stripe/switch"},
 	{"POST", "/v1/providers/stripe/versions/1/restore"}, {"POST", "/v1/apps"}, {"PUT", "/v1/apps/shop"}, {"DELETE", "/v1/apps/shop"},
 	{"PUT", "/v1/apps/shop/ward-key"}, {"POST", "/v1/apps/shop/webhook-secret"}, {"POST", "/v1/apps/shop/keys"}, {"DELETE", "/v1/apps/shop/keys/x"},
 	{"PUT", "/v1/apps/shop/plans/pro"}, {"DELETE", "/v1/apps/shop/plans/pro"}, {"PUT", "/v1/apps/shop/packs/pts-100"}, {"DELETE", "/v1/apps/shop/packs/pts-100"},
+}
+
+// TestAppProvisioning uses the same Ward applications and settings on both admin routes.
+func TestAppProvisioning(t *testing.T) {
+	ward := fakeWard(t, "")
+	a := start(t, map[string]string{"TILL_WARD_ORIGIN": ward.URL})
+	sue := a.operator("sue", consoleApp, "till.settings")
+	viewer := a.operator("vic", consoleApp, "till.viewer")
+	const apps = "/v1/admin/apps"
+	create := func(id string) answer { return a.console("POST", apps, sue, map[string]string{"appId": id}) }
+	create("unknown").want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	if got := create("mall").ok(); got["appId"] != "mall" {
+		t.Fatalf("created %v", got)
+	}
+	create("mall").want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	a.console("POST", "/v1/apps", sue, map[string]string{"id": "mall"}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	legacy := a.console("GET", "/v1/apps/mall", viewer, nil).ok()
+	if legacy["id"] != "mall" || legacy["enabled"] != true {
+		t.Fatalf("legacy details %v", legacy)
+	}
+	rows := a.console("GET", apps, viewer, nil).list("apps")
+	seen := map[string]bool{}
+	for _, row := range rows {
+		id, ok := row["appId"].(string)
+		if !ok || id == "" || seen[id] || row["enabled"] != true {
+			t.Fatalf("unexpected row %v", row)
+		}
+		seen[id] = true
+	}
+	if !maps.Equal(seen, map[string]bool{"mall": true, "shop": true, "other": true}) {
+		t.Fatalf("apps %v", seen)
+	}
+	key := func(action, key string) answer {
+		return a.console("POST", apps+"/"+action, sue, map[string]string{"key": key})
+	}
+	for _, action := range []string{"shop", ":setWardKey", "shop:setWardKey:again", "shop:unknown", "shop%2Fother:setWardKey"} {
+		key(action, appKey).want(http.StatusNotFound, "TILL_NOT_FOUND")
+	}
+	key("shop:setWardKey", "rk_full").want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	key("shop:setWardKey", "rk_ill").want(http.StatusServiceUnavailable, "TILL_WARD_UNAVAILABLE")
+	wrote := key("shop:setWardKey", appKey)
+	if wrote.ok()["appId"] != "shop" || strings.Contains(wrote.raw, appKey) {
+		t.Fatal("unexpected response to setting the Ward key")
+	}
+	shop := a.console("GET", "/v1/apps/shop", viewer, nil).ok()
+	if hint, _ := shop["ward_key_hint"].(string); hint == "" || hint == appKey {
+		t.Fatal("missing Ward key hint in legacy details")
+	}
 }
 
 // TestSetUp changes what till is set up with while it serves.

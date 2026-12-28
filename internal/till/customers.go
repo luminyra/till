@@ -12,15 +12,16 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/till/internal/adapter/notify"
+	"github.com/luminyra/till/internal/adapter/persistence"
+	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/service"
-	"github.com/luminyra/till/internal/store"
 	"github.com/luminyra/ward/sdk/leavers"
 )
 
 // openService returns till's use cases on the database that cfg names, for a
 // command that asks no provider, with the settings, and closes them.
-func openService(ctx context.Context, cfg Config, app string) (*service.Service, *setup, *workload.Identity, func(), error) {
+func openService(ctx context.Context, cfg Config, app string) (*payments.Service, *setup, *workload.Identity, func(), error) {
 	db, set, id, err := open(cfg, nil)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -29,7 +30,7 @@ func openService(ctx context.Context, cfg Config, app string) (*service.Service,
 	if err = set.live.Refresh(ctx); err == nil && !slices.Contains(set.live.Known(), app) {
 		err = srv.UsageError(fmt.Errorf("app %q is none that till serves", app))
 	}
-	var events service.Events
+	var events notify.Events
 	if err == nil {
 		events, err = stagedEvents(cfg, db, set.live.Accepts, hail.QueueConfig{})
 	}
@@ -37,7 +38,7 @@ func openService(ctx context.Context, cfg Config, app string) (*service.Service,
 		closeDB()
 		return nil, nil, nil, nil, err
 	}
-	return service.New(service.Deps{Store: set.store, Events: events, Settings: set.live.Use}, serviceConfig(cfg)), set, id, closeDB, nil
+	return payments.New(payments.Deps{Store: set.store, Commit: notify.Commit(db, events), Settings: set.live.Use}, serviceConfig(cfg)), set, id, closeDB, nil
 }
 
 // CloseCustomers finds the customers of an app whom ward deleted without till
@@ -80,7 +81,7 @@ func CloseCustomers(ctx context.Context, cfg Config, app string, ids []string, y
 
 // losses says what a customer has who is to be closed, or
 // leavers.ErrUnknown of one whom till does not know or has closed.
-func losses(ctx context.Context, st *store.Store, app, customer string) (string, error) {
+func losses(ctx context.Context, st *persistence.Store, app, customer string) (string, error) {
 	known, err := st.KnownCustomer(ctx, app, customer)
 	if err != nil {
 		return "", err

@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/luminyra/till/internal/appstore"
-	"github.com/luminyra/till/internal/appstore/appstoretest"
-	"github.com/luminyra/till/internal/fakestate"
+	"github.com/luminyra/till/internal/adapter/appstore"
+	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
+	"github.com/luminyra/till/internal/adapter/fakestate"
 )
 
 // fake is the fake App Store and its control API.

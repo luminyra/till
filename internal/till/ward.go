@@ -12,16 +12,16 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/till/internal/application/payments"
+	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/service"
-	"github.com/luminyra/till/internal/settings"
 	"github.com/luminyra/ward/event"
 	ward "github.com/luminyra/ward/sdk"
 	"github.com/luminyra/ward/sdk/apps"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// closer closes a customer whom ward deleted, as *service.Service does.
+// closer closes a customer whom ward deleted, as *payments.Service does.
 type closer interface {
 	CustomerDeleted(ctx context.Context, app, customer string, at time.Time) error
 }
@@ -38,7 +38,7 @@ const othersHear = 3 * time.Second
 // are closed, twice: the second time finds whom another replica took on before it
 // heard. An app that was never used is deleted; what was paid for any other is
 // kept, as is the app, by whose plans its subscriptions are ended.
-func newAppGone(set *settings.Service, svc *service.Service, logger *slog.Logger) appGone {
+func newAppGone(set *settings.Service, svc *payments.Service, logger *slog.Logger) appGone {
 	directory, _ := set.Ward.(*apps.Directory)
 	return func(ctx context.Context, m event.Message[event.AppData]) error {
 		return directory.WhenDeleted(func(ctx context.Context, app string) error {
@@ -121,7 +121,7 @@ const clockSkew = time.Minute
 // is {"app","customer"}, and may have the "deleteTime". It answers with
 // whether that was news. A web page cannot send it: a browser asks before it
 // sends JSON to another origin, and nobody here allows it.
-func closeCustomer(svc *service.Service, now func() time.Time, logger *slog.Logger) http.Handler {
+func closeCustomer(svc *payments.Service, now func() time.Time, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || typ != "application/json" {
 			http.Error(w, "the body must be application/json", http.StatusUnsupportedMediaType)
@@ -165,7 +165,7 @@ func closeCustomer(svc *service.Service, now func() time.Time, logger *slog.Logg
 }
 
 // closures lists the deleted customers whom something may still charge.
-func closures(svc *service.Service) http.Handler {
+func closures(svc *payments.Service) http.Handler {
 	type closure struct {
 		App         string    `json:"app"`
 		Customer    string    `json:"customer"`

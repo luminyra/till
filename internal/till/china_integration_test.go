@@ -21,9 +21,9 @@ import (
 
 	"github.com/luminyra/cask/casktest"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/internal/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 	"github.com/luminyra/till/internal/till"
-	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"

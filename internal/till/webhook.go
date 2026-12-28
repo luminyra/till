@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/luminyra/till/internal/adapter/live"
+	"github.com/luminyra/till/internal/adapter/stripe"
+	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/live"
-	"github.com/luminyra/till/internal/service"
-	"github.com/luminyra/till/internal/stripe"
 )
 
 // maxEventBytes bounds the body of a Stripe event.
@@ -19,7 +19,7 @@ const maxEventBytes = 1 << 20
 // answers 2xx once the event is handled, so that Stripe retries the others.
 type stripeWebhook struct {
 	settings *live.Settings
-	service  *service.Service
+	service  *payments.Service
 	logger   *slog.Logger
 }
 
@@ -64,7 +64,7 @@ func (h *stripeWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type notifications struct {
 	from     domain.Provider
 	settings *live.Settings
-	service  *service.Service
+	service  *payments.Service
 	logger   *slog.Logger
 }
 

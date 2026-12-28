@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/luminyra/till/internal/appstore"
+	"github.com/luminyra/till/internal/adapter/appstore"
+	"github.com/luminyra/till/internal/adapter/live"
+	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/live"
-	"github.com/luminyra/till/internal/service"
 )
 
 // appStoreNotifications receives the App Store Server Notifications: the
@@ -19,7 +19,7 @@ import (
 // https://developer.apple.com/documentation/appstoreservernotifications/responding-to-app-store-server-notifications.
 type appStoreNotifications struct {
 	settings *live.Settings
-	service  *service.Service
+	service  *payments.Service
 	logger   *slog.Logger
 }
 

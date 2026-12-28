@@ -17,14 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/till/internal/alipay"
-	"github.com/luminyra/till/internal/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/alipay"
+	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
+	"github.com/luminyra/till/internal/adapter/provider"
+	"github.com/luminyra/till/internal/adapter/providers"
+	"github.com/luminyra/till/internal/adapter/wechatpay"
+	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/provider"
-	"github.com/luminyra/till/internal/providers"
 	"github.com/luminyra/till/internal/till"
-	"github.com/luminyra/till/internal/wechatpay"
-	"github.com/luminyra/till/internal/wechatpay/wechatpaytest"
 )
 
 // keysDir is the keys of every fake of the test process, whose keys are
