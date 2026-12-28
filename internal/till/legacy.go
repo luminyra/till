@@ -20,10 +20,10 @@ import (
 	"github.com/luminyra/conf/stored"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/adapter/providers"
 	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store/migrations"
 )
 
 // What a configuration file held before the providers and the apps moved to the

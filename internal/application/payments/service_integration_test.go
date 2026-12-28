@@ -21,11 +21,11 @@ import (
 	"github.com/luminyra/till/event"
 	"github.com/luminyra/till/internal/adapter/notify"
 	"github.com/luminyra/till/internal/adapter/persistence"
-	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/adapter/stripe"
 	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/writ"
 )

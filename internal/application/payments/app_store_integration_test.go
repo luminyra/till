@@ -21,10 +21,10 @@ import (
 	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
 	"github.com/luminyra/till/internal/adapter/notify"
 	"github.com/luminyra/till/internal/adapter/persistence"
-	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/till/internal/store/migrations"
 )
 
 // apple is till with the App Store and Stripe.
