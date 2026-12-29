@@ -5,10 +5,10 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/wake"
 	ward "github.com/luminyra/ward/sdk"
 )
@@ -302,12 +303,9 @@ func (s *Server) authenticate(r *http.Request) (caller, error) {
 	case id.IsMachine():
 		return caller{}, errNoRole
 	}
-	c := caller{ID: id.UserID, Name: id.UserID, admin: id.HasRole(s.AdminRoles...), settings: id.HasRole(s.SettingsRoles...)}
-	for _, name := range []string{id.Username, id.Email} {
-		if name != "" {
-			c.Name = name
-			break
-		}
+	c := caller{
+		ID: id.UserID, Name: cmp.Or(id.DisplayName(), id.UserID),
+		admin: id.HasRole(s.AdminRoles...), settings: id.HasRole(s.SettingsRoles...),
 	}
 	if !c.admin && !c.settings && !id.HasRole(s.ViewerRoles...) {
 		return caller{}, errNoRole
@@ -348,16 +346,15 @@ func write(w http.ResponseWriter, status int, v any) {
 // decode reads a request's body, which holds one object without unknown
 // fields.
 func decode(r *http.Request, v any) error {
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
+	body := trans.JSONBody{DisallowUnknownFields: true}
+	if err := body.Decode(r.Body, v); err != nil {
+		if errors.Is(err, trans.ErrTrailingJSON) {
+			return invalid("The body holds more than one JSON object.")
+		}
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return failure{http.StatusRequestEntityTooLarge, "TILL_INVALID_ARGUMENT", "The request is too large.", ""}
 		}
 		return invalid("The body is not the JSON object this request takes.")
-	}
-	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return invalid("The body holds more than one JSON object.")
 	}
 	return nil
 }

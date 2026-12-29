@@ -15,6 +15,7 @@ import (
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/ward/event"
 	ward "github.com/luminyra/ward/sdk"
 	"github.com/luminyra/ward/sdk/apps"
@@ -132,9 +133,8 @@ func closeCustomer(svc *payments.Service, now func() time.Time, logger *slog.Log
 			Customer   string    `json:"customer"`
 			DeleteTime time.Time `json:"deleteTime"`
 		}
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-		d.DisallowUnknownFields()
-		if err := d.Decode(&in); err != nil {
+		body := trans.JSONBody{MaxBytes: 4096, DisallowUnknownFields: true}
+		if err := body.Decode(r.Body, &in); err != nil {
 			http.Error(w, "the body must be a JSON object of app, customer and, if you know it, deleteTime", http.StatusBadRequest)
 			return
 		}

@@ -454,6 +454,7 @@ func TestPostClosure(t *testing.T) {
 		post(typ, good, http.StatusUnsupportedMediaType)
 	}
 	for _, body := range []string{
+		good + " {}", good + "!", good + strings.Repeat(" ", 4096),
 		"", "[]", `{"app":"shop"}`, `{"app":"elsewhere","customer":"user-2"}`, `{"app":"shop","customer":"user-2","reopen":true}`,
 		`{"app":"shop","customer":"user-2","deleteTime":"2999-01-01T00:00:00Z"}`,
 	} {

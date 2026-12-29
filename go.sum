@@ -116,8 +116,8 @@ github.com/luminyra/till/api v0.7.0 h1:ZeDybiOeB10TwikN1R9J5mNErWX1REuK1HU0HSb6h
 github.com/luminyra/till/api v0.7.0/go.mod h1:eBxx12LN62ar0xxtddVLKqXTI9rj7jnm3DP9gLlfpGQ=
 github.com/luminyra/till/event v0.3.0 h1:gUFezVElr7ZpmAAQ46Pmc1/GJuBN0UjqLvRmXwS+IaY=
 github.com/luminyra/till/event v0.3.0/go.mod h1:0Pe7ytgnFENe86h1vll3VPnJVS1vR5aIziJnXJkRVSY=
-github.com/luminyra/trans v0.8.1 h1:k+v8u6/ZnEqTG/fO7xrqup07p0NnG3F6/EDjGqjVGIc=
-github.com/luminyra/trans v0.8.1/go.mod h1:m8baIy9AYvb/FZs2r81wv3RJxXqCt1r4mIDCtgWZWlg=
+github.com/luminyra/trans v0.9.0 h1:G4484ly8wGVftX6n2W4r8Q4zDD8PCCy/AMqJ57lsOJw=
+github.com/luminyra/trans v0.9.0/go.mod h1:RbGgEwQiEma4Hi5LHnRTeqEj/QeL/QAE0g0SSu34fUA=
 github.com/luminyra/trans/proto v0.3.4 h1:0hxOiD4KaN+5eqPYI1t2XW63+UIhVIby0HVLDBypBvA=
 github.com/luminyra/trans/proto v0.3.4/go.mod h1:plh/WP0chBsRJydEdwWzoBT8QKL5fkgqNYe9YZVNiMQ=
 github.com/luminyra/trans/rest v0.7.1 h1:J/PI05aS+dYxJHdwGXMtKuTkR7s/YJ5DTzVaE1FvmcI=
@@ -136,8 +136,8 @@ github.com/luminyra/ward/api v0.10.0 h1:HIk2rgc34cVx2N41iAwwPF8bx4MHmnsYKcOn2QZ6
 github.com/luminyra/ward/api v0.10.0/go.mod h1:2sUXIJDz306NR7761LKZrsqomhh0jKhhaNddaE94rsQ=
 github.com/luminyra/ward/event v0.6.0 h1:aetBbIz5Xgwd+NfmSIeobAqWEsRjl0mD8dIdUEhQ76Y=
 github.com/luminyra/ward/event v0.6.0/go.mod h1:iMOa2i7+I4+oqdLJ2d2lkdMvqgH71SFpYr7/ekTnUS8=
-github.com/luminyra/ward/sdk v0.12.0 h1:qNhtarZqk73154wj1+EcTFtvBvf5J3VfPw6H81nz/+U=
-github.com/luminyra/ward/sdk v0.12.0/go.mod h1:mXS6HDTwEOf34x+vBys33mo1t91bwFb2dDqzx2aSrLY=
+github.com/luminyra/ward/sdk v0.13.0 h1:IijRIXBRMwtoYs3VHxjEuH/HpzQEeDMlEQYlso5R2+8=
+github.com/luminyra/ward/sdk v0.13.0/go.mod h1:gvBy+EdwMiK9J8b3YvnIlr0JML0xfgtAlIxrPa7dTgc=
 github.com/luminyra/writ v0.5.0 h1:BjUUb9i9Uua2gddaV9ExIfABLH3DvRZ5DIEKmlWrSUE=
 github.com/luminyra/writ v0.5.0/go.mod h1:d4UYSedLwI9kLGqhvKCjm6un4wLczVr9EG0GFo0GRGY=
 github.com/luminyra/writ/otelwrit v0.3.0 h1:zbAPrlaC8UBIZNMTnnEKVP89cQcnsAhnBIekMSjel7I=
