@@ -7,6 +7,15 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-30
+
+Released as `v0.18.0`.
+
+### Changed
+
+- Use official payment sandboxes for checkout testing and remove the deployable fake payment service. Keep provider fixtures for tests.
+- Validate a single JSON payload for admin and Ward requests and use shared operator display names.
+
 ## [0.17.1, api 0.7.1, sdk 0.9.1] - 2026-12-29
 
 Released as `v0.17.1`, `api/v0.7.1`, `sdk/v0.9.1`.
