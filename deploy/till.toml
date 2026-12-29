@@ -9,7 +9,7 @@
 key = "replace_with_the_output_of_till_keygen"  # or key_file
 
 # Providers and webhooks at internal addresses are refused but for these
-# networks, such as that of the fakes:
+# networks used by provider APIs:
 #   [channels]
 #   allow_networks = ["10.1.2.3/32"]
 
