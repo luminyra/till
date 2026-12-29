@@ -1,18 +1,10 @@
 // Command checkout is a small shop to try paying in: it takes orders, credit
-// and plans through till, and pays them at the fakes of cmd/stripe-fake,
-// cmd/china-fake and cmd/appstore-fake. It shows how an app's backend calls
-// till, and it is how someone sees a payment succeed, fail, ask for 3-D
-// Secure or be disputed without a merchant account.
-//
-// It moves no money and knows no real provider: a cashier that is not one of
-// the fakes is not opened. Everybody who opens it signs in at ward and needs
-// the role of till's operators. It passes the fakes' pages for customers on
-// to the same people, so that the fakes themselves stay on the machine.
+// and plans through till. Stripe Checkout is opened at the URL returned by
+// till, so the configured Stripe test mode handles the payment flow.
 //
 //	DEMO_TILL_KEY=till_sk_... checkout -addr 127.0.0.1:8094 \
 //	  -url https://shop.example.com/demo -console https://deck.example.com \
-//	  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console \
-//	  -stripe http://127.0.0.1:12111 -china http://127.0.0.1:12112 -appstore http://127.0.0.1:12113
+//	  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console
 //
 // Its client ID may be the console's: register -url and /callback among the
 // app's redirect URIs in ward.
@@ -64,8 +56,6 @@ type config struct {
 	// issuer is ward's public URL, ward where the shop reaches it, clientID
 	// the shop's app there and role what its people need in it.
 	issuer, ward, clientID, role string
-	// The fakes, as the shop reaches them; an empty one is not offered.
-	stripe, china, appstore string
 }
 
 func parse(args []string, getenv func(string) string, out io.Writer) (config, error) {
@@ -80,9 +70,6 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 	fs.StringVar(&cfg.ward, "ward", "", "where the shop reaches ward; -issuer by default")
 	fs.StringVar(&cfg.clientID, "client-id", "", "the ID of the app in ward that people sign in to")
 	fs.StringVar(&cfg.role, "role", "till.admin", "the role in that app that people need")
-	fs.StringVar(&cfg.stripe, "stripe", "", "stripe-fake, as its -public-url says")
-	fs.StringVar(&cfg.china, "china", "", "china-fake, as its -public-url says")
-	fs.StringVar(&cfg.appstore, "appstore", "", "appstore-fake")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -90,7 +77,7 @@ func parse(args []string, getenv func(string) string, out io.Writer) (config, er
 		return cfg, fmt.Errorf("unexpected arguments %q", fs.Args())
 	}
 	cfg.key = getenv("DEMO_TILL_KEY")
-	for _, u := range []*string{&cfg.url, &cfg.console, &cfg.issuer, &cfg.ward, &cfg.stripe, &cfg.china, &cfg.appstore} {
+	for _, u := range []*string{&cfg.url, &cfg.console, &cfg.issuer, &cfg.ward} {
 		*u = strings.TrimSuffix(*u, "/")
 	}
 	cfg.ward = cmp.Or(cfg.ward, cfg.issuer)
@@ -103,7 +90,7 @@ func (c config) validate() error {
 			return fmt.Errorf("-%s must be an http or https URL", name)
 		}
 	}
-	for name, u := range map[string]string{"console": c.console, "stripe": c.stripe, "china": c.china, "appstore": c.appstore} {
+	for name, u := range map[string]string{"console": c.console} {
 		if u != "" && !webURL(u) {
 			return fmt.Errorf("-%s must be an http or https URL", name)
 		}
@@ -157,7 +144,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		return err
 	}
 	s := &shop{config: cfg, log: logger, verifier: verifier, client: &http.Client{Timeout: 15 * time.Second},
-		payments: paymentv1.NewPaymentServiceClient(conn), subscriptions: paymentv1.NewSubscriptionServiceClient(conn), apple: paymentv1.NewAppStoreServiceClient(conn)}
+		payments: paymentv1.NewPaymentServiceClient(conn), subscriptions: paymentv1.NewSubscriptionServiceClient(conn)}
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan struct{})
 	go func() {

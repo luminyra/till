@@ -10,7 +10,7 @@
 <body>
 <main>
 {{with .Me.UserID}}<header><p>{{or $.Me.Username .}}</p><form method="post" action="{{$.Base}}/logout"><button>{{$.T "Sign out"}}</button></form></header>{{end}}
-<p class="warning" role="note"><strong>{{.T "Simulated payments. No card is charged and no money moves."}}</strong></p>
+<p class="warning" role="note"><strong>{{.T "Sandbox payments. Use provider test accounts and test payment methods only."}}</strong></p>
 <h1>{{.T .Title}}</h1>
 {{end}}
 
@@ -44,17 +44,11 @@
 <legend>{{.T "How to pay"}}</legend>
 {{if .CanStripe}}
 <label class="option"><input type="radio" name="method" value="checkout" checked><span>{{.T "Stripe Checkout"}}<small>{{.T "Stripe's own page. Pay, be declined, or cancel and come back."}}</small></span></label>
-<label class="option"><input type="radio" name="method" value="card"><span>{{.T "Card, by Stripe"}}<small>{{.T "A card form in the shop. Pay, be declined, or be asked for 3-D Secure."}}</small></span></label>
-{{end}}{{if .CanChina}}
-<label class="option"><input type="radio" name="method" value="alipay"><span>{{.T "Alipay"}}<small>{{.T "CNY alone. Pay, or leave it and cancel here."}}</small></span></label>
-<label class="option"><input type="radio" name="method" value="wechat-native"><span>{{.T "WeChat Pay, QR code"}}<small>{{.T "CNY alone. The button stands for scanning the code."}}</small></span></label>
-<label class="option"><input type="radio" name="method" value="wechat-h5"><span>{{.T "WeChat Pay, on a phone"}}<small>{{.T "CNY alone. The page that a phone's browser opens."}}</small></span></label>
-{{end}}{{if .CanApple}}
-<label class="option"><input type="radio" name="method" value="app-store"><span>App Store<small>{{.T "Packs and plans that the App Store sells, bought at once as in an iPhone app."}}</small></span></label>
 {{end}}
 </fieldset>
 <button class="main">{{.T "Make the payment"}}</button>
 </form>
+<p class="hint">{{.T "App Store Sandbox purchases must be completed in the iOS app with StoreKit and an Apple Sandbox Tester."}}</p>
 
 <h2>{{.T "Your payments"}}</h2>
 {{if .Payments}}<div class="scroll" tabindex="0" role="region" aria-label="{{.T "Your payments"}}"><table>
@@ -81,24 +75,12 @@
 {{if .GetAmountRefunded}}<dt>{{$.T "Refunded"}}</dt><dd>{{money .GetAmountRefunded .GetCurrency}}</dd>{{end}}
 </dl>
 <div class="actions">
-{{if and $.Open $.Cashier}}<a class="button main" href="{{$.Cashier}}" target="_blank" rel="noopener">{{$.T "Open the simulated cashier"}}</a>{{end}}
+{{if and $.Open $.Cashier}}<a class="button main" href="{{$.Cashier}}" target="_blank" rel="noopener">{{$.T "Open Stripe Checkout"}}</a>{{end}}
 {{if $.Open}}<form method="post" action="{{$.Base}}/payments/{{.GetId}}/cancel"><button>{{$.T "Cancel the payment"}}</button></form>{{end}}
 {{with $.ConsoleLink}}<a class="button" href="{{.}}" target="_blank" rel="noopener">{{$.T "See it in the console, and refund it"}}</a>{{end}}
 </div>
 {{if and $.Open $.Cashier}}<p class="hint">{{$.T "It opens in a new tab. This page follows by itself."}}</p>{{end}}
 </div>
-{{if $.CanDispute}}
-<h2>{{$.T "Dispute"}}</h2>
-<p class="hint">{{$.T "What the customer's bank may do to a card payment, which nobody can do to a real one from here."}}</p>
-<div class="actions">
-{{if .GetDisputed}}
-<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><input type="hidden" name="outcome" value="won"><button>{{$.T "The bank finds for us"}}</button></form>
-<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><input type="hidden" name="outcome" value="lost"><button>{{$.T "The bank finds for them"}}</button></form>
-{{else}}
-<form method="post" action="{{$.Base}}/payments/{{.GetId}}/dispute"><button>{{$.T "The customer disputes it"}}</button></form>
-{{end}}
-</div>
-{{end}}
 {{end}}
 <p class="actions"><a href="{{.Base}}/">{{.T "Back to the shop"}}</a></p>
 {{template "foot" .}}{{end}}
