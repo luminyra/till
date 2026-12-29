@@ -1,6 +1,6 @@
 // Package fakestate keeps what the fakes of the payment providers hold in
 // memory in a file, so that a fake that runs for long, such as
-// cmd/stripe-fake, still knows its payments after a restart, and till can
+// an offline test fixture, still knows its payments after a restart, and till can
 // refund them. It is for the fakes alone: nothing of till's reads it.
 package fakestate
 

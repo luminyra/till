@@ -8,7 +8,7 @@ import (
 )
 
 // The control methods below act as a customer or as Stripe's clock do, for
-// a fake that people click through, such as cmd/stripe-fake. Unlike Pay,
+// an offline test fixture that people click through. Unlike Pay,
 // Complete and Renew, they check what they are given and return errors
 // rather than panic.
 
