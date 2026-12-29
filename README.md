@@ -244,7 +244,7 @@ In App Store Connect, set the app's App Store Server Notifications URL, **versio
 
 ### Testing with a real app
 
-The tests and [the fake](#a-fake-app-store-for-development-and-tests) follow Apple's documentation; only the sandbox proves that Apple does. Before going live, with a sandbox till that Apple reaches, an app with the products in App Store Connect, and a [Sandbox Apple Account](https://developer.apple.com/help/app-store-connect/test-in-app-purchases/overview-of-testing-in-sandbox):
+The tests and the official App Store sandbox follow Apple's documentation; only the sandbox proves that Apple does. Before going live, with a sandbox till that Apple reaches, an app with the products in App Store Connect, and a [Sandbox Apple Account](https://developer.apple.com/help/app-store-connect/test-in-app-purchases/overview-of-testing-in-sandbox):
 
 1. `till check -config sandbox.toml` says `appstore ok`.
 2. Buy a pack with the token of `GetAppStoreAccount` and hand it in: one payment, of the storefront's price, and the credit once. Hand it in again, and as another customer.
@@ -438,7 +438,7 @@ Both writes return `{"appId":"shop"}` on success. No key is returned.
 - **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
 - **Audited.** A refund and a grant need a reason, and canceling and resuming may have one. Every change is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
 - **Reasons.** The reason of a grant is also the note of its ledger entry, which the customer's app may show in `ListEntries`.
-- **Simulated payments.** While a provider takes no real money, the console says so on every page and names it, and till logs a warning when it starts: a Stripe test key, the sandbox of Alipay or the App Store, or an address that is not the provider's own, such as a [fake](#a-shop-to-try-paying-in). `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart. The fakes' `-state` files belong to till's database: keep, restore and clear them together, or a fake does not know the payments that till wants to refund.
+- **Sandbox and test payments.** Use only official provider test accounts and test payment methods. The console says so on every page and names the configured test environment, and till logs a warning when it starts. `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart.
 - **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
 
 Set `TILL_SERVER` on [Deck](https://github.com/luminyra/deck#deploy) to the admin listener (`admin.addr`), such as `http://till:8081`. If till uses a separate Ward app, set `TILL_APP` to its ID on Deck as well.
@@ -451,7 +451,7 @@ The payment providers, the apps, and the plans and packs they sell are in the da
 - **Checked first.** Before the settings of a provider are saved, till asks the provider whose account they are of and whether real money moves, without a transaction. What the provider does not take is not saved. WeChat Pay gives no way to check the APIv3 key.
 - **A restricted Stripe key** needs to read refunds, subscriptions, customers and Checkout Sessions too: till looks there before it asks again for what Stripe did not answer, and waits while it may not.
 - **One account.** Only the account that took a payment can refund, cancel and reconcile it. Once anything is recorded with a provider, its keys can be replaced by others of the same account, and those of another account are refused with `TILL_ACCOUNT_IN_USE`: start another till for that one.
-- **All test or all live.** The test mode and the live mode of a Stripe account are two accounts to till, though they have one ID. A till never mixes accounts where money moves with test accounts, sandboxes or fakes (`TILL_MIXED_MODES`), since credit bought in a test could be spent as if it were paid for. To go live, stop till, back the database up and run `till test-data delete -yes`: it deletes payments, subscriptions, credit and ledger, and keeps the apps, what they sell and the audit log. It refuses when a live account is set up, and while a till serves.
+- **All test or all live.** The test mode and the live mode of a Stripe account are two accounts to till, though they have one ID. A till never mixes accounts where money moves with test accounts or sandboxes (`TILL_MIXED_MODES`), since credit bought in a test could be spent as if it were paid for. To go live, stop till, back the database up and run `till test-data delete -yes`: it deletes payments, subscriptions, credit and ledger, and keeps the apps, what they sell and the audit log. It refuses when a live account is set up, and while a till serves.
 - **Rolling keys.** Replace a provider's key while it works. When a provider does not take the key for a while, payments and refunds wait and go through with the next: the console shows since when, and how many. Before till asks Stripe again for a refund or a subscription whose answer was lost, it looks for it there, however long that took, so that none is made twice. If Stripe has two subscriptions for one all the same, till keeps the one that the customer has, cancels the other at once, and logs an error that names it. What it charged is recorded, with the second one's ID as `till_second_subscription` in the payment's metadata, and not refunded by itself: the console's overview lists each such payment until it is refunded, which takes `till.admin`. A payment whose refund is under way, or that the customer's bank disputes or took back, is not listed. Stripe's signing secret before the new one is taken for as long as you say, up to 7 days. When you restore an earlier version of the settings with another signing secret, the one of now is taken for 24 hours more.
 - **Another server.** When the address that a secret is sent to changes, the secret has to be entered again, so that nobody can have a stored one sent to a server of theirs. Internal addresses are refused but for `channels.allow_networks`.
 - **Turned off,** a provider takes no new payments and subscriptions. Refunds, renewals, notifications and reconciliation go on. An app that is turned off cannot call till, but its subscriptions go on being charged and its events are sent.
@@ -508,7 +508,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRE
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `secrets.key` or `key_file`, `key_id`, `previous` | , `1` | The key that seals the secrets in the database, base64 of 32 bytes, from `till keygen`; its ID; and the keys before it, by ID. Required. |
-| `channels.allow_networks` | none | Internal networks where providers and webhooks may be reached, such as `["10.1.2.3/32"]` of a fake. Every other address that is not public is refused. |
+| `channels.allow_networks` | none | Internal networks where providers and webhooks may be reached, such as `["10.1.2.3/32"]` for an internal provider endpoint. Every other address that is not public is refused. |
 | `auth.issuer`, `jwks_url`, `gateway_secrets` | | ward, for users; leave out to serve backends only. |
 | `ward.events.enabled`, `nats.url`, `stream`, `subject_prefix`, `group` | off, `nats://127.0.0.1:4222`, `WARD_EVENTS`, `ward.events`, `till` | Hear of [deleted customers](#deleted-customers) over NATS: ward's stream and its `nats.subject_prefix`, and the durable consumer that till's replicas share. NATS and the stream may come after till. |
 | `ward.origin` | `auth.issuer` | ward's HTTP address, where till asks what its apps are, checks their keys and, with [`till customer close`](#deleted-customers), who was deleted. |
@@ -574,102 +574,22 @@ The payment service owns its channel interfaces and values in `internal/applicat
 
 The console changes settings through typed commands in `internal/application/settings`. Its queries read directly. Payment use cases are in `internal/application/payments`, one command per file: an input, which checks itself when it can, and its handler. `commands.go` builds them with their layers. The rules of payments and subscriptions, and the events they record, are in `internal/domain`; `internal/adapter/notify` turns the events into webhooks and outbox messages.
 
-The tests use a fake Stripe (`internal/adapter/stripe/stripetest`) that answers as Stripe does: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Fakes of Alipay (`internal/adapter/alipay/alipaytest`) and WeChat Pay (`internal/adapter/wechatpay/wechatpaytest`) check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The fake App Store (`internal/adapter/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
-
-### A fake Alipay and WeChat Pay for development and tests
-
-`cmd/china-fake` serves the Alipay and WeChat Pay fakes over HTTP, so that a development or test platform takes CNY payments without a merchant account. **It is not Alipay or WeChat Pay and never for production:** it moves no money. It keeps trades in memory, and in the file of `-state`, given one, so that it still knows them, and till can refund them, after a restart.
-
-```sh
-go run ./cmd/china-fake -addr :12112 -public-url http://127.0.0.1:12112 \
-  -keys-dir ./china-fake -till-url http://127.0.0.1:8080
-cat ./china-fake/till.toml                  # what to enter for Alipay and WeChat Pay, or to import
-docker build -f Dockerfile --target china-fake ..   # its image, from the workspace root
-```
-
-On its first start it makes its keys in `-keys-dir` (the application's and Alipay's, the merchant's and WeChat Pay's) and reads them on the next, so till keeps trusting it; it writes `till.toml` there, the `[alipay]` and `[wechatpay]` sections with `gateway` and `base_url` at `-public-url` and the fakes' IDs. till wants https notify URLs, so they name `https://till.localhost/…`: the fake posts each notification to the same path on `-till-url`, or to the `notify_url` itself without it. Each flag may come from a `CHINA_FAKE_` variable instead, such as `CHINA_FAKE_TILL_URL`. It serves:
-
-| Path | What |
-| --- | --- |
-| `/gateway.do` | Alipay's gateway, as till calls it: `alipay.trade.query`, `close`, `refund`, `fastpay.refund.query` and the bills' `downloadurl.query`, RSA2-signed both ways. Opened in a browser, the `redirect_url` of `ALIPAY_PAGE` and `ALIPAY_WAP` is the cashier, which makes the trade and pays it. An `order_string` of `ALIPAY_APP` is paid through `/fake/alipay/pay`. |
-| `/v3/...` | WeChat Pay's API v3: Native, H5, JSAPI, Mini Program and app orders, query, close, refunds, refund query and daily bills, signed both ways. |
-| `/wechatpay/h5/<out_trade_no>` | The `redirect_url` of `WECHAT_H5`: pay the order. |
-| `/` | Every trade and order, each with a Pay button: scan nothing, pay `WECHAT_NATIVE`, `WECHAT_JSAPI`, `WECHAT_MINI_PROGRAM` and `WECHAT_APP` here. |
-| `POST /fake/alipay/pay` with `url=<redirect_url>` or `order_string=<order_string>`, `POST /fake/alipay/trades/<out_trade_no>/pay` | Pays an Alipay trade, opening its cashier first, or one already opened. |
-| `POST /fake/wechatpay/orders/<out_trade_no>/pay` | Pays a WeChat Pay order. |
-| `POST /fake/alipay/trades/<out_trade_no>/refund`, `POST /fake/wechatpay/orders/<out_trade_no>/refund` with `amount=<fen>` | Refunds a paid trade as the merchant's console does, without till, and posts the notification. |
-
-When a trade is paid it posts the signed notification the provider would, `TRADE_SUCCESS` as a form signed with RSA2 or `TRANSACTION.SUCCESS` with its resource encrypted with the APIv3 key, half a second later (`-notify-delay`), retrying for about a minute while till does not answer `success` or 2xx. WeChat Pay refunds succeed at once and post `REFUND.SUCCESS`; `-wechatpay-refund-status PROCESSING` leaves them for till's poller. Alipay refunds succeed at once, as Alipay's do. `out_trade_no` is till's payment ID. The bills of a day, with a fee of 0.60%, come when the providers' would: the day after, from 9:00 or 10:00 in China.
-
-### A fake App Store for development and tests
-
-`cmd/appstore-fake` serves the App Store fake over HTTP, so that a development platform sells packs and subscriptions as an app would, without an app. **It is not the App Store and never for production:** nobody pays, and only a till that is given its root certificate, which `till` refuses together with Apple's API, believes it.
-
-```sh
-go run ./cmd/appstore-fake -addr :12113 -public-url http://127.0.0.1:12113 -keys-dir ./appstore-fake \
-  -notify-url http://127.0.0.1:8080/appstore/notify \
-  -product points.100=1990:USD -product pro.month=9990:USD:720h -product max.month=19990:USD:720h
-cat ./appstore-fake/till.toml               # what to enter for the App Store, or to import; it says what the app needs
-docker build -f Dockerfile --target appstore-fake ..   # its image, from the workspace root
-```
-
-A product is `id=price:CUR`, the price in thousandths as Apple has it, and for a subscription `:period`. Each flag may come from an `APPSTORE_FAKE_` variable instead (`APPSTORE_FAKE_PRODUCTS` separated by commas). It serves:
-
-| Path | What |
-| --- | --- |
-| `/inApps/...`, `/ocsp` | The App Store Server API and the OCSP responder, as till calls them. |
-| `POST /fake/purchases` with `product`, `token` and, if you like, `quantity`, `account`, `trial=true` | Buys as StoreKit does, with the `app_account_token` of `GetAppStoreAccount`, and returns `signed_transaction`, which the app would hand in. |
-| `POST /fake/transactions/<id>/refund` with `percent`, `/reverse-refund` | Refunds as Apple does, or takes that back. |
-| `POST /fake/subscriptions/<original>/renew`, `/grace`, `/fail`, `/expire`, `/cancel`, `/resume`, `/upgrade` with `product` | What befalls a subscription. |
-| `GET /fake/transactions` | Every transaction. |
-
-Each change posts its signed notification to `-notify-url` half a second later, again for about a minute while till does not take it, and leaves it to the notification history after. Purchases are kept in memory, and in the file of `-state` when it is given one; the keys in `-keys-dir`.
-
-### A fake Stripe for local platforms
-
-`cmd/stripe-fake` serves that fake over HTTP, so that till runs on one machine without a Stripe account, as in [quay's local platform](https://github.com/luminyra/quay/tree/main/examples/platform). **It is not Stripe and never for production:** it moves no money, takes only made-up `sk_test_` keys (`sk_test_fake` by default) and refuses live ones. It keeps everything in memory, and in the file of `-state`, given one, so that it still knows its payments after a restart.
-
-```sh
-go run ./cmd/stripe-fake -addr :12111 -public-url http://127.0.0.1:12111 \
-  -webhook-url http://127.0.0.1:8080/stripe/webhook -webhook-secret whsec_local \
-  -price price_pro=1500:usd:month
-# In the console: secret key sk_test_fake, signing secret whsec_local, API address http://127.0.0.1:12111,
-# with channels.allow_networks = ["127.0.0.0/8"] in till.toml
-docker build -f Dockerfile --target stripe-fake ..   # its image, from the workspace root
-```
-
-Each flag may come from a `STRIPE_FAKE_` variable instead (`STRIPE_FAKE_PRICES` separated by commas). It serves:
-
-| Path | What |
-| --- | --- |
-| `/v1/...` | Stripe's API, as till calls it. |
-| `/pay/<client secret>` | A payment page for a PaymentIntent, what Stripe.js would show: pay with a test Visa, decline, or ask for 3-D Secure and then complete or fail it. |
-| `/checkout/<session>` | The page of the `checkout_url` till returns, under `-public-url`: pay or decline, then on to `success_url`. |
-| `POST /fake/payment_intents/<id or client secret>/confirm` | Pays an intent, with `payment_method` `pm_card_visa` (default), `pm_card_chargeDeclined`, `pm_card_threeDSecure2Required` or `pm_card_settle_eur`. |
-| `POST /fake/checkout/sessions/<id>/complete`, `/expire` | Completes a session with a test method, or expires it. |
-| `POST /fake/subscriptions/<id>/trial_will_end` | Posts `customer.subscription.trial_will_end` for a subscription in its trial, as Stripe does three days before it ends. |
-| `POST /fake/subscriptions/<id>/renew` | Starts the next period: bills it and charges the card that paid, or `payment_method`; ends a subscription canceled at the period's end. |
-| `POST /fake/payment_intents/<id>/dispute` | Has the customer's bank dispute a paid intent, as fraudulent. |
-| `POST /fake/payment_intents/<id>/dispute/close` with `status=won` or `lost` | Has the bank decide the dispute. |
-| `POST /fake/payouts` with `amount` and `currency` | Pays some of the balance out, which till posts when it reconciles the day. |
-
-Whenever its state changes, through these or through till's own calls (cancellations, Checkout expiry, refunds, subscriptions created, changed or canceled), it posts the events Stripe would to `-webhook-url`, signed with `-webhook-secret`, half a second later, retrying for about a minute: `payment_intent.*`, `checkout.session.*`, `refund.created` and `charge.refunded`, `charge.dispute.*`, `invoice.*` and `customer.subscription.*`. Refunds that settle later are not simulated; till's poller covers anything a lost event missed.
+The tests use an offline Stripe test fixture (`internal/adapter/stripe/stripetest`) that models: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Offline Alipay (`internal/adapter/alipay/alipaytest`) and WeChat Pay (`internal/adapter/wechatpay/wechatpaytest`) fixtures check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The App Store test fixture (`internal/adapter/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
 
 ### A shop to try paying in
 
-`examples/checkout` is a small shop in front of the fakes, for someone with a browser and no terminal: choose an order, credit, a pack or a plan and a way to pay, then pay, be declined, be asked for 3-D Secure or cancel at the simulated cashier, have a card payment disputed, and go on to the console to refund it. It is also a short example of an app's backend that calls till over gRPC. **It is no part of till and never for production.**
+`examples/checkout` is a small shop in front of till. It creates payments and subscriptions through till and sends the customer to the official provider checkout page returned by till. Stripe uses its official Test Mode with a `sk_test_...` key and Stripe Checkout. Apple Sandbox purchases must be started by an iOS or macOS app with StoreKit and an App Store Connect Sandbox Tester, so the web example only explains that requirement. **It is an example application, not a payment provider or a production checkout.**
 
 ```sh
 DEMO_TILL_KEY=till_sk_... go run ./examples/checkout -addr 127.0.0.1:8094 \
   -url https://shop.example.com/demo -console https://deck.example.com \
-  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console \
-  -stripe http://127.0.0.1:12111 -china http://127.0.0.1:12112 -appstore http://127.0.0.1:12113
+  -till 127.0.0.1:9090 -issuer https://auth.example.com -client-id pay-console
 ```
 
-- **Who may open it.** People who sign in at ward to the app `-client-id` and have `-role` in it, `till.admin` by default. The app may be the console's: add `<url>/callback` to its redirect URIs. The access token stays in a cookie that no script reads, and is checked at every request; without the role nothing opens, the cashiers neither.
-- **The fakes stay private.** The shop passes on the pages that a customer's browser opens, `/pay` and `/checkout` of stripe-fake and the cashiers of china-fake, and nothing else: not the providers' APIs, nor `/fake/`. Give it their addresses as their `-public-url` has them. It opens no cashier but theirs.
+- **Who may open it.** People who sign in at ward to the app `-client-id` and have `-role` in it, `till.admin` by default. The app may be the console's: add `<url>/callback` to its redirect URIs. The access token stays in a cookie that no script reads, and is checked at every request.
+- **Provider test environments.** Configure Stripe with its official Test Mode credentials and webhook signing secret. Configure Alipay with its official sandbox gateway when that adapter is enabled. WeChat Pay API v3 has no separate official sandbox endpoint, so use the provider's documented merchant test configuration instead of an invented endpoint. Apple transactions are verified through Apple's official Sandbox services and StoreKit client.
+- **Tests.** Offline unit tests use provider-specific fixtures under `internal/adapter/*/*test` and small in-process service substitutes under `examples/checkout`. These are test-only helpers and are not deployable payment services.
 - **The key** is one of an app of its own in till, such as `demo`, so that what was tried stands apart. The customer is whoever signed in.
-- Alipay and WeChat Pay know no failed payment: a customer who does not pay leaves the trade open until it is canceled or lapses.
 
 ## License
 
