@@ -7,6 +7,16 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.17.1, api 0.7.1, sdk 0.9.1] - 2026-12-29
+
+Released as `v0.17.1`, `api/v0.7.1`, `sdk/v0.9.1`.
+
+### Dependencies
+
+- [`till`](https://github.com/luminyra/till/compare/v0.17.0...v0.17.1) updates its Go module dependencies, including `moor v0.4.2`, `moor/nats v0.3.1`, `obs/otelcask v0.1.6`, `trans v0.8.1`.
+- [`api`](https://github.com/luminyra/till/compare/api/v0.7.0...api/v0.7.1) updates its Go module dependencies, including `trans/rest v0.7.1`.
+- [`sdk`](https://github.com/luminyra/till/compare/sdk/v0.9.0...sdk/v0.9.1) updates its Go module dependencies, including `resil v0.8.1`.
+
 ## [0.17.0] - 2026-12-29
 
 Released as `v0.17.0`.
