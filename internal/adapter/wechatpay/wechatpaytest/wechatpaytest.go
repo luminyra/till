@@ -57,7 +57,7 @@ var (
 
 // UseKeys makes the fake use the merchant's key merchant and WeChat Pay's
 // key wechat, instead of keys of its own, so that a fake that runs for
-// long, cmd/china-fake, keeps them across restarts. It reports false, and
+// long, development helpers, keeps them across restarts. It reports false, and
 // changes nothing, once the fake's keys are in use.
 func UseKeys(merchant, wechat *rsa.PrivateKey) bool {
 	used := false

@@ -44,7 +44,7 @@ var (
 
 // UseKeys makes the fake use the application's key app and Alipay's key
 // alipay, instead of keys of its own, so that a fake that runs for long,
-// cmd/china-fake, keeps them across restarts. It reports false, and
+// development helpers, keeps them across restarts. It reports false, and
 // changes nothing, once the fake's keys are in use.
 func UseKeys(app, alipay *rsa.PrivateKey) bool {
 	used := false
