@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- An app that ward deleted without till hearing of it is turned off, and what was paid is kept too, once ward left it out of its answers for a day of hourly checks. Nothing is removed while ward does not answer, or when most apps are missing.
+
 ## [0.18.0] - 2026-12-30
 
 Released as `v0.18.0`.

@@ -24,11 +24,11 @@ import (
 	"github.com/luminyra/till/internal/adapter/appstore/appstoretest"
 	"github.com/luminyra/till/internal/adapter/live"
 	"github.com/luminyra/till/internal/adapter/persistence"
+	"github.com/luminyra/till/internal/adapter/persistence/migrations"
 	"github.com/luminyra/till/internal/adapter/providers"
 	"github.com/luminyra/till/internal/adapter/stripe/stripetest"
 	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/wake"
 )
 

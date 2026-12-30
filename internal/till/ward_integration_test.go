@@ -3,9 +3,11 @@
 package till_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/cask"
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
@@ -289,6 +292,98 @@ func TestAppDeleted(t *testing.T) {
 	}
 	if n := count("SELECT count(*) FROM wake_events WHERE stream = 'shop' AND actor_id = 'ward' AND action IN ('app.update', 'key.revoke')"); n < 2 {
 		t.Errorf("%d records of it", n)
+	}
+}
+
+// TestSweep has ward delete apps of which till never heard: the used one is turned
+// off, with what was paid kept, and the other goes. Nothing happens while ward does
+// not answer, or to an app that it has.
+func TestSweep(t *testing.T) {
+	const used, unused, kept = "0198c0de-0000-7000-8000-000000000001", "0198c0de-0000-7000-8000-000000000002", "0198c0de-0000-7000-8000-000000000003"
+	var away atomic.Bool
+	away.Store(true)
+	ward := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if away.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		apps := []map[string]string{}
+		for _, id := range r.URL.Query()["app_id"] {
+			if id != used && id != unused {
+				apps = append(apps, map[string]string{"app_id": id, "name": id})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"apps": apps})
+	}))
+	t.Cleanup(ward.Close)
+	a := start(t, map[string]string{"TILL_WARD_ORIGIN": ward.URL})
+	exec := func(query string, args cask.Args) {
+		t.Helper()
+		if _, err := a.db.Exec(t.Context(), query, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, app := range []string{used, unused, kept} {
+		exec("INSERT INTO apps SELECT (jsonb_populate_record(a, jsonb_build_object('app_id', @app::text))).* FROM apps a WHERE app_id = 'other'", cask.Args{"app": app})
+	}
+	exec("INSERT INTO app_store_accounts (token, app, customer, created_at) VALUES ('token', @app, 'ada', now())", cask.Args{"app": used})
+	apps := func() string {
+		t.Helper()
+		s, err := a.db.Get[string](t.Context(), "SELECT string_agg(right(app_id, 1) || CASE WHEN enabled THEN ' on' ELSE ' off' END, ', ' ORDER BY app_id) FROM apps WHERE app_id LIKE '0198%'")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	// Another replica, which looks more often.
+	ctx, cancel := context.WithCancel(context.Background())
+	started, done := make(chan map[string]net.Addr, 1), make(chan error, 1)
+	go func() {
+		done <- till.Serve(ctx, a.cfg, till.Options{Version: "test", Log: io.Discard, AppSweep: 10 * time.Millisecond, Started: func(m map[string]net.Addr) { started <- m }})
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		cancel()
+		t.Fatalf("till stopped: %v", err)
+	}
+	defer func() {
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	time.Sleep(time.Second) // a hundred checks
+	if got := apps(); got != "1 on, 2 on, 3 on" {
+		t.Fatalf("while ward is away: %s", got)
+	}
+	away.Store(false)
+	for deadline := time.Now().Add(30 * time.Second); apps() != "1 off, 3 on"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("apps: %s", apps())
+		}
+	}
+	records := func() int {
+		t.Helper()
+		n, err := a.db.Get[int](t.Context(), "SELECT count(*) FROM wake_events WHERE stream = @app AND actor_id = 'ward'", cask.Args{"app": used})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	closed, err := a.db.Get[int](t.Context(), "SELECT count(*) FROM customer_closures WHERE app = @app AND customer = 'ada'", cask.Args{"app": used})
+	if err != nil || closed != 1 {
+		t.Errorf("%d customers are closed, %v", closed, err)
+	}
+	if bought, err := a.db.Get[int](t.Context(), "SELECT count(*) FROM app_store_accounts WHERE app = @app", cask.Args{"app": used}); err != nil || bought != 1 {
+		t.Errorf("%d accounts of the used app are kept, %v", bought, err)
+	}
+	// It is done with, and not retired over and over.
+	n := records()
+	time.Sleep(time.Second)
+	if again := records(); n == 0 || again != n {
+		t.Errorf("%d records of it, then %d", n, again)
 	}
 }
 

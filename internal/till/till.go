@@ -42,13 +42,13 @@ import (
 	"github.com/luminyra/till/internal/adapter/live"
 	"github.com/luminyra/till/internal/adapter/notify"
 	"github.com/luminyra/till/internal/adapter/persistence"
+	"github.com/luminyra/till/internal/adapter/persistence/migrations"
 	"github.com/luminyra/till/internal/adapter/providers"
 	"github.com/luminyra/till/internal/adapter/push"
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/port/admin"
 	"github.com/luminyra/till/internal/port/rpc"
-	"github.com/luminyra/till/internal/store/migrations"
 	"github.com/luminyra/trans"
 	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
@@ -83,6 +83,9 @@ type Options struct {
 	Started func(map[string]net.Addr)
 	// Now, when set, replaces the clock.
 	Now func() time.Time
+	// AppSweep is how often to look for apps that ward deleted without till
+	// hearing of it. Zero is an hour; a test has less time.
+	AppSweep time.Duration
 }
 
 // Run serves until ctx ends. args are the command-line arguments.
@@ -304,6 +307,10 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 	for _, job := range jobs(cfg, svc, now, logger) {
 		scheduler.Add(oteltick.Job(ins, job))
 	}
+	if sweep := newSweep(set, svc, cfg.Admin.ConsoleApp, now, logger); sweep != nil {
+		// Each replica counts for itself how long an app is missing.
+		scheduler.Add(oteltick.Job(ins, tick.Job{Name: "till.deleted-apps", Schedule: interval(cmp.Or(o.AppSweep, time.Hour)), Timeout: 10 * time.Minute, Run: sweep.Run}))
+	}
 
 	lifecycle.Add(
 		srv.Hook("migrations", func(ctx context.Context) error { return db.Migrate(ctx, migrations.FS) }, nil),
@@ -427,6 +434,14 @@ func adminHandler(cfg Config, id *workload.Identity, svc *payments.Service, set 
 	}
 	return trans.TrustProxies(cfg.HTTP.TrustedProxies...)(s.Handler()), nil
 }
+
+// interval runs a job every so often from the start on. Unlike tick.Every, it does
+// not run at the same instant on every replica, of which the claimer would let one
+// alone.
+type interval time.Duration
+
+// Next implements tick.Schedule.
+func (d interval) Next(after time.Time) time.Time { return after.Add(time.Duration(d)) }
 
 // jobs are what till does on a schedule. The outbox's claimer runs each
 // occurrence on one replica.

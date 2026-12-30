@@ -18,13 +18,13 @@ import (
 	"github.com/luminyra/till/internal/adapter/alipay/alipaytest"
 	"github.com/luminyra/till/internal/adapter/notify"
 	"github.com/luminyra/till/internal/adapter/persistence"
+	"github.com/luminyra/till/internal/adapter/persistence/migrations"
 	"github.com/luminyra/till/internal/adapter/provider"
 	"github.com/luminyra/till/internal/adapter/wechatpay"
 	"github.com/luminyra/till/internal/adapter/wechatpay/wechatpaytest"
 	"github.com/luminyra/till/internal/application/payments"
 	trade "github.com/luminyra/till/internal/application/payments/provider"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/till/internal/store/migrations"
 )
 
 // china is till configured for China alone: Alipay and WeChat Pay, no

@@ -8,7 +8,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
-	"github.com/luminyra/till/internal/store/migrations"
+	"github.com/luminyra/till/internal/adapter/persistence/migrations"
 )
 
 // TestUpgrade keeps the payment, refund and posted balances of a v0.15.0 database

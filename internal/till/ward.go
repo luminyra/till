@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/luminyra/dove"
@@ -34,40 +35,84 @@ type appGone func(ctx context.Context, m event.Message[event.AppData]) error
 // for it any more: each asks for new settings every second.
 const othersHear = 3 * time.Second
 
-// newAppGone has nothing sold or charged any more for an app that ward deleted,
-// once ward says itself that it is gone. The app is turned off and its customers
-// are closed, twice: the second time finds whom another replica took on before it
-// heard. An app that was never used is deleted; what was paid for any other is
-// kept, as is the app, by whose plans its subscriptions are ended.
+// newAppGone retires an app that ward deleted, once ward says itself that it is
+// gone.
 func newAppGone(set *settings.Service, svc *payments.Service, logger *slog.Logger) appGone {
 	directory, _ := set.Ward.(*apps.Directory)
 	return func(ctx context.Context, m event.Message[event.AppData]) error {
-		return directory.WhenDeleted(func(ctx context.Context, app string) error {
-			by := settings.Operator{Name: "ward"}
-			since, found, err := set.RetireApp(ctx, by, app)
-			if err != nil || !found {
-				return err
-			}
-			if err := svc.AppDeleted(ctx, app, m.Timestamp); err != nil {
-				return err
-			}
-			if wait := time.Until(since.Add(othersHear)); wait > 0 {
-				select {
-				case <-time.After(wait):
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-				if err := svc.AppDeleted(ctx, app, m.Timestamp); err != nil {
-					return err
-				}
-			}
-			err = set.DeleteApp(ctx, by, app)
-			if errors.Is(err, domain.ErrInUse) || errors.Is(err, domain.ErrNotFound) {
-				return nil
-			}
-			return err
-		}, logger)(ctx, m)
+		return directory.WhenDeleted(func(ctx context.Context, app string) error { return retireApp(ctx, set, svc, app, m.Timestamp) }, logger)(ctx, m)
 	}
+}
+
+// retireApp has nothing sold or charged any more for an app that ward deleted at
+// at. The app is turned off and its customers are closed, twice: the second time
+// finds whom another replica took on before it heard. An app that was never used is
+// deleted; what was paid for any other is kept, as is the app, by whose plans its
+// subscriptions are ended.
+func retireApp(ctx context.Context, set *settings.Service, svc *payments.Service, app string, at time.Time) error {
+	by := settings.Operator{Name: "ward"}
+	since, found, err := set.RetireApp(ctx, by, app)
+	if err != nil || !found {
+		return err
+	}
+	if err := svc.AppDeleted(ctx, app, at); err != nil {
+		return err
+	}
+	if wait := time.Until(since.Add(othersHear)); wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if err := svc.AppDeleted(ctx, app, at); err != nil {
+			return err
+		}
+	}
+	err = set.DeleteApp(ctx, by, app)
+	if errors.Is(err, domain.ErrInUse) || errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// newSweep retires the apps that ward deleted without till hearing of it, or
+// returns nil when till has no address of ward to ask.
+func newSweep(set *setup, svc *payments.Service, console string, now func() time.Time, logger *slog.Logger) *apps.Sweep {
+	directory, _ := set.settings.Ward.(*apps.Directory)
+	if directory == nil {
+		return nil
+	}
+	return &apps.Sweep{
+		Directory: directory, Witness: console, Logger: logger, Apps: set.unretired,
+		Remove: func(ctx context.Context, app string) error { return retireApp(ctx, set.settings, svc, app, now()) },
+	}
+}
+
+// unretired returns the apps but for those with which retireApp has nothing more to
+// do. These stay for good, for what was paid.
+func (s *setup) unretired(ctx context.Context) ([]string, error) {
+	all, err := s.settings.Everything(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, a := range all.Apps {
+		if !a.Enabled && !slices.ContainsFunc(all.Keys, func(k settings.Key) bool { return k.App == a.ID }) {
+			used, err := s.store.AppUsed(ctx, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			open, err := s.store.OpenCustomers(ctx, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if used && len(open) == 0 {
+				continue
+			}
+		}
+		out = append(out, a.ID)
+	}
+	return out, nil
 }
 
 // deletions act on the users and machines that ward deleted, which are till's
