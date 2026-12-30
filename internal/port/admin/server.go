@@ -24,7 +24,7 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/wake"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // Config configures the API.

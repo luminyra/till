@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // shop serves the pages.

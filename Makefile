@@ -55,12 +55,12 @@ test: ## Run the unit tests of every module
 	cd event && $(GO) test -count=1 ./...
 	cd sdk/go && $(GO) test -count=1 ./...
 
-# The PostgreSQL store of sdk/usage is tested in a module of its own, which
+# The PostgreSQL store of sdk/go/usage is tested in a module of its own, which
 # brings the driver, so coverage merges both runs.
 sdk-cover: ## Test the SDK module with the race detector and check its coverage
 	@set -eu; tmp=$$(mktemp -d); out="$$tmp/all"; trap 'rm -r "$$tmp"' EXIT; \
 	(cd sdk/go; $(GO) test -race -count=1 -coverprofile="$$tmp/unit" ./...); \
-	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)" -coverpkg=github.com/luminyra/till/sdk/usage -coverprofile="$$tmp/sql"; \
+	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)" -coverpkg=github.com/luminyra/till/sdk/go/usage -coverprofile="$$tmp/sql"; \
 	awk 'NR == 1 { print; next } FNR == 1 { next } { k = $$1 " " $$2; if (!(k in c)) o[++n] = k; c[k] += $$3 } \
 		END { for (i = 1; i <= n; i++) print o[i], c[o[i]] }' "$$tmp/unit" "$$tmp/sql" > "$$out"; \
 	cd sdk/go; $(GO) tool cover -func="$$out" > "$$tmp/report"; \

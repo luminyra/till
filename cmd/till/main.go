@@ -34,7 +34,7 @@ import (
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/till/internal/till"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 func main() {

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 //go:embed style.css

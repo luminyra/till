@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/luminyra/seal"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // The cookies: the access token of who signed in, which the shop checks at

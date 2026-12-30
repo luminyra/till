@@ -16,7 +16,7 @@ import (
 	"github.com/luminyra/till/internal/adapter/persistence"
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 // openService returns till's use cases on the database that cfg names, for a

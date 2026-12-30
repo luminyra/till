@@ -24,7 +24,7 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/till"
 	wardevent "github.com/luminyra/ward/event"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/grpc/codes"

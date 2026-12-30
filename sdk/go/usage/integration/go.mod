@@ -6,7 +6,7 @@ replace github.com/luminyra/till/sdk/go => ../../
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/till/sdk/go v0.9.0
+	github.com/luminyra/till/sdk/go v0.1.0
 )
 
 require (

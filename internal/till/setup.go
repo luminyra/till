@@ -23,7 +23,7 @@ import (
 	"github.com/luminyra/till/internal/application/settings"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/wake"
-	"github.com/luminyra/ward/sdk/apps"
+	"github.com/luminyra/ward/sdk/go/apps"
 	"github.com/luminyra/writ"
 )
 

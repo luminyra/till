@@ -17,8 +17,8 @@ import (
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/wire"
 	"github.com/luminyra/trans"
-	ward "github.com/luminyra/ward/sdk"
-	"github.com/luminyra/ward/sdk/apps"
+	ward "github.com/luminyra/ward/sdk/go"
+	"github.com/luminyra/ward/sdk/go/apps"
 	"google.golang.org/grpc/metadata"
 )
 
