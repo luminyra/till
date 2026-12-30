@@ -290,6 +290,25 @@ func TestForeignSubscriptionSession(t *testing.T) {
 	want(t, "status", got.Status, domain.SubIncomplete)
 }
 
+// What a user names a payment does not stand in the way of an invoice's.
+func TestInvoiceKeyIsTills(t *testing.T) {
+	e := newEnv(t)
+	sub := e.subscribe(alice, domain.SubscriptionRequest{Plan: "pro", IdempotencyKey: "s1"})
+	inv, pi := e.fake.LatestInvoice(sub.StripeSubscription)
+	mine, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Purpose: domain.TopUp, Amount: 500, Currency: "USD", IdempotencyKey: "stripe:" + inv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Pay(pi, stripetest.CardVisa)
+	e.deliver("invoice.paid", inv)
+	invoices := e.invoices(sub.ID())
+	if len(invoices) != 1 || invoices[0].PaymentID == "" || invoices[0].PaymentID == mine.ID() {
+		t.Fatalf("invoices %+v", invoices)
+	}
+	want(t, "payment", e.payment(invoices[0].PaymentID).StripePaymentIntent, pi)
+	want(t, "sales", e.balance("sales:USD"), 1500)
+}
+
 func TestSubscriptionCheckout(t *testing.T) {
 	e := newEnv(t)
 	r := domain.SubscriptionRequest{Customer: "alice", Plan: "pro", Flow: domain.CheckoutFlow, IdempotencyKey: "c1",

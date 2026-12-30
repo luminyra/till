@@ -14,6 +14,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 ### Fixed
 
 - A Checkout Session that another integration of the Stripe account made no longer counts for a payment or subscription of till's because of its `client_reference_id`. till knows its own by their metadata.
+- The payment of a Stripe invoice and a refund made in Stripe's dashboard are recorded under keys that no request can use, so a payment with the `idempotency_key` `stripe:<invoice>` no longer keeps an invoice's from being recorded.
 
 ## [0.19.0] - 2026-12-31
 

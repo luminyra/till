@@ -496,6 +496,11 @@ type Refund struct {
 // ProviderID returns the provider's ID of the refund.
 func (r Refund) ProviderID() string { return cmp.Or(r.StripeRefund, r.ProviderRefund) }
 
+// StripeKey is the idempotency key that an object of Stripe's which till did
+// not ask for, an invoice's payment or a refund made in the dashboard, is
+// recorded under. No request can name it: a key of a caller's has no '#'.
+func StripeKey(object string) string { return "stripe#" + object }
+
 // ExternalRefundKey returns the idempotency key under which a refund made in
 // the console of Alipay or WeChat Pay is recorded: request is the provider's
 // number of it, its out_request_no or out_refund_no.

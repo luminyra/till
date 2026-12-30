@@ -298,7 +298,7 @@ func (s *Service) applyInvoiceLocked(ctx context.Context, sub domain.Subscriptio
 // once: its idempotency key is the Stripe invoice's. second is the subscription
 // at Stripe that charged it when that is not till's own, but one made besides.
 func (s *Service) invoicePaymentLocked(ctx context.Context, sub domain.Subscription, inv domain.Invoice, pi *stripe.PaymentIntent, second string) (domain.Payment, error) {
-	key := "stripe:" + inv.StripeInvoice
+	key := domain.StripeKey(inv.StripeInvoice)
 	if p, err := s.store.PaymentByKey(ctx, sub.App, key, true); !errors.Is(err, domain.ErrNotFound) {
 		return p, err
 	}
