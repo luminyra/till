@@ -267,6 +267,29 @@ func TestSubscriptionTrial(t *testing.T) {
 	want(t, "sales", e.balance("sales:USD"), 900)
 }
 
+// A session or a payment link of another integration does not take a
+// subscription over.
+func TestForeignSubscriptionSession(t *testing.T) {
+	e := newEnv(t)
+	sub := e.subscribe(alice, domain.SubscriptionRequest{Plan: "pro", IdempotencyKey: "s1"})
+	client := e.fake.Client()
+	cus, err := client.CreateCustomer(e.ctx, stripe.NewParams(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := client.CreateCheckoutSession(e.ctx, stripe.NewParams().Set("mode", "subscription").Set("customer", cus.ID).
+		Set("line_items[0][price]", "price_pro").Int("line_items[0][quantity]", 1).Set("success_url", "https://elsewhere.example/ok").
+		Set("client_reference_id", sub.ID()), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Complete(cs.ID, stripetest.CardVisa)
+	e.deliver("checkout.session.completed", cs.ID)
+	got := e.subscription(sub.ID())
+	want(t, "session", got.StripeCheckoutSession, "")
+	want(t, "status", got.Status, domain.SubIncomplete)
+}
+
 func TestSubscriptionCheckout(t *testing.T) {
 	e := newEnv(t)
 	r := domain.SubscriptionRequest{Customer: "alice", Plan: "pro", Flow: domain.CheckoutFlow, IdempotencyKey: "c1",

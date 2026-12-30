@@ -515,7 +515,8 @@ func TestExpiredCheckoutOfTwo(t *testing.T) {
 	}
 	if _, err := client.CreateCheckoutSession(o.ctx, stripe.NewParams().Set("mode", "subscription").Set("customer", cus).
 		Set("line_items[0][price]", "price_trial").Int("line_items[0][quantity]", 1).Set("success_url", "https://shop.example/ok").
-		Set("client_reference_id", sub.ID()).Set("subscription_data[metadata][till_subscription]", sub.ID()), ""); err != nil {
+		Set("client_reference_id", sub.ID()).Set("metadata[till_subscription]", sub.ID()).
+		Set("subscription_data[metadata][till_subscription]", sub.ID()), ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.ExpireCheckoutSession(o.ctx, list[0].ID, ""); err != nil {

@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Fixed
+
+- A Checkout Session that another integration of the Stripe account made no longer counts for a payment or subscription of till's because of its `client_reference_id`. till knows its own by their metadata.
+
 ## [0.19.0] - 2026-12-31
 
 Released as `v0.19.0`.

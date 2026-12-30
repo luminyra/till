@@ -12,8 +12,8 @@ import (
 // made a subscription ends it.
 type ApplySubscriptionSession struct {
 	Session domain.SessionState
-	// Subscription is till's ID of the subscription, the session's
-	// client_reference_id.
+	// Subscription is till's ID of the subscription, which the metadata of
+	// till's own sessions names, as that of a payment does.
 	Subscription string
 	// Looked says that it was looked at beside all others that were made for the
 	// subscription, or was just made. Without, nothing changes for a subscription

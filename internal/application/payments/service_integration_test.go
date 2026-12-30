@@ -695,6 +695,43 @@ func TestDashboardRefund(t *testing.T) {
 	want(t, "credit taken back", e.balance("credit:shop:alice:USD"), 0)
 }
 
+// A Checkout Session that another integration of the account made does not take
+// a payment over, whatever its client_reference_id says.
+func TestSessionMustMatchPayment(t *testing.T) {
+	e := newEnv(t)
+	foreign := func(reference string, metadata map[string]string) string {
+		cs, err := e.fake.Client().CreateCheckoutSession(e.ctx, stripe.NewParams().Set("mode", "payment").
+			Set("line_items[0][price_data][currency]", "usd").Int("line_items[0][price_data][unit_amount]", 3000).
+			Set("success_url", "https://elsewhere.example/ok").Set("client_reference_id", reference).Metadata("metadata", metadata), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.fake.Complete(cs.ID, stripetest.CardVisa)
+		return cs.ID
+	}
+	open := e.order(backend, "order-1", 3000)
+	checkout, err := e.svc.CreatePayment(e.ctx, backend, domain.PaymentRequest{Customer: "alice", Purpose: domain.Order, Flow: domain.CheckoutFlow,
+		Amount: 3000, Currency: "USD", IdempotencyKey: "order-2", SuccessURL: "https://shop.example/ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []domain.Payment{open, checkout} {
+		for _, metadata := range []map[string]string{nil, {"till_payment": p.ID()}} {
+			e.deliver("checkout.session.completed", foreign(p.ID(), metadata))
+			got := e.payment(p.ID())
+			want(t, "status", got.Status, domain.RequiresPayment)
+			want(t, "session", got.StripeCheckoutSession, p.StripeCheckoutSession)
+			want(t, "intent", got.StripePaymentIntent, p.StripePaymentIntent)
+		}
+	}
+	want(t, "sales", e.balance("sales:USD"), 0)
+	// Its own still pays it, when nothing but Stripe's answer names it.
+	e.fake.Complete(checkout.StripeCheckoutSession, stripetest.CardVisa)
+	e.deliver("checkout.session.completed", checkout.StripeCheckoutSession)
+	want(t, "paid", e.payment(checkout.ID()).Status, domain.Succeeded)
+	want(t, "sales", e.balance("sales:USD"), 3000)
+}
+
 // An intent posts a payment only for the amount and currency it asked for,
 // and only when it is the payment's own intent.
 func TestIntentMustMatchPayment(t *testing.T) {

@@ -148,7 +148,7 @@ func (s *Service) postFee(ctx context.Context, p domain.Payment) error {
 // applySession brings the payment of a Checkout Session up to what Stripe
 // says of it, and of its PaymentIntent once there is one.
 func (s *Service) applySession(ctx context.Context, cs stripe.CheckoutSession) (domain.Payment, error) {
-	p, err := s.cmd.applySession.Handle(ctx, ApplySession{Session: sessionState(cs), Payment: cs.ClientReferenceID})
+	p, err := s.cmd.applySession.Handle(ctx, ApplySession{Session: sessionState(cs), Payment: cs.Metadata["till_payment"]})
 	if err != nil {
 		return p, err
 	}

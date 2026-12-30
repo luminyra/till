@@ -200,7 +200,7 @@ func (s *Service) findSession(ctx context.Context, sub domain.Subscription, cust
 	} else if err != nil {
 		return sub, false, err
 	}
-	made := slices.DeleteFunc(list, func(cs stripe.CheckoutSession) bool { return cs.ClientReferenceID != sub.ID() })
+	made := slices.DeleteFunc(list, func(cs stripe.CheckoutSession) bool { return cs.Metadata["till_subscription"] != sub.ID() })
 	keep := sub.StripeCheckoutSession
 	if sub.StripeSubscription == "" && keep == "" && len(made) > 0 {
 		cs := made[max(0, slices.IndexFunc(made, func(cs stripe.CheckoutSession) bool { return cs.Status == "open" }))]

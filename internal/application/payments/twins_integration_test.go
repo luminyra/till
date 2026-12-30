@@ -186,7 +186,8 @@ func TestCheckoutMadeTwice(t *testing.T) {
 	sub, cus := o.lost(domain.CheckoutFlow)
 	if _, err := o.fake.Client().CreateCheckoutSession(o.ctx, stripe.NewParams().Set("mode", "subscription").Set("customer", cus).
 		Set("line_items[0][price]", "price_trial").Int("line_items[0][quantity]", 1).Set("success_url", "https://shop.example/ok").
-		Set("client_reference_id", sub.ID()).Set("subscription_data[metadata][till_subscription]", sub.ID()), ""); err != nil {
+		Set("client_reference_id", sub.ID()).Set("metadata[till_subscription]", sub.ID()).
+		Set("subscription_data[metadata][till_subscription]", sub.ID()), ""); err != nil {
 		t.Fatal(err)
 	}
 	open := func() []stripe.CheckoutSession {

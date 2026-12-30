@@ -387,7 +387,7 @@ func (s *Service) applySubscriptionSession(ctx context.Context, cs stripe.Checko
 // applySessionLooked is applySubscriptionSession; looked says that there is no
 // other session that was made for the subscription, or that findSession chose it.
 func (s *Service) applySessionLooked(ctx context.Context, cs stripe.CheckoutSession, looked bool) (domain.Subscription, error) {
-	sub, err := s.cmd.applySubSess.Handle(ctx, ApplySubscriptionSession{Session: sessionState(cs), Subscription: cs.ClientReferenceID, Looked: looked})
+	sub, err := s.cmd.applySubSess.Handle(ctx, ApplySubscriptionSession{Session: sessionState(cs), Subscription: cs.Metadata["till_subscription"], Looked: looked})
 	if err != nil {
 		return sub, err
 	}
