@@ -82,6 +82,7 @@ type Store interface {
 	LockSubscriber(ctx context.Context, app, customer string) error
 	PaymentByAppStore(ctx context.Context, transaction string) (domain.Payment, error)
 	OpenSubscriptions(ctx context.Context, app, customer string) ([]domain.Subscription, error)
+	HadTrial(ctx context.Context, app, customer string) (bool, error)
 	SubscriptionByAppStore(ctx context.Context, original string, lock bool) (domain.Subscription, error)
 	InvoiceByAppStore(ctx context.Context, transaction string) (domain.Invoice, error)
 	AppStoreCursor(ctx context.Context, bundle string) (readTo, checked time.Time, err error)

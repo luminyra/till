@@ -38,7 +38,7 @@ func (s *Service) manages(ctx context.Context, sub domain.Subscription, what str
 
 // CreateSubscription subscribes a customer to a plan, or returns the
 // subscription the idempotency key started. A user subscribes themselves,
-// to the plans users may choose, with the plan's trial.
+// to the plans users may choose, with the plan's trial unless they had one.
 func (s *Service) CreateSubscription(ctx context.Context, c Caller, r domain.SubscriptionRequest) (domain.Subscription, error) {
 	return s.cmd.createSubscription.Handle(ctx, CreateSubscription{Caller: c, Request: r})
 }

@@ -267,6 +267,47 @@ func TestSubscriptionTrial(t *testing.T) {
 	want(t, "sales", e.balance("sales:USD"), 900)
 }
 
+// The trial of a plan is for a customer's first one in the app.
+func TestOneTrial(t *testing.T) {
+	e := newEnv(t)
+	r := func(key string) domain.SubscriptionRequest {
+		return domain.SubscriptionRequest{Customer: "alice", Plan: "trial", IdempotencyKey: key}
+	}
+	checkout := func(key string) domain.SubscriptionRequest {
+		out := r(key)
+		out.Flow, out.SuccessURL = domain.CheckoutFlow, "https://shop.example/ok"
+		return out
+	}
+	// A checkout that never became a subscription was no trial, but while it is
+	// open there is no second one.
+	open := e.subscribe(alice, checkout("c1"))
+	want(t, "trial asked for", open.TrialDays, 14)
+	want(t, "beside an open checkout", e.subscribe(alice, checkout("c2")).TrialDays, -1)
+	for _, key := range []string{"c1", "c2"} {
+		sub, err := e.store.SubscriptionByKey(e.ctx, "shop", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := e.subscribe(alice, r("t1"))
+	want(t, "first", first.Status, domain.SubTrialing)
+	want(t, "asked again", e.subscribe(alice, r("t1")).Status, domain.SubTrialing)
+	want(t, "beside the first", e.subscribe(alice, r("t2")).Status, domain.SubIncomplete)
+	if _, err := e.svc.CancelSubscription(e.ctx, alice, first.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "after the first", e.subscribe(alice, r("t3")).Status, domain.SubIncomplete)
+	want(t, "by the backend", e.subscribe(backend, r("t4")).Status, domain.SubIncomplete)
+	// The backend may give another, and another customer has one of their own.
+	again := r("t5")
+	again.TrialDays = 7
+	want(t, "given by the backend", e.subscribe(backend, again).Status, domain.SubTrialing)
+	want(t, "bob's", e.subscribe(bob, domain.SubscriptionRequest{Plan: "trial", IdempotencyKey: "b1"}).Status, domain.SubTrialing)
+}
+
 // A session or a payment link of another integration does not take a
 // subscription over.
 func TestForeignSubscriptionSession(t *testing.T) {

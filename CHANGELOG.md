@@ -9,6 +9,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ### Changed
 
+- A customer gets the trial of a plan once in an app, whichever plan and provider it was with. A backend gives another with `trial_days`.
 - A refund made in a provider's console, or by Apple, takes back what is left of the credit that the payment bought, and writes off only what was spent. It took nothing before unless all of it was there, and could take credit of other payments.
 
 ### Fixed

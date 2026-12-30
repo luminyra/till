@@ -748,7 +748,8 @@ message Plan {
   string currency = 4;
   Interval interval = 5;
   int32 interval_count = 6;
-  // trial_days is the free trial a new subscription starts with.
+  // trial_days is the free trial a new subscription starts with, unless the
+  // customer had a trial in the app before.
   int32 trial_days = 7;
   // user_selectable is true when users may subscribe themselves to it.
   bool user_selectable = 8;
@@ -838,7 +839,8 @@ message CreateSubscriptionRequest {
   string success_url = 7;
   string cancel_url = 8;
   // trial_days overrides the plan's trial; only an app's backend sets it.
-  // Negative means no trial.
+  // Negative means no trial. Without it, the plan's trial is given once to a
+  // customer.
   int32 trial_days = 9;
 }
 

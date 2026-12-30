@@ -10,7 +10,7 @@ import (
 // CreateSubscription subscribes a customer to a plan, or returns the
 // subscription its idempotency key started: it records the subscription,
 // then makes it at Stripe. A user subscribes themselves, to the plans
-// users may choose, with the plan's trial.
+// users may choose, with the plan's trial unless they had one.
 type CreateSubscription struct {
 	Caller
 	Request domain.SubscriptionRequest
@@ -41,11 +41,8 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 		// What it is asked for with stays as it is now, whatever becomes of the
 		// plan: Stripe takes a request again only as it was.
 		sub.StripePrice = plan.StripePrice
-		if sub.TrialDays == 0 {
-			sub.TrialDays = cmp.Or(plan.TrialDays, -1)
-		}
 		again = false
-		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub}); errors.Is(err, ErrDuplicate) {
+		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub, PlanTrial: plan.TrialDays}); errors.Is(err, ErrDuplicate) {
 			// Another request with the key won the race.
 			again = true
 			sub, err = s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)

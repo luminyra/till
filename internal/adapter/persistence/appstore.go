@@ -59,6 +59,18 @@ func (s *Store) OpenSubscriptions(ctx context.Context, app, customer string) ([]
 		AND status NOT IN ('canceled', 'incomplete_expired') ORDER BY created_at, id`, cask.Args{"app": app, "customer": customer})
 }
 
+// HadTrial reports whether a customer of an app had a free trial of any plan,
+// with any provider, or has a subscription that may still start one. A period of
+// the App Store that cost nothing counts: once it is over, only its invoice tells
+// of it.
+func (s *Store) HadTrial(ctx context.Context, app, customer string) (bool, error) {
+	had, err := s.db.Get[bool](ctx, `SELECT EXISTS (SELECT 1 FROM subscriptions s WHERE s.app = @app AND s.customer = @customer
+		AND (s.trial_end IS NOT NULL OR s.trial_days > 0 AND s.status NOT IN ('canceled', 'incomplete_expired')
+			OR s.provider = 'appstore' AND EXISTS (SELECT 1 FROM invoices i WHERE i.subscription_id = s.id AND i.amount_due = 0)))`,
+		cask.Args{"app": app, "customer": customer})
+	return had, errs.Wrap(err, "till: read trials")
+}
+
 // SubscriptionByAppStore reads the latest subscription of an original
 // transaction, and locks it when lock is set.
 func (s *Store) SubscriptionByAppStore(ctx context.Context, original string, lock bool) (domain.Subscription, error) {

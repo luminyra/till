@@ -49,7 +49,8 @@ type Plan struct {
 	// AppStoreProducts are the App Store's auto-renewable subscriptions that
 	// sell the plan.
 	AppStoreProducts []string
-	// TrialDays is the free trial of a new subscription.
+	// TrialDays is the free trial of a new subscription of a customer who had
+	// none in the app before.
 	TrialDays int
 	// UserSelectable lets users subscribe themselves to the plan.
 	UserSelectable bool
@@ -105,8 +106,8 @@ type Subscription struct {
 	IdempotencyKey        string
 	RequestHash           string
 	SuccessURL, CancelURL string
-	// TrialDays is the trial asked for: zero takes the plan's, a negative
-	// number none.
+	// TrialDays is the trial asked for: zero takes the plan's, if the customer
+	// had none before, a negative number none.
 	TrialDays int
 
 	StripeCustomer        string

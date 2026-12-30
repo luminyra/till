@@ -2971,7 +2971,8 @@ type Plan struct {
 	Currency      string   `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
 	Interval      Interval `protobuf:"varint,5,opt,name=interval,proto3,enum=till.payment.v1.Interval" json:"interval,omitempty"`
 	IntervalCount int32    `protobuf:"varint,6,opt,name=interval_count,json=intervalCount,proto3" json:"interval_count,omitempty"`
-	// trial_days is the free trial a new subscription starts with.
+	// trial_days is the free trial a new subscription starts with, unless the
+	// customer had a trial in the app before.
 	TrialDays int32 `protobuf:"varint,7,opt,name=trial_days,json=trialDays,proto3" json:"trial_days,omitempty"`
 	// user_selectable is true when users may subscribe themselves to it.
 	UserSelectable bool   `protobuf:"varint,8,opt,name=user_selectable,json=userSelectable,proto3" json:"user_selectable,omitempty"`
@@ -3380,7 +3381,8 @@ type CreateSubscriptionRequest struct {
 	SuccessUrl string `protobuf:"bytes,7,opt,name=success_url,json=successUrl,proto3" json:"success_url,omitempty"`
 	CancelUrl  string `protobuf:"bytes,8,opt,name=cancel_url,json=cancelUrl,proto3" json:"cancel_url,omitempty"`
 	// trial_days overrides the plan's trial; only an app's backend sets it.
-	// Negative means no trial.
+	// Negative means no trial. Without it, the plan's trial is given once to a
+	// customer.
 	TrialDays     int32 `protobuf:"varint,9,opt,name=trial_days,json=trialDays,proto3" json:"trial_days,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -159,7 +159,7 @@ till reads each plan's amount, currency and interval from Stripe's Price, at sta
 | RPC | What it does |
 | --- | --- |
 | `ListPlans` | The app's plans; users see those with `user_selectable`. |
-| `CreateSubscription` | Subscribes a customer, once per `idempotency_key`. `PAYMENT_INTENT` (default) returns the first invoice's `client_secret` for Stripe.js; `CHECKOUT` returns `checkout_url`. Users subscribe themselves to `user_selectable` plans; only backends set `trial_days` (a negative value means no trial). |
+| `CreateSubscription` | Subscribes a customer, once per `idempotency_key`. `PAYMENT_INTENT` (default) returns the first invoice's `client_secret` for Stripe.js; `CHECKOUT` returns `checkout_url`. Users subscribe themselves to `user_selectable` plans; only backends set `trial_days` (a negative value means no trial). Without it, a customer gets the plan's trial [once](#one-trial-for-each-customer). |
 | `GetSubscription`, `ListSubscriptions`, `ListInvoices` | Read subscriptions and their invoices, newest first; users read their own. |
 | `CancelSubscription` | Ends it now, or with `at_period_end` when the period ends. |
 | `ResumeSubscription` | Undoes a cancellation at the period's end. |
@@ -168,6 +168,10 @@ till reads each plan's amount, currency and interval from Stripe's Price, at sta
 A subscription is `pending` until Stripe has it, then `incomplete` until the first invoice is paid, `trialing` or `active`, `past_due` or `unpaid` while an invoice is not paid, and finally `canceled` or `incomplete_expired`. till keeps one Stripe customer per app and customer.
 
 Stripe's subscription and invoice, read from its API, are the truth: a subscription that ended never comes back, and an invoice moves only from open to paid, void or uncollectible, so late or repeated webhooks change nothing. Each paid invoice becomes a `SUBSCRIPTION` payment whose `reference` is the subscription's ID, posted to `sales` with its fee as an order is. It can be refunded, and the reconciliation matches its charge. The poller asks Stripe about subscriptions that wait for something and about open invoices.
+
+#### One trial for each customer
+
+A plan's trial is for a customer's first one in the app: who had a trial of any plan, at Stripe or in the App Store, or has a subscription that may still start one, such as an open checkout, subscribes without. A checkout that was canceled or expired unpaid does not count. `ListPlans` returns `trial_days` all the same. A backend that sets `trial_days` gives another trial. till knows customers by their ID: who signs up again is another customer.
 
 A customer may have several subscriptions at Stripe, unless the app sells subscriptions in the App Store: then they have [one](#one-subscription-for-each-customer).
 

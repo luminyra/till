@@ -164,6 +164,12 @@ func TestAppStoreTrialAndRevocation(t *testing.T) {
 	got := a.sub(sub.ID())
 	want(t, "paid for", got.Status, domain.SubActive)
 	want(t, "no trial end", got.TrialEnd.IsZero(), true)
+	// It was her trial with Stripe too.
+	for customer, had := range map[string]bool{"alice": true, "bob": false} {
+		if got, err := a.env.store.HadTrial(a.ctx, "shop", customer); err != nil || got != had {
+			t.Fatalf("%s had a trial: %v, %v", customer, got, err)
+		}
+	}
 	a.clock.Add(time.Hour)
 	if _, err := a.store.Refund(paid.ID, 100_000); err != nil {
 		t.Fatal(err)
