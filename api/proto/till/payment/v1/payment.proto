@@ -207,7 +207,9 @@ service SubscriptionService {
   }
 
   // ChangeSubscription moves a subscription to another plan of the same
-  // currency, prorated as Stripe prorates. Changing again with the same
+  // currency, prorated as Stripe prorates. One that costs more takes effect
+  // once the difference is paid: until then the subscription has its old plan,
+  // and a client_secret to pay with. Changing again with the same
   // idempotency_key returns the subscription without changing it twice.
   rpc ChangeSubscription(ChangeSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {
@@ -804,7 +806,8 @@ message Subscription {
   google.protobuf.Timestamp cancel_time = 11;
   // client_secret confirms the payment of the latest open invoice, such as
   // the first, from the client. It is given to the customer, and to
-  // nobody else, while the subscription is incomplete or past due.
+  // nobody else, while the subscription is incomplete or past due, or a
+  // change of plan waits to be paid.
   string client_secret = 12;
   // checkout_url is the Stripe Checkout page of the checkout flow, while
   // the subscription waits for its first payment.

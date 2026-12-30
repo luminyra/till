@@ -331,6 +331,59 @@ func TestForeignSubscriptionSession(t *testing.T) {
 	want(t, "status", got.Status, domain.SubIncomplete)
 }
 
+// A plan that costs more is had once the difference is paid.
+func TestUpgradeIsPaidFirst(t *testing.T) {
+	e := newEnv(t)
+	sub := e.active("s1", "pro")
+	change := func(plan, key string) domain.Subscription {
+		t.Helper()
+		got, err := e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), plan, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	// The card is declined: the plan stays, and the client secret pays.
+	e.fake.SetMethod(sub.StripeSubscription, stripetest.CardDeclined)
+	got := change("team", "k1")
+	want(t, "plan", got.Plan, "pro")
+	want(t, "status", got.Status, domain.SubActive)
+	want(t, "asks to be paid", got.ClientSecret != "", true)
+	want(t, "asked again", change("team", "k1").Plan, "pro")
+	inv, pi := e.fake.LatestInvoice(sub.StripeSubscription)
+	e.fake.Pay(pi, stripetest.CardVisa)
+	e.deliver("invoice.paid", inv)
+	got = e.subscription(sub.ID())
+	want(t, "plan once paid", got.Plan, "team")
+	want(t, "client secret", got.ClientSecret, "")
+	want(t, "sales", e.balance("sales:USD"), 4000)
+
+	// Less is credited to the next invoice, and nothing is charged now.
+	got = change("pro", "k2")
+	want(t, "cheaper", got.Plan, "pro")
+	want(t, "credit", e.fake.PendingItems(), 1)
+	want(t, "sales", e.balance("sales:USD"), 4000)
+
+	// One that is not paid in time comes to nothing.
+	e.fake.SetMethod(sub.StripeSubscription, stripetest.CardThreeDS)
+	want(t, "waits for the bank", change("team", "k3").Plan, "pro")
+	inv, _ = e.fake.LatestInvoice(sub.StripeSubscription)
+	e.fake.ExpireUpdate(sub.StripeSubscription)
+	e.deliver("invoice.voided", inv)
+	got = e.subscription(sub.ID())
+	want(t, "plan", got.Plan, "pro")
+	want(t, "client secret", got.ClientSecret, "")
+
+	// Paid at once with the card on file, and still paid for when it is canceled
+	// right after.
+	e.fake.SetMethod(sub.StripeSubscription, stripetest.CardVisa)
+	want(t, "upgraded", change("team", "k4").Plan, "team")
+	if _, err := e.svc.CancelSubscription(e.ctx, alice, sub.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "sales", e.balance("sales:USD"), 4000+2500)
+}
+
 // What a user names a payment does not stand in the way of an invoice's.
 func TestInvoiceKeyIsTills(t *testing.T) {
 	e := newEnv(t)
@@ -452,7 +505,8 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	e.deliver("customer.subscription.updated", sub.StripeSubscription)
 	want(t, "plan", e.subscription(sub.ID()).Plan, "team")
 	want(t, "events", slices.Equal(e.events("shop")[start:],
-		[]string{"subscription.updated", "subscription.updated", "subscription.updated"}), true)
+		[]string{"subscription.updated", "subscription.updated", "subscription.updated", "invoice.paid"}), true)
+	want(t, "the difference is paid", e.balance("sales:USD"), 4000)
 
 	// Canceled at the period's end, and the period ends.
 	if _, err := e.svc.CancelSubscription(e.ctx, backend, sub.ID(), true); err != nil {
@@ -464,9 +518,9 @@ func TestSubscriptionCancelResumeChange(t *testing.T) {
 	got = e.subscription(sub.ID())
 	want(t, "status", got.Status, domain.SubCanceled)
 	want(t, "cancel at period end", got.CancelAtPeriodEnd, false)
-	// Its last invoice charges what the change of plan added.
 	last := e.events("shop")
-	want(t, "last events", slices.Equal(last[len(last)-2:], []string{"subscription.canceled", "invoice.paid"}), true)
+	want(t, "last event", last[len(last)-1], "subscription.canceled")
+	want(t, "nothing more is charged", e.balance("sales:USD"), 4000)
 	_, err = e.svc.ResumeSubscription(e.ctx, alice, sub.ID())
 	wantErr(t, "resume an ended one", err, domain.ErrSubscriptionEnded)
 	_, err = e.svc.ChangeSubscription(e.ctx, alice, sub.ID(), "pro", "k3")

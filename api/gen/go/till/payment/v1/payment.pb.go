@@ -3173,7 +3173,8 @@ type Subscription struct {
 	CancelTime        *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=cancel_time,json=cancelTime,proto3" json:"cancel_time,omitempty"`
 	// client_secret confirms the payment of the latest open invoice, such as
 	// the first, from the client. It is given to the customer, and to
-	// nobody else, while the subscription is incomplete or past due.
+	// nobody else, while the subscription is incomplete or past due, or a
+	// change of plan waits to be paid.
 	ClientSecret string `protobuf:"bytes,12,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`
 	// checkout_url is the Stripe Checkout page of the checkout flow, while
 	// the subscription waits for its first payment.

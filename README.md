@@ -163,7 +163,7 @@ till reads each plan's amount, currency and interval from Stripe's Price, at sta
 | `GetSubscription`, `ListSubscriptions`, `ListInvoices` | Read subscriptions and their invoices, newest first; users read their own. |
 | `CancelSubscription` | Ends it now, or with `at_period_end` when the period ends. |
 | `ResumeSubscription` | Undoes a cancellation at the period's end. |
-| `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. |
+| `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. A plan that costs more takes effect [once the difference is paid](#changing-to-a-plan-that-costs-more). |
 
 A subscription is `pending` until Stripe has it, then `incomplete` until the first invoice is paid, `trialing` or `active`, `past_due` or `unpaid` while an invoice is not paid, and finally `canceled` or `incomplete_expired`. till keeps one Stripe customer per app and customer.
 
@@ -172,6 +172,10 @@ Stripe's subscription and invoice, read from its API, are the truth: a subscript
 #### One trial for each customer
 
 A plan's trial is for a customer's first one in the app: who had a trial of any plan, at Stripe or in the App Store, or has a subscription that may still start one, such as an open checkout, subscribes without. A checkout that was canceled or expired unpaid does not count. `ListPlans` returns `trial_days` all the same. A backend that sets `trial_days` gives another trial. till knows customers by their ID: who signs up again is another customer.
+
+#### Changing to a plan that costs more
+
+Stripe charges the difference for the rest of the period at once, with the payment method on file, and makes the change when it is paid. Until then `ChangeSubscription` returns the subscription with its old plan, an open invoice and a `client_secret`, with which the customer confirms the payment or pays with another card; `subscription.updated` tells of the new plan. A change that is not paid within 23 hours, or before the period ends, comes to nothing: ask again with a new `idempotency_key`. Stripe does this for cards, wallets and [some other methods](https://docs.stripe.com/billing/subscriptions/pending-updates), and refuses the change for the rest, such as SEPA Direct Debit. A change to a plan that costs no more, for as long a period, is made at once, and what it saves counts towards the next invoice.
 
 A customer may have several subscriptions at Stripe, unless the app sells subscriptions in the App Store: then they have [one](#one-subscription-for-each-customer).
 

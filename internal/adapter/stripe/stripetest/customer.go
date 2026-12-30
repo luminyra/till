@@ -17,15 +17,15 @@ type invoiceItem struct {
 	amount                     int64
 }
 
-// prorate records what a change of price in the middle of the period owes
-// for the rest of it, as Stripe does by default: the next invoice charges
-// it. A subscription not paid yet, or in its trial, owes nothing.
-func (s *Server) prorate(sub *subscription, from, to *price) {
+// prorate returns what a change of price in the middle of the period owes for
+// the rest of it, which by default the next invoice charges. A subscription not
+// paid yet, or in its trial, owes nothing.
+func (s *Server) prorate(sub *subscription, from, to *price) int64 {
 	left, whole := sub.periodEnd-s.Now().Unix(), sub.periodEnd-sub.periodStart
 	if sub.status != stripe.SubActive || left <= 0 || whole <= 0 || to.amount == from.amount {
-		return
+		return 0
 	}
-	s.items = append(s.items, &invoiceItem{id: id("ii_"), customer: sub.customer, subscription: sub.id, amount: (to.amount - from.amount) * left / whole})
+	return (to.amount - from.amount) * left / whole
 }
 
 // collect takes the pending items of a subscription and returns their sum.

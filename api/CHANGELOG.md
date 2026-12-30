@@ -6,6 +6,10 @@
 
 - `CreditService.SettleSpend`: end a held spend by what was used. An `amount` of 0 returns the whole hold, where `CaptureSpend` takes it all, and leaving `amount` out is refused. It needs a till that has it; an older one answers `Unimplemented` and changes nothing.
 
+### Changed
+
+- The comments say when `ChangeSubscription` takes effect, and that a plan's trial is given once.
+
 ## [0.6.0] - 2026-12-24
 
 Released as `api/v0.6.0`.

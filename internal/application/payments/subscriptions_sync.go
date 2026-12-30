@@ -161,6 +161,7 @@ func (s *Service) applySubscriptionLocked(ctx context.Context, sub *domain.Subsc
 		ID: ss.ID, Customer: ss.Customer, Item: ss.Item, Price: ss.Price, Status: subscriptionStatusOf(ss.Status),
 		CurrentPeriodStart: unix(ss.CurrentPeriodStart), CurrentPeriodEnd: unix(ss.CurrentPeriodEnd),
 		TrialEnd: unix(ss.TrialEnd), CanceledAt: unix(ss.CanceledAt), CancelAtPeriodEnd: ss.CancelAtPeriodEnd,
+		UpdatePending: ss.UpdatePending,
 	}
 	if ss.Price != "" {
 		st.Plan = s.planOfPrice(ctx, sub.App, ss.Price)

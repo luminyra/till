@@ -10,7 +10,10 @@ import (
 )
 
 // ChangeSubscription moves a subscription to another plan of the same
-// currency, once per idempotency key, prorated as Stripe prorates.
+// currency, once per idempotency key, prorated as Stripe prorates. A change to a
+// plan that costs more is charged at once and made when it is paid: until then
+// the subscription keeps its plan, and its client secret pays. What a cheaper
+// plan saves counts towards the next invoice.
 type ChangeSubscription struct {
 	Caller
 	Subscription, Plan, IdempotencyKey string
@@ -104,8 +107,14 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		return sub, domain.Fail(domain.ErrInvalid, "A subscription changes only to a plan of the same currency.",
 			"change of %s from %s to %s", sub.ID(), from.Currency, to.Currency)
 	}
-	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, stripe.NewParams().
-		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice), stripeKey(sub.ID(), "change", key, plan.StripePrice))
+	params := stripe.NewParams().Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice)
+	if !cheaper(from, to) {
+		// By default Stripe makes the change at once and charges the difference
+		// with the next invoice, which never comes when the subscription is
+		// canceled before: https://docs.stripe.com/billing/subscriptions/pending-updates.
+		params.Set("proration_behavior", "always_invoice").Set("payment_behavior", "pending_if_incomplete")
+	}
+	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, params, stripeKey(sub.ID(), "change", key, plan.StripePrice))
 	if err != nil {
 		return sub, stripeOutcome(sub, "change", err)
 	}
@@ -113,4 +122,11 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		return sub, err
 	}
 	return s.applySubscription(ctx, ss, nil)
+}
+
+// cheaper reports whether a change of price owes nothing for the period that is
+// under way: the periods are alike, and the new one costs no more.
+func cheaper(from, to stripe.Price) bool {
+	a, b := from.Recurring, to.Recurring
+	return a != nil && b != nil && a.Interval == b.Interval && a.IntervalCount == b.IntervalCount && to.UnitAmount <= from.UnitAmount
 }

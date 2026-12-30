@@ -32,14 +32,18 @@ type subscription struct {
 	latestInvoice                     string
 	// method pays the renewals, once a payment succeeded with it.
 	method string
+	// pendingPrice is the price that the subscription gets once the latest
+	// invoice is paid.
+	pendingPrice string
 }
 
 type invoice struct {
 	id, status, currency, customer, subscription, intent string
 	amountDue, amountPaid                                int64
 	attempted, held                                      bool
-	// extra is an invoice made within a period, for reason subscription_update.
-	extra                                                bool
+	// extra is an invoice made within a period, for reason subscription_update,
+	// and pending one that a pending update waits for.
+	extra, pending                                       bool
 	reason                                               string
 	attemptCount                                         int
 	nextAttempt, periodStart, periodEnd, created, paidAt int64
@@ -157,11 +161,17 @@ func (s *Server) invoiceAttempted(pi *intent, method string) {
 		inv.status, inv.amountPaid, inv.paidAt, inv.nextAttempt = stripe.InvoicePaid, inv.amountDue, s.Now().Unix(), 0
 		sub.method = method
 		if sub.status != stripe.SubCanceled && sub.status != stripe.SubIncompleteExpired {
+			if sub.pendingPrice != "" && sub.latestInvoice == inv.id {
+				sub.price, sub.pendingPrice = sub.pendingPrice, ""
+			}
 			sub.status = stripe.SubActive
 		}
 	case stripe.RequiresPaymentMethod:
 		inv.attempted = true
 		inv.attemptCount++
+		if inv.pending {
+			return
+		}
 		if sub.status == stripe.SubActive || sub.status == stripe.SubTrialing || sub.status == stripe.SubPastDue {
 			sub.status = stripe.SubPastDue
 			inv.nextAttempt = s.Now().Add(72 * time.Hour).Unix()
@@ -178,7 +188,11 @@ func (s *Server) subscriptionView(sub *subscription, expand []string) map[string
 			"id": sub.item, "object": "subscription_item", "price": s.priceView(s.prices[sub.price]), "quantity": 1,
 			"current_period_start": sub.periodStart, "current_period_end": sub.periodEnd,
 		}}},
-		"latest_invoice": sub.latestInvoice,
+		"latest_invoice": sub.latestInvoice, "pending_update": nil,
+	}
+	if sub.pendingPrice != "" {
+		out["pending_update"] = map[string]any{"expires_at": s.Now().Add(23 * time.Hour).Unix(),
+			"subscription_items": []any{map[string]any{"id": sub.item, "price": sub.pendingPrice}}}
 	}
 	var nested []string
 	for _, e := range expand {
@@ -287,8 +301,20 @@ func (s *Server) updateSubscription(w http.ResponseWriter, subID string, form ur
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The price's currency must match the subscription's.")
 			return
 		}
-		s.prorate(sub, s.prices[sub.price], p)
-		sub.price = priceID
+		s.dropPending(sub)
+		owed := s.prorate(sub, s.prices[sub.price], p)
+		switch behavior := form.Get("payment_behavior"); {
+		case form.Get("proration_behavior") != "always_invoice":
+			if owed != 0 {
+				s.items = append(s.items, &invoiceItem{id: id("ii_"), customer: sub.customer, subscription: sub.id, amount: owed})
+			}
+			sub.price = priceID
+		case behavior != "pending_if_incomplete":
+			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The fake takes proration_behavior=always_invoice with payment_behavior=pending_if_incomplete alone.")
+			return
+		default:
+			s.invoiceUpdate(sub, priceID, max(0, owed))
+		}
 	}
 	switch form.Get("cancel_at_period_end") {
 	case "true":
@@ -297,6 +323,47 @@ func (s *Server) updateSubscription(w http.ResponseWriter, subID string, form ur
 		sub.cancelAtPeriodEnd, sub.canceledAt = false, 0
 	}
 	writeJSON(w, http.StatusOK, s.subscriptionView(sub, form["expand[]"]))
+}
+
+// invoiceUpdate charges what a change of price owes with the method that paid
+// before, and makes the change once that is paid.
+func (s *Server) invoiceUpdate(sub *subscription, priceID string, owed int64) {
+	inv := s.newInvoice(sub, owed)
+	inv.reason, inv.extra, inv.periodStart = "subscription_update", true, s.Now().Unix()
+	if owed == 0 {
+		sub.price = priceID
+		return
+	}
+	inv.pending, sub.pendingPrice = true, priceID
+	if sub.method != "" {
+		s.pay(s.intents[inv.intent], sub.method)
+	}
+}
+
+// dropPending discards a pending update and voids its invoice.
+func (s *Server) dropPending(sub *subscription) {
+	if sub.pendingPrice == "" {
+		return
+	}
+	sub.pendingPrice = ""
+	inv := s.invoices[sub.latestInvoice]
+	inv.status, inv.nextAttempt = stripe.InvoiceVoid, 0
+	s.intents[inv.intent].Status = stripe.Canceled
+}
+
+// ExpireUpdate discards a pending update that was not paid in time, as Stripe
+// does after 23 hours.
+func (s *Server) ExpireUpdate(subID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropPending(s.subs[subID])
+}
+
+// SetMethod sets the payment method that a subscription is charged with.
+func (s *Server) SetMethod(subID, method string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subs[subID].method = method
 }
 
 func (s *Server) cancelSubscription(w http.ResponseWriter, subID string, expand []string) {
@@ -317,7 +384,7 @@ func (s *Server) cancelSubscription(w http.ResponseWriter, subID string, expand 
 // more, and is void when the subscription never began. Otherwise it stays
 // open, and whoever has its page can pay it.
 func (s *Server) end(sub *subscription, status string) {
-	sub.status, sub.cancelAtPeriodEnd, sub.canceledAt = status, false, s.Now().Unix()
+	sub.status, sub.cancelAtPeriodEnd, sub.canceledAt, sub.pendingPrice = status, false, s.Now().Unix(), ""
 	inv := s.invoices[sub.latestInvoice]
 	if inv != nil {
 		inv.nextAttempt = 0
@@ -405,6 +472,7 @@ func (s *Server) Renew(subID, method string) string {
 	defer s.mu.Unlock()
 	sub := s.subs[subID]
 	p := s.prices[sub.price]
+	s.dropPending(sub)
 	pending := s.collect(sub)
 	if sub.cancelAtPeriodEnd {
 		// What is pending is charged when the subscription ends, too.

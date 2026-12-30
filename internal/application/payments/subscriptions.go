@@ -235,7 +235,8 @@ func (s *Service) ResumeSubscription(ctx context.Context, c Caller, id string) (
 }
 
 // ChangeSubscription moves a subscription to another plan of the same
-// currency, once per idempotency key, prorated as Stripe prorates.
+// currency, once per idempotency key, prorated as Stripe prorates. One that
+// costs more takes effect once the difference is paid.
 func (s *Service) ChangeSubscription(ctx context.Context, c Caller, id, planID, key string) (domain.Subscription, error) {
 	return s.cmd.changeSubscription.Handle(ctx, ChangeSubscription{Caller: c, Subscription: id, Plan: planID, IdempotencyKey: key})
 }

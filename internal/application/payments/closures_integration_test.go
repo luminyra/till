@@ -437,7 +437,9 @@ func TestDeletedAfterChange(t *testing.T) {
 	e := newEnv(t)
 	sub := e.active("s1", "pro")
 	e.clock.Add(10 * 24 * time.Hour)
-	if _, err := e.svc.ChangeSubscription(e.ctx, backend, sub.ID(), "team", "c1"); err != nil {
+	// As in Stripe's dashboard, where it need not be paid at once.
+	if _, err := e.fake.Client().UpdateSubscription(e.ctx, sub.StripeSubscription, stripe.NewParams().
+		Set("items[0][id]", sub.StripeItem).Set("items[0][price]", "price_team"), ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, "pending", e.fake.PendingItems(), 1)

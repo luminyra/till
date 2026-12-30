@@ -61,6 +61,9 @@ type Subscription struct {
 	Price string `json:"-"`
 	// LatestInvoice is its latest invoice: its ID alone unless expanded.
 	LatestInvoice *Invoice `json:"-"`
+	// UpdatePending is set while a change waits for its invoice, the latest, to
+	// be paid; Price is the one before it until then.
+	UpdatePending bool `json:"-"`
 }
 
 // UnmarshalJSON reads a subscription, its customer expanded or not, and the
@@ -71,6 +74,7 @@ func (s *Subscription) UnmarshalJSON(data []byte) error {
 		plain
 		Customer           json.RawMessage `json:"customer"`
 		LatestInvoice      json.RawMessage `json:"latest_invoice"`
+		PendingUpdate      *struct{}       `json:"pending_update"`
 		CurrentPeriodStart int64           `json:"current_period_start"`
 		CurrentPeriodEnd   int64           `json:"current_period_end"`
 		Items              struct {
@@ -86,7 +90,7 @@ func (s *Subscription) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = Subscription(raw.plain)
-	s.Customer = ObjectID(raw.Customer)
+	s.Customer, s.UpdatePending = ObjectID(raw.Customer), raw.PendingUpdate != nil
 	s.CurrentPeriodStart, s.CurrentPeriodEnd = raw.CurrentPeriodStart, raw.CurrentPeriodEnd
 	if len(raw.Items.Data) > 0 {
 		item := raw.Items.Data[0]

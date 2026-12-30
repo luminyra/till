@@ -862,7 +862,9 @@ type SubscriptionServiceClient interface {
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(ctx context.Context, in *ListSubscriptionsRequest, opts ...grpc.CallOption) (*ListSubscriptionsResponse, error)
 	// ChangeSubscription moves a subscription to another plan of the same
-	// currency, prorated as Stripe prorates. Changing again with the same
+	// currency, prorated as Stripe prorates. One that costs more takes effect
+	// once the difference is paid: until then the subscription has its old plan,
+	// and a client_secret to pay with. Changing again with the same
 	// idempotency_key returns the subscription without changing it twice.
 	ChangeSubscription(ctx context.Context, in *ChangeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
@@ -992,7 +994,9 @@ type SubscriptionServiceServer interface {
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsResponse, error)
 	// ChangeSubscription moves a subscription to another plan of the same
-	// currency, prorated as Stripe prorates. Changing again with the same
+	// currency, prorated as Stripe prorates. One that costs more takes effect
+	// once the difference is paid: until then the subscription has its old plan,
+	// and a client_secret to pay with. Changing again with the same
 	// idempotency_key returns the subscription without changing it twice.
 	ChangeSubscription(context.Context, *ChangeSubscriptionRequest) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or

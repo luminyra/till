@@ -302,6 +302,9 @@ type SubscriptionState struct {
 	CurrentPeriodStart, CurrentPeriodEnd time.Time
 	TrialEnd, CanceledAt                 time.Time
 	CancelAtPeriodEnd                    bool
+	// UpdatePending is set while a change of plan waits for the latest invoice
+	// to be paid.
+	UpdatePending bool
 }
 
 // LatestInvoice is what a subscription keeps of its latest invoice.
@@ -347,7 +350,7 @@ func (s *Subscription) Apply(st SubscriptionState, now time.Time, invoice func(S
 		}
 		if latest != nil {
 			s.LatestInvoice = latest.ID
-			awaiting := s.Status == SubIncomplete || s.Status == SubPastDue || s.Status == SubUnpaid
+			awaiting := s.Status == SubIncomplete || s.Status == SubPastDue || s.Status == SubUnpaid || st.UpdatePending
 			if latest.Open && awaiting {
 				s.ClientSecret = cmp.Or(latest.ClientSecret, s.ClientSecret)
 			} else {
