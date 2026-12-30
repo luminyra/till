@@ -7,6 +7,14 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
+Released as `v0.19.0`.
+
+### Dependencies
+
+- Require `dove v0.7.0`, `pier/api v0.1.2`, `pier/sdk v0.3.0`, `ward/sdk v0.15.0`.
+
 ### Added
 
 - An app that ward deleted without till hearing of it is turned off, and what was paid is kept too, once ward left it out of its answers for a day of hourly checks. Nothing is removed while ward does not answer, or when most apps are missing.
