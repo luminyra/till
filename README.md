@@ -26,6 +26,10 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
 
+**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+
+Use these clients for payments, balance and subscriptions. Keep application secrets on the backend with the [Go SDK](sdk).
+
 ## Contents
 
 [Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Payments](#payments) · [Refunds](#refunds) · [Credit](#credit) · [Subscriptions](#subscriptions) · [The App Store](#the-app-store) · [Deleted customers](#deleted-customers) · [Pushes](#pushes) · [Events](#events) · [Reconciliation](#reconciliation) · [The web console](#the-web-console) · [Setting till up](#setting-till-up) · [API](#api) · [Errors](#errors) · [Configuration](#configuration) · [Operating till](#operating-till) · [Limitations](#limitations) · [Development](#development)
@@ -312,7 +316,7 @@ It takes nobody for deleted whom ward does not say to be gone, by the [rules all
 1. Before the deletion, list the customer's subscriptions. For each with `provider` `appstore` that is neither ended nor has `cancel_at_period_end`, say that Apple goes on charging, and show `AppStore.showManageSubscriptions(in:)` or open its `manage_url`.
 2. After the deletion, till sends the app `subscription.cancellation_needed`, whose subscription has the `manageUrl`: at once, and again each time Apple charges the customer or they turn the renewal on. What Apple charged is recorded as before.
 
-**The first step is not optional.** Once the account is deleted there is no way to write to them, unless the app keeps an address of its own: ward's `user.deleted` has the user's ID alone, and bell sends nothing to a user who was deleted. To remind them after the deletion, only an address that the app itself kept, and that they agreed to being used for this, will do. `Sail.deleteAccount` of [sail](https://github.com/luminyra/sail) refuses to delete an account while its user has not confirmed these subscriptions.
+**The first step is not optional.** Once the account is deleted there is no way to write to them, unless the app keeps an address of its own: ward's `user.deleted` has the user's ID alone, and bell sends nothing to a user who was deleted. To remind them after the deletion, only an address that the app itself kept, and that they agreed to being used for this, will do. A client integration should refuse to delete an account while its user has not confirmed these subscriptions.
 
 ## Pushes
 

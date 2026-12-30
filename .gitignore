@@ -10,3 +10,7 @@
 bin/
 !internal/adapter/provider/testdata/*.pem
 !internal/adapter/appstore/testdata/*.pem
+
+# Swift Package Manager
+.build/
+.swiftpm/
