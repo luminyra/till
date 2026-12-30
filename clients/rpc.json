@@ -1,0 +1,8 @@
+{
+  "payment/v1/payment": {
+    "PaymentService": "CreatePayment GetPayment ListPayments CancelPayment ListRefunds ListPacks",
+    "CreditService": "GetBalance ListEntries",
+    "SubscriptionService": "ListPlans CreateSubscription GetSubscription ListSubscriptions ChangeSubscription CancelSubscription ResumeSubscription ListInvoices",
+    "AppStoreService": "GetAppStoreAccount SubmitAppStoreTransaction"
+  }
+}

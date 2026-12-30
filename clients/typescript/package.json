@@ -1,0 +1,28 @@
+{
+  "name": "@luminyra/till",
+  "version": "0.1.0",
+  "description": "Browser client for Luminyra Till",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "generate": "node tool/generate.mjs",
+    "check:generated": "node tool/generate.mjs --check",
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run check:generated && npm run build && tsc -p test/tsconfig.json && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "protobufjs": "^8.0.0",
+    "typescript": "^6.0.0"
+  },
+  "types": "./dist/index.d.ts"
+}
