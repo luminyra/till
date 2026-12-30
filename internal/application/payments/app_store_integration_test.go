@@ -296,13 +296,14 @@ func TestAppStoreRefunds(t *testing.T) {
 	}
 	a.notified("REFUND", spentTx.ID)
 	want(t, "refunded though spent", a.payment(spent.ID()).AmountRefunded, 1299)
-	want(t, "never below zero", a.points(alice), 30)
+	want(t, "what was left is taken back", a.points(alice), 0)
+	a.lotsMatch(alice)
 	a.clock.Add(time.Minute)
 	if _, err := a.store.ReverseRefund(spentTx.ID); err != nil {
 		t.Fatal(err)
 	}
 	a.notified("REFUND_REVERSED", spentTx.ID)
-	want(t, "nothing taken, nothing given back", a.points(alice), 30)
+	want(t, "what was taken is given back", a.points(alice), 30)
 
 	// A refund that till hears of before the purchase.
 	early := a.buy(bob)

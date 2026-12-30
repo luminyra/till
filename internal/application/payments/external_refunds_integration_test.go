@@ -264,13 +264,14 @@ func TestExternalRefundCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.notifyWeChat(pack.ID())
-	// 1500 of the credit is left: 1000 is taken back, 2000 is not there.
+	// The older top-up is spent, and written off. Of the other 1500 is left, which
+	// is taken back.
 	c.wechat.ConsoleRefund(there.ID(), 1000, "SUCCESS")
 	c.alipay.ConsoleRefund(spent.ID(), "console-1", 2000)
 	c.wechat.ConsoleRefund(pack.ID(), 500, "SUCCESS")
 	c.clock.Add(24 * time.Hour)
 	c.reconcile(day)
-	want := map[string]int64{"credit:shop:alice:CNY": 500, "adjustments:CNY": 2000, "credit:shop:alice:PTS": 50, "alipay:CNY": 0}
+	want := map[string]int64{"credit:shop:alice:CNY": 0, "adjustments:CNY": 1500, "credit:shop:alice:PTS": 50, "alipay:CNY": 0}
 	c.wantBalances(want)
 	c.reconcile(day)
 	c.wantBalances(want)

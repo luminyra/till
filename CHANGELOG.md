@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Changed
+
+- A refund made in a provider's console, or by Apple, takes back what is left of the credit that the payment bought, and writes off only what was spent. It took nothing before unless all of it was there, and could take credit of other payments.
+
 ### Fixed
 
 - A Checkout Session that another integration of the Stripe account made no longer counts for a payment or subscription of till's because of its `client_reference_id`. till knows its own by their metadata.

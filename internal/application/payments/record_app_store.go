@@ -145,7 +145,7 @@ func (s *Service) reverseRefund(ctx context.Context, rf *domain.Refund, p *domai
 		if err != nil {
 			return err
 		}
-		id := "refund-credit-reversal:" + rf.ID
+		id := creditReversal(*rf)
 		if err := s.addLot(ctx, account.ID, id, domain.LotPurchased, rf.Credit, time.Time{}); err != nil {
 			return err
 		}

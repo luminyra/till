@@ -259,11 +259,25 @@ func lotsForRefund(lots []domain.Lot, p domain.Payment) []domain.Lot {
 	return out
 }
 
+// creditOf returns the lots that a payment credited: its own, and those that
+// the reversals of its refunds gave back.
+func creditOf(lots []domain.Lot, p domain.Payment, refunds []domain.Refund) []domain.Lot {
+	return slices.DeleteFunc(slices.Clone(lots), func(l domain.Lot) bool {
+		return l.ID != "payment:"+p.ID() && l.ID != "pack:"+p.ID() &&
+			!slices.ContainsFunc(refunds, func(rf domain.Refund) bool { return l.ID == creditReversal(rf) })
+	})
+}
+
+// creditReversal is the transfer, and the lot, that gives back the credit that a
+// refund took.
+func creditReversal(rf domain.Refund) string { return "refund-credit-reversal:" + rf.ID }
+
 // takeRefundCredit takes back the credit of a refund that succeeded: what
-// its hold reserved, or, for one made in the provider's console, what is still
-// there, writing off a top-up's refund whose credit was spent. A pack's
-// console refund takes its share net of what the payment's other refunds
-// took or hold, and records it in rf.Credit.
+// its hold reserved, or, for one made in the provider's console, what is left
+// of the credit that the payment itself bought, never of other credit. What
+// was spent of a top-up's is written off. A pack's console refund takes its
+// share net of what the payment's other refunds took or hold, and records
+// what it took in rf.Credit.
 func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p domain.Payment, id, to string, meta map[string]string) error {
 	currency := creditCurrency(p)
 	account, err := s.ledger.Open(ctx, domain.CreditAccount(p.App, p.Customer, currency))
@@ -282,17 +296,16 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p dom
 		}
 		return s.settleHolds(ctx, account.ID)
 	}
-	// Refunded in the provider's console: take the credit back if it is still
-	// there, and write the refund off if it was spent.
+	// Refunded in the provider's console, spent or not: take back what is left
+	// of the credit, and write the rest off.
+	refunds, err := s.store.Refunds(ctx, p.ID())
+	if err != nil {
+		return err
+	}
 	amount := rf.Amount
 	if p.Pack != "" {
-		refunds, err := s.store.Refunds(ctx, p.ID())
-		if err != nil {
-			return err
-		}
 		pending, taken := refundCredits(refunds, rf.ID)
-		amount = domain.RefundCredit(p, rf.Amount, pending, taken)
-		if amount == 0 {
+		if amount = domain.RefundCredit(p, rf.Amount, pending, taken); amount == 0 {
 			return nil
 		}
 	}
@@ -303,23 +316,34 @@ func (s *Service) takeRefundCredit(ctx context.Context, rf *domain.Refund, p dom
 	if account, err = s.ledger.Account(ctx, account.ID); err != nil {
 		return err
 	}
-	from, code := account.ID, domain.CodeRefund
-	if account.Available() < amount {
-		s.log.WarnContext(ctx, "console refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID()))
-		if p.Pack != "" {
-			return nil
-		}
-		from, code = domain.Account("adjustments", rf.Currency), domain.CodeWriteOff
-	} else if err := s.takeLots(ctx, account.ID, lotsForRefund(lots, p), amount, ""); err != nil {
-		return err
+	lots = creditOf(lots, p, refunds)
+	var left int64
+	for _, l := range lots {
+		left += l.Remaining
 	}
-	if _, err = s.ledger.Post(ctx, book.Transfer{ID: id, Debit: from, Credit: to, Amount: amount, Code: code, Metadata: meta}); err != nil {
-		return err
+	take := min(amount, left, account.Available())
+	if take > 0 {
+		if err := s.takeLots(ctx, account.ID, lots, take, ""); err != nil {
+			return err
+		}
+		if _, err := s.ledger.Post(ctx, book.Transfer{ID: id, Debit: account.ID, Credit: to, Amount: take, Code: domain.CodeRefund, Metadata: meta}); err != nil {
+			return err
+		}
 	}
 	if p.Pack != "" {
-		rf.Credit = amount
+		rf.Credit = take
 	}
-	return nil
+	if take == amount {
+		return nil
+	}
+	s.log.WarnContext(ctx, "console refund of spent credit written off", slog.String("refund", rf.ID), slog.String("payment", p.ID()),
+		slog.Int64("taken_back", take), slog.Int64("written_off", amount-take))
+	if p.Pack != "" {
+		return nil
+	}
+	_, err = s.ledger.Post(ctx, book.Transfer{ID: "refund-write-off:" + rf.ID, Debit: domain.Account("adjustments", rf.Currency), Credit: to,
+		Amount: amount - take, Code: domain.CodeWriteOff, Metadata: meta})
+	return err
 }
 
 // refundCredits sums, over a payment's refunds other than skip, the amount

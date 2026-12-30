@@ -677,8 +677,8 @@ func TestDashboardRefund(t *testing.T) {
 	}
 	want(t, "refunded", e.payment(order.ID()).AmountRefunded, int64(1000))
 
-	// A top-up refunded in the dashboard after its credit was spent is
-	// written off.
+	// A top-up refunded in the dashboard takes back what is left of its credit;
+	// what was spent is written off. Other credit stays.
 	p, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Purpose: domain.TopUp, Amount: 2000, Currency: "USD", IdempotencyKey: "t1"})
 	if err != nil {
 		t.Fatal(err)
@@ -688,11 +688,23 @@ func TestDashboardRefund(t *testing.T) {
 	if _, err := e.svc.Spend(e.ctx, backend, payments.SpendRequest{ID: "s1", Customer: "alice", Currency: "USD", Amount: 1500}); err != nil {
 		t.Fatal(err)
 	}
+	second, err := e.svc.CreatePayment(e.ctx, alice, domain.PaymentRequest{Purpose: domain.TopUp, Amount: 700, Currency: "USD", IdempotencyKey: "t2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Pay(second.StripePaymentIntent, stripetest.CardVisa)
+	e.deliver("payment_intent.succeeded", second.StripePaymentIntent)
+	e.deliver("refund.created", e.fake.RefundDashboard(p.StripePaymentIntent, 300))
+	want(t, "all of it was left", e.balance("credit:shop:alice:USD"), 200+700)
+	want(t, "nothing written off", e.balance("adjustments:USD"), 0)
 	e.deliver("refund.created", e.fake.RefundDashboard(p.StripePaymentIntent, 1000))
-	want(t, "credit kept", e.balance("credit:shop:alice:USD"), 500)
-	want(t, "written off", e.balance("adjustments:USD"), 1000)
+	want(t, "the rest taken back, and no other credit", e.balance("credit:shop:alice:USD"), 700)
+	want(t, "the spent part written off", e.balance("adjustments:USD"), 800)
 	e.deliver("refund.created", e.fake.RefundDashboard(p.StripePaymentIntent, 500))
-	want(t, "credit taken back", e.balance("credit:shop:alice:USD"), 0)
+	want(t, "nothing left to take", e.balance("credit:shop:alice:USD"), 700)
+	want(t, "all written off", e.balance("adjustments:USD"), 1300)
+	want(t, "money", e.balance("stripe:USD"), 2700-300-1000-500+3000-1000-fee(3000)-fee(2000)-fee(700))
+	e.lotsAddUp()
 }
 
 // A Checkout Session that another integration of the account made does not take
