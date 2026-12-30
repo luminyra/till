@@ -25,7 +25,8 @@ fmt: ## Format Go source files
 	gofmt -w .
 
 fmt-check: ## Verify Go source formatting
-	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
+	@files="$$(gofmt -l .)" || exit 1; \
+	test -z "$$files" || { echo "Run gofmt on:"; echo "$$files"; exit 1; }
 
 tidy: ## Verify module metadata against the selected dependencies
 	GOWORK=off $(GO) mod tidy -diff
@@ -62,13 +63,15 @@ sdk-cover: ## Test the SDK module with the race detector and check its coverage
 	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)" -coverpkg=github.com/luminyra/till/sdk/usage -coverprofile="$$tmp/sql"; \
 	awk 'NR == 1 { print; next } FNR == 1 { next } { k = $$1 " " $$2; if (!(k in c)) o[++n] = k; c[k] += $$3 } \
 		END { for (i = 1; i <= n; i++) print o[i], c[o[i]] }' "$$tmp/unit" "$$tmp/sql" > "$$out"; \
-	cd sdk; $(GO) tool cover -func="$$out" | awk -v min="$(SDK_COVER_MIN)" '/^total:/ { print "sdk coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }'
+	cd sdk; $(GO) tool cover -func="$$out" > "$$tmp/report"; \
+	awk -v min="$(SDK_COVER_MIN)" '/^total:/ { print "sdk coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }' "$$tmp/report"
 
 cover: ## Check unit, integration and end-to-end coverage with the race detector
-	@set -eu; out=$$(mktemp); source=$$(mktemp); trap 'rm -f "$$out" "$$source"' EXIT; \
-	./scripts/integration.sh "$(GO)" -shuffle=on -coverpkg=./... -coverprofile="$$out"; \
-	awk '!/\.pb\.go:|stripetest|alipaytest|wechatpaytest|appstoretest/' "$$out" > "$$source"; \
-	$(GO) tool cover -func="$$source" | awk -v min="$(COVER_MIN)" '/^total:/ { print "source coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }'
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
+	./scripts/integration.sh "$(GO)" -shuffle=on -coverpkg=./... -coverprofile="$$tmp/cover"; \
+	awk '!/\.pb\.go:|stripetest|alipaytest|wechatpaytest|appstoretest/' "$$tmp/cover" > "$$tmp/source"; \
+	$(GO) tool cover -func="$$tmp/source" > "$$tmp/report"; \
+	awk -v min="$(COVER_MIN)" '/^total:/ { print "source coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }' "$$tmp/report"
 
 check: fmt-check tidy vet fix test sdk-cover cover ## Run the repository checks
 
