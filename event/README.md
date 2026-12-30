@@ -14,6 +14,6 @@ go get github.com/luminyra/till/event@latest
 
 `Subject(prefix, app, type)` is where till publishes an event, `till.events.shop.payment.succeeded`, and `Subjects(prefix, app)` filters those of an app, or of every app without one.
 
-The module depends on the standard library and dove's event envelope alone, so any service can decode till's events without till's gRPC contract. `TypeOf` tells what an event is, `Decode[event.PaymentData]` reads it, and their errors on a body that is not an event match `ErrMalformed`. The [SDK](../sdk) receives the events by webhook or with dove.
+The module depends on the standard library and dove's event envelope alone, so any service can decode till's events without till's gRPC contract. `TypeOf` tells what an event is, `Decode[event.PaymentData]` reads it, and their errors on a body that is not an event match `ErrMalformed`. The [SDK](../sdk/go) receives the events by webhook or with dove.
 
 It was `github.com/luminyra/till/api/event` before; change the import path, the names are the same.

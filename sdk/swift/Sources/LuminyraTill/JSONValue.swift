@@ -1,7 +1,7 @@
-// Shared by every Luminyra client and written by clients/typescript/tool/generate.mjs. Do not edit here.
+// Shared by every Luminyra client and written by sdk/typescript/tool/generate.mjs. Do not edit here.
 import Foundation
 
-extension {{Client}} {
+extension Till {
     /// JSON for the service's extensible metadata and structured values.
     public enum JSONValue: Codable, Sendable, Equatable {
         case null

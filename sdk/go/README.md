@@ -67,7 +67,7 @@ defer charges.Done(ctx, c)
 // Make the call, over by c.EndsAt.
 ```
 
-**The meter** says what a charge did cost. For calls to models through [weir](https://github.com/luminyra/weir), take that of [`weir/sdk/meter`](https://github.com/luminyra/weir/tree/main/sdk#charging-with-till), which finds the cost by the trace that weir's SDK gives each call:
+**The meter** says what a charge did cost. For calls to models through [weir](https://github.com/luminyra/weir), take that of [`weir/sdk/meter`](https://github.com/luminyra/weir/tree/main/sdk/go#charging-with-till), which finds the cost by the trace that weir's SDK gives each call:
 
 ```go
 costs, err := weir.New(weir.ClientConfig{URL: "https://models.example.com", Tokens: machine})

@@ -40,12 +40,12 @@ func example(baseURL: URL, token: @escaping Till.AccessToken) async throws {
 
 ## 维护接口
 
-`clients/rpc.json` 是各端共用的用户接口清单。生成器依据 `api/proto` 的 HTTP 绑定和消息定义生成 Swift 方法、请求和响应类型。按 protobuf JSON 约定，64 位整数使用十进制字符串，时间戳使用 RFC 3339 字符串，字节使用 Base64 字符串。服务端新增的枚举值解码为 `.unknown(原始值)`，`switch` 需处理该分支。
+[`clients/rpc.json`](../../clients/rpc.json) 是各端共用的用户接口清单。生成器依据 `api/proto` 的 HTTP 绑定和消息定义生成 Swift 方法、请求和响应类型。按 protobuf JSON 约定，64 位整数使用十进制字符串，时间戳使用 RFC 3339 字符串，字节使用 Base64 字符串。服务端新增的枚举值解码为 `.unknown(原始值)`，`switch` 需处理该分支。
 
 三端共用[同一个生成器](../typescript/tool/generate.mjs)。使用 Node.js 在仓库根目录执行以下操作，应用构建无须 Node.js。
 
 ```sh
-cd clients/typescript
+cd sdk/typescript
 npm ci
 npm run generate
 ```

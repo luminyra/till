@@ -6,7 +6,7 @@ Browser ES modules with TypeScript declarations and no runtime dependencies.
 ## Install from source
 
 With Node 22 or later, run `npm ci`, `npm test` and `npm pack` in
-`clients/typescript`. In your application install the resulting archive.
+`sdk/typescript`. In your application install the resulting archive.
 
 ```sh
 npm install /path/to/luminyra-till-0.1.0.tgz
@@ -71,7 +71,7 @@ decimal strings for 64-bit integers, Base64 bytes, enum names and timestamp
 strings. Path fields are required. The server enforces business rules.
 
 Review access and HTTP bindings before changing the shared user method
-list in [clients/rpc.json](../rpc.json). Run `npm run generate` after
+list in [clients/rpc.json](../../clients/rpc.json). Run `npm run generate` after
 changing this list or the service's [protobuf contracts](../../api/proto).
 The [generator](tool/generate.mjs) is the same file in every service.
 Change it in [luminyra/.github](https://github.com/luminyra/.github/blob/main/clients/generate.mjs)

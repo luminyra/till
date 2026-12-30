@@ -5,7 +5,7 @@ BUF ?= buf
 # TILL_TEST_DATABASE_URL.
 COVER_MIN ?= 84
 SDK_COVER_MIN ?= 95
-USAGE_TESTS := sdk/usage/integration
+USAGE_TESTS := sdk/go/usage/integration
 
 # Inside the Luminyra workspace, build against the local libraries in
 # ../go.work; a standalone checkout, such as CI, uses published versions.
@@ -32,18 +32,18 @@ tidy: ## Verify module metadata against the selected dependencies
 	GOWORK=off $(GO) mod tidy -diff
 	cd api && GOWORK=off $(GO) mod tidy -diff
 	cd event && GOWORK=off $(GO) mod tidy -diff
-	cd sdk && GOWORK=off $(GO) mod tidy -diff
+	cd sdk/go && GOWORK=off $(GO) mod tidy -diff
 	cd $(USAGE_TESTS) && GOWORK=off $(GO) mod tidy -diff
 
 vet: ## Run Go static analysis, the integration tests included
 	$(GO) vet -tags=integration ./...
 	cd api && $(GO) vet ./...
 	cd event && $(GO) vet ./...
-	cd sdk && $(GO) vet ./...
+	cd sdk/go && $(GO) vet ./...
 	cd $(USAGE_TESTS) && GOWORK=off $(GO) vet -tags=integration ./...
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
-	@status=0; for dir in . api event sdk $(USAGE_TESTS); do \
+	@status=0; for dir in . api event sdk/go $(USAGE_TESTS); do \
 		work="$$GOWORK"; [ "$$dir" != $(USAGE_TESTS) ] || work=off; \
 		out=$$(cd "$$dir" && export GOWORK="$$work" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...) || status=1; \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
@@ -53,17 +53,17 @@ test: ## Run the unit tests of every module
 	$(GO) test -count=1 ./...
 	cd api && $(GO) test -count=1 ./...
 	cd event && $(GO) test -count=1 ./...
-	cd sdk && $(GO) test -count=1 ./...
+	cd sdk/go && $(GO) test -count=1 ./...
 
 # The PostgreSQL store of sdk/usage is tested in a module of its own, which
 # brings the driver, so coverage merges both runs.
 sdk-cover: ## Test the SDK module with the race detector and check its coverage
 	@set -eu; tmp=$$(mktemp -d); out="$$tmp/all"; trap 'rm -r "$$tmp"' EXIT; \
-	(cd sdk; $(GO) test -race -count=1 -coverprofile="$$tmp/unit" ./...); \
+	(cd sdk/go; $(GO) test -race -count=1 -coverprofile="$$tmp/unit" ./...); \
 	DIR=$(USAGE_TESTS) GOWORK=off ./scripts/integration.sh "$(GO)" -coverpkg=github.com/luminyra/till/sdk/usage -coverprofile="$$tmp/sql"; \
 	awk 'NR == 1 { print; next } FNR == 1 { next } { k = $$1 " " $$2; if (!(k in c)) o[++n] = k; c[k] += $$3 } \
 		END { for (i = 1; i <= n; i++) print o[i], c[o[i]] }' "$$tmp/unit" "$$tmp/sql" > "$$out"; \
-	cd sdk; $(GO) tool cover -func="$$out" > "$$tmp/report"; \
+	cd sdk/go; $(GO) tool cover -func="$$out" > "$$tmp/report"; \
 	awk -v min="$(SDK_COVER_MIN)" '/^total:/ { print "sdk coverage: " $$NF " (minimum " min "%)"; found = 1; pass = $$NF+0 >= min } END { exit !(found && pass) }' "$$tmp/report"
 
 cover: ## Check unit, integration and end-to-end coverage with the race detector

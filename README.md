@@ -26,9 +26,9 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/till/cover.webp" alt="A brass cash register with its drawer open and three coins on the counter." width="640"></p>
 
-**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+**Client SDKs** · [TypeScript](sdk/typescript) · [Swift](sdk/swift) · [Kotlin](sdk/kotlin)
 
-Use these clients for payments, balance and subscriptions. Keep application secrets on the backend with the [Go SDK](sdk).
+Use these clients for payments, balance and subscriptions. Keep application secrets on the backend with the [Go SDK](sdk/go).
 
 ## Contents
 
@@ -44,7 +44,7 @@ Four modules:
 | --- | --- |
 | `github.com/luminyra/till` | The service, `cmd/till`. |
 | [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings. |
-| [`github.com/luminyra/till/sdk`](sdk) | The Go SDK for backends, package `till`: a client, a webhook receiver, a NATS consumer, and [`usage`](sdk/README.md#charging-for-usage), which holds credit for a call and takes what it cost. |
+| [`github.com/luminyra/till/sdk`](sdk/go) | The Go SDK for backends, package `till`: a client, a webhook receiver, a NATS consumer, and [`usage`](sdk/go/README.md#charging-for-usage), which holds credit for a call and takes what it cost. |
 | [`github.com/luminyra/till/event`](event) | The events till sends, for services that decode them without the SDK or gRPC. |
 
 ## Quick start
@@ -60,7 +60,7 @@ Then set till up in [the web console](#the-web-console): the payment providers, 
 
 With Stripe, in Stripe's dashboard, add a webhook endpoint at `https://<till>/stripe/webhook` for `payment_intent.*`, `checkout.session.*`, `charge.refunded`, `charge.dispute.*` and `refund.*`, and, with plans, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.updated` and `invoice_payment.paid`. Enter its signing secret in the console. Alipay and WeChat Pay are told where to post with every trade, under `http.public_url`, so nothing is set in their consoles but the keys. The App Store is set up as [below](#setting-it-up).
 
-From your backend, with the [SDK](sdk):
+From your backend, with the [SDK](sdk/go):
 
 ```go
 client, _ := till.Dial(till.ClientConfig{Address: "till.internal:9090", Key: os.Getenv("TILL_KEY")})
@@ -139,7 +139,7 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 | `SettleSpend` | End a hold by what was used: take `amount` and return the rest. 0 means 0 and returns it all, and `amount` may not be left out. |
 
 - **What a hold ends as.** `CaptureSpend` with `amount` 0, or without one, takes the whole hold. That stays as it is for the apps that rely on it. Where the amount is computed and may be 0, call `SettleSpend`, or `ReleaseSpend` for 0.
-- **Charging for usage.** When the cost is known only after the fact, as with a call to a model, the SDK's [`usage`](sdk/README.md#charging-for-usage) package holds, asks what it cost, takes that and survives restarts on the way. For models called through [weir](https://github.com/luminyra/weir), its [SDK](https://github.com/luminyra/weir/tree/main/sdk#charging-with-till) says what a call cost.
+- **Charging for usage.** When the cost is known only after the fact, as with a call to a model, the SDK's [`usage`](sdk/go/README.md#charging-for-usage) package holds, asks what it cost, takes that and survives restarts on the way. For models called through [weir](https://github.com/luminyra/weir), its [SDK](https://github.com/luminyra/weir/tree/main/sdk/go#charging-with-till) says what a call cost.
 - **Lots.** Every top-up, pack and grant is a lot of credit, kept next to the ledger. Spends and holds take from the lots in a fixed order: those that expire, soonest first; then granted credit; then purchased; each oldest first. A capture of part of a hold gives back what it did not use to the lots it took last; a release or a hold that times out gives all back.
 - **Expiry.** Every minute, what is left of lots that expired is posted from the customer to `expired:<CUR>`, as an `expiry` entry whose reference is the grant. Credit held when its lot expired expires when the hold gives it back.
 - **Packs.** Each app lists packs: a price, and the credit it buys, in the price's currency or the app's own.
@@ -298,7 +298,7 @@ till customer close shop -yes -config till.toml   # asks again, and closes them,
 
 IDs after the app limit it to these. It does what the event would have done, the tills that serve end the rest within half a minute, and it can be repeated. Nothing opens a closed customer again.
 
-It takes nobody for deleted whom ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/leavers):
+It takes nobody for deleted whom ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/go/leavers):
 
 - ward has to confirm that the key is this app's. A full key, `sk_`, that an earlier till stored is not used: replace it in the console; `till check` finds it, and asks ward about the others. till asks at `ward.origin`, or else `auth.issuer`.
 - Only an ID as ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others, such as an app's own `guest-7`, are left alone.

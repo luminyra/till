@@ -1,11 +1,11 @@
-// Shared by every Luminyra client and written by clients/typescript/tool/generate.mjs. Do not edit here.
+// Shared by every Luminyra client and written by sdk/typescript/tool/generate.mjs. Do not edit here.
 import Foundation
 import CoreFoundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 
-public enum {{Client}} {
+public enum Till {
     public enum ClientError: Error {
         case invalidURL, invalidInput, invalidToken, invalidResponse
     }
@@ -22,64 +22,32 @@ public enum {{Client}} {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
-public struct {{Client}}Client: Sendable {
+public struct TillClient: Sendable {
     private let baseURL: URL
-    private let accessToken: {{Client}}.AccessToken
-    let transport: {{Client}}.Transport
-//#if appId
-    let appId: String
-//#end
-//#if context
-    let appPath: String
-    let contextHeaders: [String: String]
-//#end
+    private let accessToken: Till.AccessToken
+    let transport: Till.Transport
 
     /// Pass a fresh user token on each authenticated call. A custom transport must reject redirects.
     public init(
         baseURL: URL,
-//#if appId
-        appId: String,
-//#end
-//#if context
-        appId: String,
-        anonymousId: String? = nil,
-        platform: String? = nil,
-        version: String? = nil,
-//#end
-        accessToken: @escaping {{Client}}.AccessToken = { nil },
-        transport: {{Client}}.Transport? = nil
+        accessToken: @escaping Till.AccessToken = { nil },
+        transport: Till.Transport? = nil
     ) throws {
         try validateURL(baseURL)
-        guard baseURL.query == nil else { throw {{Client}}.ClientError.invalidURL }
+        guard baseURL.query == nil else { throw Till.ClientError.invalidURL }
         self.baseURL = baseURL
         self.accessToken = accessToken
-//#if appId
-        try validateHeader(appId)
-        self.appId = appId
-//#end
-//#if context
-        self.appPath = try "/v1/edge/apps/" + segment(appId)
-        self.contextHeaders = [
-            "X-Anonymous-Id": anonymousId,
-            "X-Platform": platform,
-            "X-Client-Version": version,
-        ].compactMapValues { $0 }
-//#end
         if let transport {
             self.transport = transport
         } else {
             let config = URLSessionConfiguration.ephemeral
-//#if appId
-            config.httpShouldSetCookies = true
-//#else
             config.httpShouldSetCookies = false
-//#end
             config.urlCache = nil
             config.urlCredentialStorage = nil
             let session = URLSession(configuration: config)
             self.transport = { request in
                 let (data, response) = try await session.data(for: request, delegate: RejectRedirects())
-                guard let http = response as? HTTPURLResponse else { throw {{Client}}.ClientError.invalidResponse }
+                guard let http = response as? HTTPURLResponse else { throw Till.ClientError.invalidResponse }
                 return (data, http)
             }
         }
@@ -88,7 +56,7 @@ public struct {{Client}}Client: Sendable {
     func endpoint(_ path: String) throws -> URL {
         var base = baseURL.absoluteString
         while base.hasSuffix("/") { base.removeLast() }
-        guard path.hasPrefix("/"), let url = URL(string: base + path) else { throw {{Client}}.ClientError.invalidURL }
+        guard path.hasPrefix("/"), let url = URL(string: base + path) else { throw Till.ClientError.invalidURL }
         return url
     }
 
@@ -114,14 +82,14 @@ public struct {{Client}}Client: Sendable {
         let query = method == "GET" || method == "DELETE" || bytes != nil
         if query || !keys.isEmpty {
             guard var object = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-                throw {{Client}}.ClientError.invalidInput
+                throw Till.ClientError.invalidInput
             }
             keys.forEach { object.removeValue(forKey: $0) }
             if query {
                 let items = try queryItems(object)
                 if !items.isEmpty {
                     guard let target = URL(string: url.absoluteString + "?" + items.joined(separator: "&")) else {
-                        throw {{Client}}.ClientError.invalidURL
+                        throw Till.ClientError.invalidURL
                     }
                     url = target
                 }
@@ -132,26 +100,19 @@ public struct {{Client}}Client: Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-//#if appId
-        request.httpShouldHandleCookies = auth == .none
-//#else
         request.httpShouldHandleCookies = false
-//#end
         request.timeoutInterval = requestTimeout + wait
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (name, value) in headers {
             try validateHeader(value)
             request.setValue(value, forHTTPHeaderField: name)
         }
-//#if appId
-        request.setValue(appId, forHTTPHeaderField: "X-Ward-App")
-//#end
         if auth != .none {
             if let token = try await accessToken(), !token.isEmpty {
                 try validateUserToken(token)
                 request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
             } else if auth == .user {
-                throw {{Client}}.ClientError.invalidToken
+                throw Till.ClientError.invalidToken
             }
         }
         if let bytes {
@@ -166,33 +127,8 @@ public struct {{Client}}Client: Sendable {
                 (response.statusCode == 304 && headers["If-None-Match"] != nil) else {
             throw failure(response, data)
         }
-//#if appId
-        return (cookieToken(data, response, path), response)
-//#else
         return (data, response)
-//#end
     }
-//#if appId
-
-    // Ward hands an app its refresh token in a cookie. Put it into the answer, where a session can keep it.
-    private func cookieToken(_ data: Data, _ response: HTTPURLResponse, _ path: String) -> Data {
-        let fields = Dictionary(uniqueKeysWithValues: response.allHeaderFields.compactMap { key, value in
-            (key as? String).flatMap { key in (value as? String).map { (key, $0) } }
-        })
-        // Foundation drops a Secure cookie that comes over HTTP, as from a ward on this machine.
-        var secure = URLComponents()
-        secure.scheme = "https"
-        secure.host = baseURL.host
-        guard path.hasPrefix("/v1/sessions:"), let secure = secure.url,
-              let cookie = HTTPCookie.cookies(withResponseHeaderFields: fields, for: secure)
-                .last(where: { $0.name == "__Host-ward_rt_" + appId.lowercased() }), !cookie.value.isEmpty,
-              cookie.expiresDate.map({ $0 > Date() }) ?? true,
-              var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { return data }
-        object["refreshToken"] = cookie.value
-        return (try? JSONSerialization.data(withJSONObject: object)) ?? data
-    }
-//#end
 }
 
 struct Empty: Codable, Sendable {}
@@ -208,7 +144,7 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-func failure(_ response: HTTPURLResponse, _ data: Data) -> {{Client}}.HTTPError {
+func failure(_ response: HTTPURLResponse, _ data: Data) -> Till.HTTPError {
     let fields = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     let details = fields?["details"] as? [[String: Any]]
     let code = details?.compactMap { $0["reason"] as? String }.first ?? (fields?["code"] as? String)
@@ -221,33 +157,33 @@ func failure(_ response: HTTPURLResponse, _ data: Data) -> {{Client}}.HTTPError 
 func validateURL(_ url: URL) throws {
     guard let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, url.fragment == nil,
           url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host))
-    else { throw {{Client}}.ClientError.invalidURL }
+    else { throw Till.ClientError.invalidURL }
 }
 
 /// Catches common credential mix-ups before anything is sent.
 func validateUserToken(_ token: String) throws {
     guard !token.isEmpty, !token.contains(where: \.isWhitespace),
           token.range(of: #"^(?:(?:[a-z0-9][a-z0-9-]*_)?(?:sk|rk|mk|mo|enroll)_|-----BEGIN)"#, options: [.regularExpression, .caseInsensitive]) == nil
-    else { throw {{Client}}.ClientError.invalidToken }
+    else { throw Till.ClientError.invalidToken }
     try validateHeader(token)
 }
 
 func validateHeader(_ value: String) throws {
     guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-          value.rangeOfCharacter(from: .controlCharacters) == nil else { throw {{Client}}.ClientError.invalidInput }
+          value.rangeOfCharacter(from: .controlCharacters) == nil else { throw Till.ClientError.invalidInput }
 }
 
 private let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
 private func escape(_ value: String) throws -> String {
     guard let encoded = value.addingPercentEncoding(withAllowedCharacters: unreserved) else {
-        throw {{Client}}.ClientError.invalidInput
+        throw Till.ClientError.invalidInput
     }
     return encoded
 }
 
 func segment(_ value: String) throws -> String {
-    guard !value.isEmpty, value != ".", value != ".." else { throw {{Client}}.ClientError.invalidInput }
+    guard !value.isEmpty, value != ".", value != ".." else { throw Till.ClientError.invalidInput }
     return try escape(value)
 }
 
@@ -262,10 +198,17 @@ private func queryItems(_ fields: [String: Any]) throws -> [String] {
             } else if let number = item as? NSNumber {
                 value = CFGetTypeID(number) == CFBooleanGetTypeID() ? String(number.boolValue) : number.stringValue
             } else {
-                throw {{Client}}.ClientError.invalidInput
+                throw Till.ClientError.invalidInput
             }
             items.append(try escape(key) + "=" + escape(value))
         }
     }
     return items
+}
+
+func validateKey(_ key: String) throws {
+    let alphabet = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:@/+=-")
+    guard (1...128).contains(key.utf8.count), key.unicodeScalars.allSatisfy(alphabet.contains) else {
+        throw Till.ClientError.invalidInput
+    }
 }

@@ -7,7 +7,7 @@ Create and inspect user payments, subscriptions, balances, invoices and App Stor
 This standalone Kotlin/JVM library uses JDK 17 and Kotlin 2.5.0. Add the build in `settings.gradle.kts`, adjusting the path to your checkout.
 
 ```kotlin
-includeBuild("../till/clients/android") { name = "luminyra-till" }
+includeBuild("../till/sdk/kotlin") { name = "luminyra-till" }
 ```
 
 In the application module's `build.gradle.kts`, use the local dependency with Maven Central enabled.
@@ -53,10 +53,10 @@ Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for s
 
 ## Contract
 
-The generated [TillClient and models](src/main/kotlin/dev/luminyra/till/TillClient.kt) follow ProtoJSON. Pass 64-bit integers as decimal strings. An enumeration keeps a value that this version does not know, so give every `when` an `else` branch. Review user permissions before changing the [RPC list](../rpc.json). After editing that list or the [service definitions](../../api/proto/), regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
+The generated [TillClient and models](src/main/kotlin/dev/luminyra/till/TillClient.kt) follow ProtoJSON. Pass 64-bit integers as decimal strings. An enumeration keeps a value that this version does not know, so give every `when` an `else` branch. Review user permissions before changing the [RPC list](../../clients/rpc.json). After editing that list or the [service definitions](../../api/proto/), regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
 
 ```sh
-cd clients/typescript
+cd sdk/typescript
 npm ci
 npm run generate
 ```
@@ -80,4 +80,4 @@ suspend fun checkout(client: TillClient, payment: Payment,
 
 ## Tests
 
-From the Luminyra workspace root run `tug dev run -C till/clients/android -- gradle test`. Tests use a simulated transport and require no credentials.
+From the Luminyra workspace root run `tug dev run -C till/sdk/kotlin -- gradle test`. Tests use a simulated transport and require no credentials.

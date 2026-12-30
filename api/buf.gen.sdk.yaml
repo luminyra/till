@@ -1,0 +1,19 @@
+version: v2
+
+# Opt-in SDK bindings for till. The default api/buf.gen.yaml writes
+# api/gen/go and remains the service's server binding source of truth. SDK
+# generation is staged under gen/sdk and copied by scripts/generate-sdk.sh.
+plugins:
+  - local: [go, run, "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+    out: gen/sdk/go
+    opt: paths=source_relative
+  - local: [go, run, "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1"]
+    out: gen/sdk/go
+    opt: paths=source_relative
+  - local: [go, run, "connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.20.0"]
+    out: gen/sdk/connect-go
+    opt: paths=source_relative
+
+# TypeScript, Swift and Kotlin targets are registered by the central SDK
+# generator. Their plugin versions and runtime packages must be agreed before
+# adding them here, so this template remains deterministic with Go toolchains.
