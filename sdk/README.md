@@ -132,3 +132,10 @@ The handler answers 204 once the function returns nil, and 500 to an error, afte
 Or consume it from NATS JetStream with dove. The backend of an app reads the consumer that the operator [made for it](https://github.com/luminyra/dove#let-an-app-read-its-own-events-alone), `nats.NewGrantConsumer(conn, nats.Grant{Stream: "TILL_EVENTS", Consumer: "shop"}, events.Dove(), dove.ConsumerConfig{})`; a service of the platform subscribes to `till.Subjects("", "")`, every app's. Name the app you serve in `Events.AppID`: events of another are logged and dropped. An empty `AppID` takes the events of every app and says nothing about it: over a webhook or a consumer that several apps share, always set it. With a wrong one every event is logged, acknowledged and dropped, and does not come again: compare it with the app's ID at ward. Events come at least once: drop an event ID you handled. A body that is not an event, or whose data does not match its type, is marked `dove.Permanent`; a function's error has it delivered again.
 
 The module depends on [till/api](../api), [till/event](../event), dove, hail and gRPC, not on till itself.
+
+### Waiting for payment (source checkout)
+
+After handling any customer action, call `client.WaitPayment(ctx, id, 2*time.Second)`.
+It only reads. Check the returned status for success or cancellation. A canceled
+context or timeout never cancels the payment. Resume with the same ID.
+Use the separate [admin package](admin/README.md) for console operations.
