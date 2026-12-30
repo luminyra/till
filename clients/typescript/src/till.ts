@@ -6,7 +6,7 @@ export class TillClient {
   readonly #http: Http
 
   constructor(options: HttpOptions) {
-    this.#http = new Http(options)
+    this.#http = new Http(options, ['customerId', 'customer_id', 'clientIp', 'client_ip', 'trialDays', 'trial_days'])
   }
 
   createPayment(input: Till.CreatePaymentRequest, signal?: AbortSignal): Promise<Till.Payment> {

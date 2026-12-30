@@ -37,7 +37,8 @@ extension Till.Payment {
 
     /// Interprets provider data only. The app decides whether to open a URL or start a native SDK.
     public func nextAction() throws -> Till.PaymentAction? {
-        guard !isTerminal, status != .processing else { return nil }
+        // A pending payment has not reached its provider. An unknown status is newer than this client: keep polling.
+        guard status == .requiresPayment || status == .requiresAction else { return nil }
         switch flow {
         case .paymentIntent: return .paymentIntent(clientSecret: try required(clientSecret))
         case .checkout: return .checkout(try paymentURL(checkoutUrl))

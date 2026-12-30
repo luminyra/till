@@ -1,8 +1,34 @@
 {
-  "payment/v1/payment": {
-    "PaymentService": "CreatePayment GetPayment ListPayments CancelPayment ListRefunds ListPacks",
-    "CreditService": "GetBalance ListEntries",
-    "SubscriptionService": "ListPlans CreateSubscription GetSubscription ListSubscriptions ChangeSubscription CancelSubscription ResumeSubscription ListInvoices",
-    "AppStoreService": "GetAppStoreAccount SubmitAppStoreTransaction"
+  "client": "Till",
+  "targets": ["typescript", "swift", "kotlin"],
+  "services": {
+    "payment/v1/payment": {
+      "PaymentService": "CreatePayment GetPayment ListPayments CancelPayment ListRefunds ListPacks",
+      "CreditService": "GetBalance ListEntries",
+      "SubscriptionService": "ListPlans CreateSubscription GetSubscription ListSubscriptions ChangeSubscription CancelSubscription ResumeSubscription ListInvoices",
+      "AppStoreService": "GetAppStoreAccount SubmitAppStoreTransaction"
+    }
+  },
+  "required": {
+    "idempotencyKey": "CreatePayment CreateSubscription ChangeSubscription"
+  },
+  "omit": {
+    "customerId": {
+      "requests": true
+    },
+    "clientIp": {
+      "requests": true
+    },
+    "trialDays": {
+      "requests": true
+    }
+  },
+  "only": {
+    "CreatePaymentRequest.purpose": {
+      "value": "PURPOSE_TOP_UP",
+      "message": "Expected a top-up",
+      "swift": "PaymentPurpose",
+      "kotlin": "PaymentIntent"
+    }
   }
 }

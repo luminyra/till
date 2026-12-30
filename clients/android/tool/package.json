@@ -1,8 +1,0 @@
-{
-  "private": true,
-  "scripts": {
-    "generate": "node generate.mjs",
-    "check": "node generate.mjs --check"
-  },
-  "devDependencies": { "protobufjs": "8.8.1" }
-}

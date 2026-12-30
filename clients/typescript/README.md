@@ -61,6 +61,8 @@ You can inject `fetch` for testing.
 HTTP failures throw `HttpError` with `status`, `code`, `message`, `details`
 and `retryAfter`. Pass an optional `AbortSignal` last to cancel a request.
 Fetch and abort errors propagate directly. Writes are never retried automatically.
+A request takes at most 30 seconds, plus the wait of a long poll. Set `timeoutMs` for
+another limit, or 0 for none but your signal.
 
 ## Contracts
 
@@ -71,5 +73,7 @@ strings. Path fields are required. The server enforces business rules.
 Review access and HTTP bindings before changing the shared user method
 list in [clients/rpc.json](../rpc.json). Run `npm run generate` after
 changing this list or the service's [protobuf contracts](../../api/proto).
-Check in the generated source. `npm test` checks for drift, compiles the
+The [generator](tool/generate.mjs) is the same file in every service.
+Change it in [luminyra/.github](https://github.com/luminyra/.github/blob/main/clients/generate.mjs)
+and copy it over. Check in the generated source. `npm test` checks for drift, compiles the
 package and its typed consumer, and runs mock transport tests.

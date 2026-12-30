@@ -15,7 +15,7 @@
   },
   "scripts": {
     "generate": "node tool/generate.mjs",
-    "check:generated": "node tool/generate.mjs --check",
+    "check:generated": "node tool/generate.mjs --check typescript",
     "build": "tsc -p tsconfig.json",
     "test": "npm run check:generated && npm run build && tsc -p test/tsconfig.json && node --test test/*.test.mjs",
     "prepack": "npm run build"

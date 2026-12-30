@@ -25,7 +25,7 @@ private let base = URL(string: "https://gateway.test/api/")!
     #expect(throws: Till.ClientError.self) {
         _ = try TillClient(baseURL: URL(string: "http://example.test/")!, accessToken: { nil })
     }
-    for token in ["", "sk_x", "till_sk_x", "ward_sk_x", "parley_sk_x", "Bearer bad", "x\r\ny"] {
+    for token in ["", "sk_x", "till_sk_x", "ward_sk_x", "parley_sk_x", "berth_enroll_x", "my-app_enroll_x", "Bearer bad", "x\r\ny"] {
         let client = try TillClient(baseURL: base, accessToken: { token }, transport: { _ in
             Issue.record("Unexpected network call")
             throw CancellationError()
@@ -165,4 +165,20 @@ private actor Calls {
     }
     #expect(try account.purchaseToken(productId: "monthly", environment: .sandbox,
                                      openSubscription: .init(id: "open", provider: .appStore)) == token)
+}
+
+@Test func newerServerValuesNeitherFailNorGetLost() async throws {
+    let json = #"{"id":"1","provider":"PROVIDER_NEW","status":"PAYMENT_STATUS_NEW","flow":"FLOW_NEW","amount":"5","added":{"x":1}}"#
+    let client = try TillClient(baseURL: base, accessToken: { "user" }, transport: { _ in
+        (Data(json.utf8), HTTPURLResponse(url: base, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    })
+    let payment = try await client.getPayment(.init(id: "1"))
+    #expect(payment.provider == .unknown("PROVIDER_NEW"))
+    #expect(payment.status?.rawValue == "PAYMENT_STATUS_NEW")
+    #expect(payment.amount == "5")
+    #expect(!payment.isTerminal)
+    #expect(try payment.nextAction() == nil)
+    let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payment)) as? [String: Any]
+    #expect(saved?["provider"] as? String == "PROVIDER_NEW")
+    #expect(try JSONDecoder().decode(Till.Payment.self, from: Data(#"{"provider":"PROVIDER_STRIPE"}"#.utf8)).provider == .stripe)
 }

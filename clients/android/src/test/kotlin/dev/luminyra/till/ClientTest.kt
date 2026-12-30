@@ -19,7 +19,7 @@ class ClientTest {
 
     @Test fun rejectServiceCredentialsBeforeTransport() = runBlocking {
         val client = mock { error("Unexpected transport call") }
-        for (token in listOf("sk_test", "ward_sk_test", "till_sk_test", "parley_sk_test", "mk_bad", "a b")) {
+        for (token in listOf("sk_test", "ward_sk_test", "till_sk_test", "parley_sk_test", "berth_enroll_x", "my-app_enroll_x", "mk_bad", "a b")) {
             val http = ServiceHttp(base, { token }, client)
             assertFailsWith<IllegalArgumentException> { http.request<Unit>("GET", "/test") }
         }
@@ -100,5 +100,18 @@ class ClientTest {
         assertFailsWith<TimeoutCancellationException> { client.awaitPayment("pay", timeoutMs = 25) }
         val denied = TillClient(base, { "user" }, mock { it.reply("{}", 403) })
         assertEquals(403, assertFailsWith<HttpError> { denied.awaitPayment("pay") }.status)
+    }
+
+    @Test fun newerServerValuesNeitherFailNorGetLost() = runBlocking {
+        val client = TillClient(base, { "user" }, mock {
+            it.reply("""{"id":"1","provider":"PROVIDER_NEW","status":"PAYMENT_STATUS_NEW","amount":"5","added":{"x":1}}""")
+        })
+        val payment = client.getPayment(GetPaymentRequest("1"))
+        assertEquals("PROVIDER_NEW", payment.provider?.name)
+        assertEquals("5", payment.amount)
+        assertFalse(payment.isTerminal)
+        assertNull(payment.nextAction())
+        assertTrue(json(payment).toString().contains(""""provider":"PROVIDER_NEW""""))
+        assertEquals(Provider.PROVIDER_STRIPE, codec.decodeFromString<Payment>("""{"provider":"PROVIDER_STRIPE"}""").provider)
     }
 }
