@@ -8,7 +8,7 @@ import (
 	"github.com/luminyra/dove"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/till/event"
-	till "github.com/luminyra/till/sdk"
+	till "github.com/luminyra/till/sdk/go"
 )
 
 // A receiver that names its app is told of that app's events alone, and a

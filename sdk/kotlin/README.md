@@ -53,7 +53,7 @@ Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for s
 
 ## Contract
 
-The generated [TillClient and models](src/main/kotlin/dev/luminyra/till/TillClient.kt) follow ProtoJSON. Pass 64-bit integers as decimal strings. An enumeration keeps a value that this version does not know, so give every `when` an `else` branch. Review user permissions before changing the [RPC list](../../clients/rpc.json). After editing that list or the [service definitions](../../api/proto/), regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
+The generated [TillClient and models](src/main/kotlin/dev/luminyra/till/TillClient.kt) follow ProtoJSON. Pass 64-bit integers as decimal strings. An enumeration keeps a value that this version does not know, so give every `when` an `else` branch. Review user permissions before changing the [RPC list](../../sdk/contract/rpc.json). After editing that list or the [service definitions](../../api/proto/), regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
 
 ```sh
 cd sdk/typescript

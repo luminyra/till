@@ -8,7 +8,7 @@ import (
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
-	till "github.com/luminyra/till/sdk"
+	till "github.com/luminyra/till/sdk/go"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 

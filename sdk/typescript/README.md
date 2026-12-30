@@ -71,9 +71,9 @@ decimal strings for 64-bit integers, Base64 bytes, enum names and timestamp
 strings. Path fields are required. The server enforces business rules.
 
 Review access and HTTP bindings before changing the shared user method
-list in [clients/rpc.json](../../clients/rpc.json). Run `npm run generate` after
+list in [sdk/contract/rpc.json](../../sdk/contract/rpc.json). Run `npm run generate` after
 changing this list or the service's [protobuf contracts](../../api/proto).
 The [generator](tool/generate.mjs) is the same file in every service.
-Change it in [luminyra/.github](https://github.com/luminyra/.github/blob/main/clients/generate.mjs)
+Change it in [luminyra/.github](https://github.com/luminyra/.github/blob/main/sdk/generate.mjs)
 and copy it over. Check in the generated source. `npm test` checks for drift, compiles the
 package and its typed consumer, and runs mock transport tests.

@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/luminyra/till/sdk/admin"
+	"github.com/luminyra/till/sdk/go/admin"
 )
 
 const operatorToken = "test.ward.token"

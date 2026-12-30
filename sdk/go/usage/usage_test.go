@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/sdk/usage"
+	"github.com/luminyra/till/sdk/go/usage"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

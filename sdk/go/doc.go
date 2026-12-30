@@ -6,7 +6,7 @@
 //
 // The package is named till and its path ends in sdk, so import it by name:
 //
-//	import till "github.com/luminyra/till/sdk"
+//	import till "github.com/luminyra/till/sdk/go"
 //
 // The messages of the API are those of
 // github.com/luminyra/till/api/gen/go/till/payment/v1, and the events those

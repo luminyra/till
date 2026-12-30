@@ -8,7 +8,7 @@
 // database or the app itself.
 //
 // The package knows no meter. That of weir, a model gateway, is
-// github.com/luminyra/weir/sdk/meter.
+// github.com/luminyra/weir/sdk/go/meter.
 package usage
 
 import (

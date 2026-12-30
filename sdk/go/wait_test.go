@@ -7,7 +7,7 @@ import (
 	"time"
 
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/sdk"
+	"github.com/luminyra/till/sdk/go"
 	"google.golang.org/grpc"
 )
 

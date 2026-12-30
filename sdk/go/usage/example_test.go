@@ -6,8 +6,8 @@ import (
 	"errors"
 	"log"
 
-	till "github.com/luminyra/till/sdk"
-	"github.com/luminyra/till/sdk/usage"
+	till "github.com/luminyra/till/sdk/go"
+	"github.com/luminyra/till/sdk/go/usage"
 )
 
 // gateway stands for what your calls go through and what knows their cost.

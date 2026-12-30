@@ -1,6 +1,6 @@
 # Till operator client
 
-Import `github.com/luminyra/till/sdk/admin` in a trusted console backend.
+Import `github.com/luminyra/till/sdk/go/admin` in a trusted console backend.
 Use the origin of the dedicated operator listener. Each request takes the
 current operator's Ward access token. Do not forward an app key or a customer's
 token. Use HTTPS (loopback HTTP is allowed for tests).

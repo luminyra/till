@@ -19,7 +19,7 @@ import (
 	"github.com/luminyra/resil"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
-	till "github.com/luminyra/till/sdk"
+	till "github.com/luminyra/till/sdk/go"
 	"github.com/luminyra/trans/rpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

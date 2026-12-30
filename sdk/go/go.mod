@@ -1,4 +1,4 @@
-module github.com/luminyra/till/sdk
+module github.com/luminyra/till/sdk/go
 
 go 1.27
 

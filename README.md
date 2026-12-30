@@ -3,7 +3,7 @@
 # till
 
 [![CI](https://github.com/luminyra/till/actions/workflows/ci.yml/badge.svg)](https://github.com/luminyra/till/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/luminyra/till/sdk.svg)](https://pkg.go.dev/github.com/luminyra/till/sdk)
+[![Go Reference](https://pkg.go.dev/badge/github.com/luminyra/till/sdk/go.svg)](https://pkg.go.dev/github.com/luminyra/till/sdk/go)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/doc/devel/release)
 
 till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what customers buy in your iOS and macOS apps through Apple's App Store, and keeps the books. Your backends ask it for a payment; the customer pays with Stripe.js or on Stripe Checkout, on Alipay's cashier, or with WeChat; the provider tells till; till records the money in a double-entry ledger and tells your backend by webhook or NATS. Customers can also top up prepaid credit, which your backends then spend, hold and capture, or subscribe to plans that Stripe bills every period.
@@ -44,7 +44,7 @@ Four modules:
 | --- | --- |
 | `github.com/luminyra/till` | The service, `cmd/till`. |
 | [`github.com/luminyra/till/api`](api) | The protobuf API and its Go bindings. |
-| [`github.com/luminyra/till/sdk`](sdk/go) | The Go SDK for backends, package `till`: a client, a webhook receiver, a NATS consumer, and [`usage`](sdk/go/README.md#charging-for-usage), which holds credit for a call and takes what it cost. |
+| [`github.com/luminyra/till/sdk/go`](sdk/go) | The Go SDK for backends, package `till`: a client, a webhook receiver, a NATS consumer, and [`usage`](sdk/go/README.md#charging-for-usage), which holds credit for a call and takes what it cost. |
 | [`github.com/luminyra/till/event`](event) | The events till sends, for services that decode them without the SDK or gRPC. |
 
 ## Quick start

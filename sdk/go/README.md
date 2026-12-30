@@ -3,11 +3,11 @@
 The Go SDK of [till](https://github.com/luminyra/till) for an app's backend. The package is named `till`; import it by name:
 
 ```go
-import till "github.com/luminyra/till/sdk"
+import till "github.com/luminyra/till/sdk/go"
 ```
 
 ```sh
-go get github.com/luminyra/till/sdk@latest
+go get github.com/luminyra/till/sdk/go@latest
 ```
 
 ## Calling till
@@ -67,7 +67,7 @@ defer charges.Done(ctx, c)
 // Make the call, over by c.EndsAt.
 ```
 
-**The meter** says what a charge did cost. For calls to models through [weir](https://github.com/luminyra/weir), take that of [`weir/sdk/meter`](https://github.com/luminyra/weir/tree/main/sdk/go#charging-with-till), which finds the cost by the trace that weir's SDK gives each call:
+**The meter** says what a charge did cost. For calls to models through [weir](https://github.com/luminyra/weir), take that of [`weir/sdk/go/meter`](https://github.com/luminyra/weir/tree/main/sdk/go#charging-with-till), which finds the cost by the trace that weir's SDK gives each call:
 
 ```go
 costs, err := weir.New(weir.ClientConfig{URL: "https://models.example.com", Tokens: machine})
