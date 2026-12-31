@@ -30,7 +30,7 @@ require (
 	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.10.0
-	github.com/luminyra/tick v0.4.0
+	github.com/luminyra/tick v0.4.2
 	github.com/luminyra/till/api v0.7.0
 	github.com/luminyra/till/event v0.3.0
 	github.com/luminyra/trans v0.9.0

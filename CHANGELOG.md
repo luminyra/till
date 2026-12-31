@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-31
+
+Released as `v0.20.0`.
+
 ### Changed
 
 - `ChangeSubscription` to a plan that costs more, or with another billing period, charges the difference at once and makes the change when it is paid. Until then the subscription keeps its plan and has a `client_secret` to pay with, for up to 23 hours. The change was made before, and charged with the next invoice. Stripe refuses it for payment methods without pending updates, such as SEPA Direct Debit.
@@ -18,6 +22,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 - A Checkout Session that another integration of the Stripe account made no longer counts for a payment or subscription of till's because of its `client_reference_id`. till knows its own by their metadata.
 - The payment of a Stripe invoice and a refund made in Stripe's dashboard are recorded under keys that no request can use, so a payment with the `idempotency_key` `stripe:<invoice>` no longer keeps an invoice's from being recorded.
+
+### Dependencies
+
+- Requires `tick v0.4.2`.
 
 ## [sdk/kotlin 0.2.0] - 2026-12-31
 
