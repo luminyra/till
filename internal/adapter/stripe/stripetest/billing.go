@@ -21,6 +21,8 @@ type price struct {
 type customer struct {
 	id       string
 	metadata map[string]string
+	// credit is what the next invoices take off, by currency.
+	credit map[string]int64
 }
 
 type subscription struct {
@@ -40,7 +42,9 @@ type subscription struct {
 type invoice struct {
 	id, status, currency, customer, subscription, intent string
 	amountDue, amountPaid                                int64
-	attempted, held                                      bool
+	// credited is what the customer's credit paid of it.
+	credited        int64
+	attempted, held bool
 	// extra is an invoice made within a period, for reason subscription_update,
 	// and pending one that a pending update waits for.
 	extra, pending                                       bool
@@ -84,7 +88,7 @@ func (s *Server) getPrice(w http.ResponseWriter, priceID string) {
 }
 
 func (s *Server) createCustomer(w http.ResponseWriter, form url.Values) {
-	c := &customer{id: id("cus_"), metadata: metadata(form, "metadata")}
+	c := &customer{id: id("cus_"), metadata: metadata(form, "metadata"), credit: map[string]int64{}}
 	s.customers[c.id] = c
 	writeJSON(w, http.StatusOK, map[string]any{"id": c.id, "object": "customer", "metadata": c.metadata, "created": s.Now().Unix()})
 }
@@ -112,7 +116,8 @@ func (p *price) next(from int64) int64 {
 }
 
 // newSubscription makes a subscription with its first invoice: free in a
-// trial, otherwise open, with a PaymentIntent the client confirms.
+// trial, otherwise open, with a PaymentIntent the client confirms, unless the
+// customer's credit pays it.
 func (s *Server) newSubscription(customerID string, p *price, trialDays int64, meta map[string]string) *subscription {
 	now := s.Now().Unix()
 	sub := &subscription{id: id("sub_"), customer: customerID, item: id("si_"), price: p.id, metadata: meta, created: now, periodStart: now}
@@ -126,15 +131,25 @@ func (s *Server) newSubscription(customerID string, p *price, trialDays int64, m
 	}
 	sub.status = stripe.SubIncomplete
 	sub.periodEnd = p.next(now)
-	s.newInvoice(sub, p.amount)
+	if s.newInvoice(sub, p.amount).amountDue == 0 {
+		sub.status = stripe.SubActive
+	}
 	return sub
 }
 
+// newInvoice bills an amount, less the customer's credit. One below zero adds to
+// that credit.
 func (s *Server) newInvoice(sub *subscription, amount int64) *invoice {
 	now := s.Now().Unix()
 	p := s.prices[sub.price]
+	var credited int64
+	if c := s.customers[sub.customer]; c != nil {
+		credited = min(amount, c.credit[p.currency])
+		c.credit[p.currency] -= credited
+		amount -= credited
+	}
 	inv := &invoice{id: id("in_"), status: stripe.InvoiceOpen, currency: p.currency, customer: sub.customer, subscription: sub.id,
-		amountDue: amount, periodStart: sub.periodStart, periodEnd: sub.periodEnd, created: now, reason: "subscription_create"}
+		amountDue: amount, credited: credited, periodStart: sub.periodStart, periodEnd: sub.periodEnd, created: now, reason: "subscription_create"}
 	if sub.latestInvoice != "" {
 		inv.reason = "subscription_cycle"
 	}
@@ -301,19 +316,19 @@ func (s *Server) updateSubscription(w http.ResponseWriter, subID string, form ur
 			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The price's currency must match the subscription's.")
 			return
 		}
-		s.dropPending(sub)
 		owed := s.prorate(sub, s.prices[sub.price], p)
-		switch behavior := form.Get("payment_behavior"); {
-		case form.Get("proration_behavior") != "always_invoice":
+		if form.Get("proration_behavior") == "always_invoice" && form.Get("payment_behavior") != "pending_if_incomplete" && owed > 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The fake charges at once with payment_behavior=pending_if_incomplete alone.")
+			return
+		}
+		s.dropPending(sub)
+		if form.Get("proration_behavior") == "always_invoice" {
+			s.invoiceUpdate(sub, priceID, owed)
+		} else {
 			if owed != 0 {
 				s.items = append(s.items, &invoiceItem{id: id("ii_"), customer: sub.customer, subscription: sub.id, amount: owed})
 			}
 			sub.price = priceID
-		case behavior != "pending_if_incomplete":
-			writeError(w, http.StatusBadRequest, "invalid_request_error", "", "The fake takes proration_behavior=always_invoice with payment_behavior=pending_if_incomplete alone.")
-			return
-		default:
-			s.invoiceUpdate(sub, priceID, max(0, owed))
 		}
 	}
 	switch form.Get("cancel_at_period_end") {
@@ -326,11 +341,12 @@ func (s *Server) updateSubscription(w http.ResponseWriter, subID string, form ur
 }
 
 // invoiceUpdate charges what a change of price owes with the method that paid
-// before, and makes the change once that is paid.
+// before, and makes the change once that is paid. Items that wait for the next
+// invoice stay, as Stripe leaves them out of this one.
 func (s *Server) invoiceUpdate(sub *subscription, priceID string, owed int64) {
 	inv := s.newInvoice(sub, owed)
 	inv.reason, inv.extra, inv.periodStart = "subscription_update", true, s.Now().Unix()
-	if owed == 0 {
+	if inv.amountDue == 0 {
 		sub.price = priceID
 		return
 	}
@@ -347,8 +363,25 @@ func (s *Server) dropPending(sub *subscription) {
 	}
 	sub.pendingPrice = ""
 	inv := s.invoices[sub.latestInvoice]
-	inv.status, inv.nextAttempt = stripe.InvoiceVoid, 0
+	inv.nextAttempt = 0
+	s.void(inv)
 	s.intents[inv.intent].Status = stripe.Canceled
+}
+
+// void makes an invoice void, and gives back the credit that it took.
+func (s *Server) void(inv *invoice) {
+	inv.status = stripe.InvoiceVoid
+	if c := s.customers[inv.customer]; c != nil {
+		c.credit[inv.currency] += inv.credited
+	}
+	inv.credited = 0
+}
+
+// Credit returns what a customer has as credit for their next invoices.
+func (s *Server) Credit(customerID, currency string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.customers[customerID].credit[currency]
 }
 
 // ExpireUpdate discards a pending update that was not paid in time, as Stripe
@@ -390,7 +423,7 @@ func (s *Server) end(sub *subscription, status string) {
 		inv.nextAttempt = 0
 	}
 	if inv != nil && inv.status == stripe.InvoiceOpen && status == stripe.SubIncompleteExpired {
-		inv.status = stripe.InvoiceVoid
+		s.void(inv)
 		if pi := s.intents[inv.intent]; pi != nil && pi.Status != stripe.Succeeded {
 			pi.Status = stripe.Canceled
 		}
@@ -479,7 +512,7 @@ func (s *Server) Renew(subID, method string) string {
 		var last string
 		if pending > 0 {
 			inv := s.newInvoice(sub, pending)
-			s.pay(s.intents[inv.intent], cmpOr(method, sub.method))
+			s.payInvoice(inv, cmpOr(method, sub.method))
 			last = inv.id
 		}
 		s.end(sub, stripe.SubCanceled)
@@ -488,9 +521,16 @@ func (s *Server) Renew(subID, method string) string {
 	sub.periodStart, sub.periodEnd = sub.periodEnd, p.next(sub.periodEnd)
 	inv := s.newInvoice(sub, p.amount+pending)
 	if pay := cmpOr(method, sub.method); pay != "" {
-		s.pay(s.intents[inv.intent], pay)
+		s.payInvoice(inv, pay)
 	}
 	return inv.id
+}
+
+// payInvoice charges method what credit has not paid of an invoice.
+func (s *Server) payInvoice(inv *invoice, method string) {
+	if inv.amountDue > 0 {
+		s.pay(s.intents[inv.intent], method)
+	}
 }
 
 func cmpOr(a, b string) string {

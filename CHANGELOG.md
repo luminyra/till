@@ -10,6 +10,7 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 ### Changed
 
 - `ChangeSubscription` to a plan that costs more, or with another billing period, charges the difference at once and makes the change when it is paid. Until then the subscription keeps its plan and has a `client_secret` to pay with, for up to 23 hours. The change was made before, and charged with the next invoice. Stripe refuses it for payment methods without pending updates, such as SEPA Direct Debit.
+- `ChangeSubscription` to a plan that costs no more, for as long a period, credits what it saves of a paid period to the customer's balance at Stripe at once, with an invoice of 0. The next invoice uses it, also that of a change back, and it stays when the subscription is canceled. It waited for the subscription's next invoice before.
 - A customer gets the trial of a plan once in an app, whichever plan and provider it was with. A backend gives another with `trial_days`.
 - A refund made in a provider's console, or by Apple, takes back what is left of the credit that the payment bought, and writes off only what was spent. It took nothing before unless all of it was there, and could take credit of other payments.
 

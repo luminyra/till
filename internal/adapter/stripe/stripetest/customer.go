@@ -18,11 +18,12 @@ type invoiceItem struct {
 }
 
 // prorate returns what a change of price in the middle of the period owes for
-// the rest of it, which by default the next invoice charges. A subscription not
-// paid yet, or in its trial, owes nothing.
+// the rest of it, which by default the next invoice charges. It takes the period
+// for paid, as Stripe does. A subscription that has not begun, or is in its
+// trial, owes nothing.
 func (s *Server) prorate(sub *subscription, from, to *price) int64 {
 	left, whole := sub.periodEnd-s.Now().Unix(), sub.periodEnd-sub.periodStart
-	if sub.status != stripe.SubActive || left <= 0 || whole <= 0 || to.amount == from.amount {
+	if sub.status != stripe.SubActive && sub.status != stripe.SubPastDue || left <= 0 || whole <= 0 || to.amount == from.amount {
 		return 0
 	}
 	return (to.amount - from.amount) * left / whole
@@ -121,7 +122,7 @@ func (s *Server) InvoiceNow(subID string, amount int64, method string) string {
 	sub := s.subs[subID]
 	inv := s.newInvoice(sub, amount)
 	inv.reason, inv.extra, inv.periodStart = "subscription_update", true, s.Now().Unix()
-	s.pay(s.intents[inv.intent], method)
+	s.payInvoice(inv, method)
 	return inv.id
 }
 
@@ -228,7 +229,8 @@ func (s *Server) voidInvoice(w http.ResponseWriter, invID string) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "", "You can only void an open invoice without a payment under way; this one is "+inv.status+".")
 		return
 	}
-	inv.status, inv.nextAttempt = stripe.InvoiceVoid, 0
+	inv.nextAttempt = 0
+	s.void(inv)
 	if pi != nil {
 		pi.Status = stripe.Canceled
 	}
@@ -301,8 +303,12 @@ func (s *Server) FinalizeDraft(invID string) bool {
 	if inv.status != stripe.InvoiceDraft || inv.held {
 		return false
 	}
+	if inv.amountDue == 0 {
+		inv.status = stripe.InvoicePaid
+		return true
+	}
 	inv.status = stripe.InvoiceOpen
-	s.pay(s.intents[inv.intent], cmpOr(s.subs[inv.subscription].method, CardVisa))
+	s.payInvoice(inv, cmpOr(s.subs[inv.subscription].method, CardVisa))
 	return true
 }
 

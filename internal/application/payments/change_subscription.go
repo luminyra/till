@@ -13,7 +13,8 @@ import (
 // currency, once per idempotency key, prorated as Stripe prorates. A change to a
 // plan that costs more is charged at once and made when it is paid: until then
 // the subscription keeps its plan, and its client secret pays. What a cheaper
-// plan saves counts towards the next invoice.
+// plan saves of a paid period is the customer's credit at Stripe at once, which
+// their next invoice there uses, also that of a change back.
 type ChangeSubscription struct {
 	Caller
 	Subscription, Plan, IdempotencyKey string
@@ -108,13 +109,26 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 			"change of %s from %s to %s", sub.ID(), from.Currency, to.Currency)
 	}
 	params := stripe.NewParams().Set("items[0][id]", sub.StripeItem).Set("items[0][price]", plan.StripePrice)
-	if !cheaper(from, to) {
+	request := []string{sub.ID(), "change", key, plan.StripePrice}
+	if cheaper(from, to) {
+		credited, err := s.creditedNow(ctx, sub.StripeSubscription)
+		if err != nil {
+			return sub, stripeOutcome(sub, "change", err)
+		}
+		if credited {
+			// The invoice of a change that is charged at once leaves out what
+			// waits for the next one.
+			params.Set("proration_behavior", "always_invoice")
+			// The same key may come again once the period is paid.
+			request = append(request, "credited")
+		}
+	} else {
 		// By default Stripe makes the change at once and charges the difference
 		// with the next invoice, which never comes when the subscription is
 		// canceled before: https://docs.stripe.com/billing/subscriptions/pending-updates.
 		params.Set("proration_behavior", "always_invoice").Set("payment_behavior", "pending_if_incomplete")
 	}
-	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, params, stripeKey(sub.ID(), "change", key, plan.StripePrice))
+	ss, err := s.use(ctx).Stripe.UpdateSubscription(ctx, sub.StripeSubscription, params, stripeKey(request...))
 	if err != nil {
 		return sub, stripeOutcome(sub, "change", err)
 	}
@@ -122,6 +136,22 @@ func (h changeSubscription) Handle(ctx context.Context, in ChangeSubscription) (
 		return sub, err
 	}
 	return s.applySubscription(ctx, ss, nil)
+}
+
+// creditedNow reports whether what a cheaper plan saves can be the customer's to
+// spend at once: the period is paid, and no change of it waits for the next
+// invoice. Otherwise the next invoice settles both, as Stripe credits time that
+// was never paid: https://docs.stripe.com/billing/subscriptions/prorations.
+func (s *Service) creditedNow(ctx context.Context, id string) (bool, error) {
+	ss, err := s.use(ctx).Stripe.Subscription(ctx, id)
+	if err != nil || ss.Status != stripe.SubActive {
+		return false, err
+	}
+	if paid, err := s.periodPaid(ctx, ss); err != nil || !paid {
+		return false, err
+	}
+	waiting, err := s.use(ctx).Stripe.PendingInvoiceItems(ctx, ss.Customer)
+	return len(waiting) == 0, err
 }
 
 // cheaper reports whether a change of price owes nothing for the period that is
