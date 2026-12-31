@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+### Added
+
+- The admin API's `POST /v1/apps/{app}/webhook-secret` takes the `revision` of the app in its query, and refuses with `TILL_SETTINGS_CHANGED` once the app has another. A console that asks again after a lost answer no longer stops the secret still in use. Without `revision` it works as before.
+
 ## [sdk/typescript 0.1.1] - 2026-12-31
 
 Released as `sdk/typescript/v0.1.1`.

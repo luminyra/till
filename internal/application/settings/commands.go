@@ -101,8 +101,10 @@ func (c SetWardKeyCommand) Validate() error {
 // RotateWebhookSecretCommand is the command input for RotateWebhookSecret.
 type RotateWebhookSecretCommand struct {
 	Operator
-	App     string
-	Overlap time.Duration
+	App string
+	// Revision is that of the app when it was read; 0 takes any.
+	Revision int64
+	Overlap  time.Duration
 }
 
 // Validate checks the rotation overlap window.

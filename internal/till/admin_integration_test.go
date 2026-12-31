@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -229,6 +230,13 @@ func TestSetUp(t *testing.T) {
 	save(map[string]any{"secrets": map[string]string{"webhook_secret": "whsec_2"}}).want(http.StatusConflict, "TILL_ACCOUNT_IN_USE")
 	a.console(http.MethodDelete, "/v1/providers/stripe", sue, nil).want(http.StatusConflict, "TILL_IN_USE")
 	a.fake.Account = stripetest.AccountID
+
+	// A signing secret is replaced once for each revision read.
+	revision := a.console(http.MethodGet, "/v1/apps/shop", sue, nil).ok()["revision"]
+	rotate := fmt.Sprintf("/v1/apps/shop/webhook-secret?revision=%v", revision)
+	a.console(http.MethodPost, rotate, sue, map[string]any{"overlap_hours": 24}).ok()
+	a.console(http.MethodPost, rotate, sue, map[string]any{"overlap_hours": 24}).want(http.StatusConflict, "TILL_SETTINGS_CHANGED")
+	a.console(http.MethodPost, "/v1/apps/shop/webhook-secret?revision=x", sue, map[string]any{}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
 
 	// A key works from the moment it is made to the moment it is revoked.
 	made := a.console(http.MethodPost, "/v1/apps/shop/keys", sue, map[string]string{"name": "worker"}).ok()

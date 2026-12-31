@@ -32,7 +32,7 @@ func TestCommandLayersAndValidation(t *testing.T) {
 	if err := svc.SetWardKey(t.Context(), op, "shop", "sk_live_forbidden"); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("SetWardKey err = %v, want ErrInvalid", err)
 	}
-	if _, err := svc.RotateWebhookSecret(t.Context(), op, "shop", 8*24*time.Hour); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := svc.RotateWebhookSecret(t.Context(), op, "shop", 0, 8*24*time.Hour); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("RotateWebhookSecret err = %v, want ErrInvalid", err)
 	}
 	if _, _, err := svc.CreateKey(t.Context(), op, "shop", "   "); !errors.Is(err, domain.ErrInvalid) {

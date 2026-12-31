@@ -117,7 +117,7 @@ func TestOneUnreadableApp(t *testing.T) {
 	e := newEnv(t)
 	for _, app := range []string{"shop", "blog"} {
 		e.ok(e.set.CreateApp(e.ctx, sue, app))
-		if _, err := e.set.RotateWebhookSecret(e.ctx, sue, app, 0); err != nil {
+		if _, err := e.set.RotateWebhookSecret(e.ctx, sue, app, 0, 0); err != nil {
 			t.Fatal(err)
 		}
 		e.ok(e.set.UpdateApp(e.ctx, sue, settings.UpdateApp{App: app, Revision: 2, Enabled: true,
@@ -145,7 +145,7 @@ func TestOneUnreadableApp(t *testing.T) {
 	served("blog")
 
 	// What would write its lost settings over is refused, until it is saved whole.
-	_, err = e.set.RotateWebhookSecret(e.ctx, sue, "blog", 0)
+	_, err = e.set.RotateWebhookSecret(e.ctx, sue, "blog", 0, 0)
 	e.fails(err, domain.ErrInvalid, "not readable")
 
 	// After a start it is not served, and its events wait.

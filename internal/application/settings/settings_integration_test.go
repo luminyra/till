@@ -344,7 +344,7 @@ func TestBrokenSettingsAndRotation(t *testing.T) {
 	e2.with(ring(t, safe.Config{Key: first}))
 	e2.ok(e2.saveStripe(stripetest.SecretKey, nil))
 	e2.ok(e2.set.CreateApp(e2.ctx, sue, "shop"))
-	if _, err := e2.set.RotateWebhookSecret(e2.ctx, sue, "shop", 0); err != nil {
+	if _, err := e2.set.RotateWebhookSecret(e2.ctx, sue, "shop", 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	both := ring(t, safe.Config{Key: second, KeyID: "2", Previous: map[string]string{"1": first}})
@@ -386,15 +386,19 @@ func TestApps(t *testing.T) {
 	}
 	hook := settings.AppSettings{WebhookEnabled: true, WebhookURL: "https://shop.example/hook", WebhookTypes: []string{"payment.*"}}
 	e.fails(update(true, hook), domain.ErrInvalid, "webhook_enabled")
-	first, err := e.set.RotateWebhookSecret(e.ctx, sue, "shop", 0)
+	first, err := e.set.RotateWebhookSecret(e.ctx, sue, "shop", 0, 0)
 	e.ok(err)
 	e.ok(update(true, hook))
 	if !e.live.Accepts("shop", "payment.succeeded") || e.live.Accepts("shop", "refund.succeeded") {
 		t.Fatal("types")
 	}
-	if second, err := e.set.RotateWebhookSecret(e.ctx, sue, "shop", time.Hour); err != nil || second == first {
+	read := revision()
+	if second, err := e.set.RotateWebhookSecret(e.ctx, sue, "shop", read, time.Hour); err != nil || second == first {
 		t.Fatal(err)
 	}
+	// Its answer lost, the same rotation once more leaves the first secret signing.
+	_, err = e.set.RotateWebhookSecret(e.ctx, sue, "shop", read, time.Hour)
+	e.fails(err, domain.ErrSettingsChanged, "")
 	if ep, err := e.live.Endpoint(e.ctx, "shop"); err != nil || len(ep.Secrets) != 2 || ep.Secrets[1].Encode() != first {
 		t.Fatalf("%+v, %v", ep, err)
 	}

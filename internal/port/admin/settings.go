@@ -487,7 +487,15 @@ func (s *Server) rotateWebhookSecret(r *http.Request, c caller) (any, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	secret, err := s.Settings.RotateWebhookSecret(detached(r), by(c), r.PathValue("app"), hours(in.OverlapHours))
+	// In the URL, as a till that does not know it refuses a body with it.
+	var revision int64
+	if v := r.URL.Query().Get("revision"); v != "" {
+		var err error
+		if revision, err = strconv.ParseInt(v, 10, 64); err != nil || revision < 1 {
+			return nil, invalid("revision must be a positive number.")
+		}
+	}
+	secret, err := s.Settings.RotateWebhookSecret(detached(r), by(c), r.PathValue("app"), revision, hours(in.OverlapHours))
 	if err != nil {
 		return nil, err
 	}

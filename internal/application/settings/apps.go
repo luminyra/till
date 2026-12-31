@@ -343,9 +343,11 @@ func (h setWardKeyHandler) Handle(ctx context.Context, c SetWardKeyCommand) (str
 }
 
 // RotateWebhookSecret makes a new secret that signs the events of an app, and
-// returns it: it is shown this once. The one before signs too for overlap.
-func (s *Service) RotateWebhookSecret(ctx context.Context, op Operator, app string, overlap time.Duration) (string, error) {
-	return s.commands().rotateWebhookSecret.Handle(ctx, RotateWebhookSecretCommand{Operator: op, App: app, Overlap: overlap})
+// returns it: it is shown this once. The one before signs too for overlap. With
+// a revision other than 0 it fails once the app has another, so that repeating
+// a rotation whose answer was lost does not stop the secret still in use.
+func (s *Service) RotateWebhookSecret(ctx context.Context, op Operator, app string, revision int64, overlap time.Duration) (string, error) {
+	return s.commands().rotateWebhookSecret.Handle(ctx, RotateWebhookSecretCommand{Operator: op, App: app, Revision: revision, Overlap: overlap})
 }
 
 type rotateWebhookSecretHandler struct{ s *Service }
@@ -358,6 +360,9 @@ func (h rotateWebhookSecretHandler) Handle(ctx context.Context, c RotateWebhookS
 		a, err := all.App(c.App)
 		if err != nil {
 			return nil, err
+		}
+		if c.Revision != 0 && a.Revision != c.Revision {
+			return nil, domain.ErrSettingsChanged
 		}
 		if a.Err != nil {
 			return nil, errUnread
