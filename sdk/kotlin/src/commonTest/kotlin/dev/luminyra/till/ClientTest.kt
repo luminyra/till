@@ -2,20 +2,9 @@ package dev.luminyra.till
 
 import kotlin.test.*
 import kotlinx.coroutines.*
-import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 
 class ClientTest {
     private val base = "https://api.test/gateway"
-    private fun mock(handler: (Request) -> Response) = OkHttpClient.Builder()
-        .addInterceptor { handler(it.request()) }.build()
-
-    private fun Request.reply(json: String = "{}", status: Int = 200) = Response.Builder()
-        .request(this).protocol(Protocol.HTTP_1_1).code(status).message("test")
-        .body(json.toResponseBody()).build()
-
-    private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
 
     @Test fun rejectServiceCredentialsBeforeTransport() = runBlocking {
         val client = mock { error("Unexpected transport call") }
@@ -27,8 +16,7 @@ class ClientTest {
 
     @Test fun readErrorDetailsAndBackoff() = runBlocking {
         val client = mock {
-            it.reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429)
-                .newBuilder().header("Retry-After", "10").build()
+            Reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429, "Retry-After" to "10")
         }
         val http = ServiceHttp(base, { "user" }, client)
         val error = assertFailsWith<HttpError> { http.request<Unit>("GET", "/test") }
@@ -38,13 +26,13 @@ class ClientTest {
     }
 
     @Test fun balanceAndIdempotentPayment() = runBlocking {
-        val requests = mutableListOf<Request>()
-        val client = TillClient(base, { "user" }, mock { requests += it; it.reply() })
+        val requests = mutableListOf<Sent>()
+        val client = TillClient(base, { "user" }, mock { requests += it; Reply() })
         client.getBalance(GetBalanceRequest("a/b", "CNY"))
         assertEquals("/gateway/v1/customers/a%2Fb/balances/CNY", requests.first().url.encodedPath)
-        assertNull(requests.first().url.query)
+        assertEquals("", requests.first().url.encodedQuery)
         client.createPayment(CreatePaymentRequest(idempotencyKey = "key", amount = "9007199254740993"))
-        val body = requests.last().text()
+        val body = requests.last().body
         assertTrue(body.contains(""""idempotencyKey":"key""""))
         assertTrue(body.contains(""""amount":"9007199254740993""""))
     }
@@ -68,6 +56,11 @@ class ClientTest {
         assertFalse(action.toString().contains("private"))
         assertNull(payment.copy(flow = Flow.FLOW_CHECKOUT, checkoutUrl = "javascript:1").nextAction())
         assertIs<PaymentAction.Redirect>(payment.copy(flow = Flow.FLOW_WECHAT_H5, redirectUrl = "https://pay.example/").nextAction())
+        val signed = "https://pay.example/a?sign=a%2Fb+c%3D&flag&z=1&sign=2"
+        assertEquals(signed, assertIs<PaymentAction.Redirect>(payment.copy(flow = Flow.FLOW_ALIPAY_PAGE, redirectUrl = signed).nextAction()).url)
+        for (url in listOf("http://pay.example/", "https://u:p@pay.example/", "https:pay", "//pay.example/")) {
+            assertNull(payment.copy(flow = Flow.FLOW_WECHAT_H5, redirectUrl = url).nextAction(), url)
+        }
         assertIs<PaymentAction.QRCode>(payment.copy(flow = Flow.FLOW_WECHAT_NATIVE, codeUrl = "weixin://qr").nextAction())
         assertIs<PaymentAction.AlipayApp>(payment.copy(flow = Flow.FLOW_ALIPAY_APP, orderString = "order").nextAction())
         assertIs<PaymentAction.WeChatApp>(payment.copy(flow = Flow.FLOW_WECHAT_APP, wechatApp = WeChatAppParams()).nextAction())
@@ -78,14 +71,14 @@ class ClientTest {
     }
 
     @Test fun waitOnlyPollsThroughRetryableStates() = runBlocking {
-        val requests = mutableListOf<Request>()
+        val requests = mutableListOf<Sent>()
         val client = TillClient(base, { "user" }, mock { req ->
             requests += req
             when (requests.size) {
-                1 -> req.reply("{}", 429)
-                2 -> req.reply("""{"status":"PAYMENT_STATUS_REQUIRES_PAYMENT","failureCode":"retry"}""")
-                3 -> req.reply("""{"status":"PAYMENT_STATUS_PROCESSING"}""")
-                else -> req.reply("""{"status":"PAYMENT_STATUS_SUCCEEDED"}""")
+                1 -> Reply("{}", 429)
+                2 -> Reply("""{"status":"PAYMENT_STATUS_REQUIRES_PAYMENT","failureCode":"retry"}""")
+                3 -> Reply("""{"status":"PAYMENT_STATUS_PROCESSING"}""")
+                else -> Reply("""{"status":"PAYMENT_STATUS_SUCCEEDED"}""")
             }
         })
         val updates = mutableListOf<Payment>()
@@ -96,15 +89,15 @@ class ClientTest {
     }
 
     @Test fun waitTimeoutAndPermanentFailure() = runBlocking {
-        val client = TillClient(base, { "user" }, mock { it.reply() })
+        val client = TillClient(base, { "user" }, mock { Reply() })
         assertFailsWith<TimeoutCancellationException> { client.awaitPayment("pay", timeoutMs = 25) }
-        val denied = TillClient(base, { "user" }, mock { it.reply("{}", 403) })
+        val denied = TillClient(base, { "user" }, mock { Reply("{}", 403) })
         assertEquals(403, assertFailsWith<HttpError> { denied.awaitPayment("pay") }.status)
     }
 
     @Test fun newerServerValuesNeitherFailNorGetLost() = runBlocking {
         val client = TillClient(base, { "user" }, mock {
-            it.reply("""{"id":"1","provider":"PROVIDER_NEW","status":"PAYMENT_STATUS_NEW","amount":"5","added":{"x":1}}""")
+            Reply("""{"id":"1","provider":"PROVIDER_NEW","status":"PAYMENT_STATUS_NEW","amount":"5","added":{"x":1}}""")
         })
         val payment = client.getPayment(GetPaymentRequest("1"))
         assertEquals("PROVIDER_NEW", payment.provider?.name)

@@ -1,8 +1,8 @@
 package dev.luminyra.till
 
+import io.ktor.http.URLProtocol
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Pass these values to the corresponding native payment SDK. Never log or persist them. */
 sealed class PaymentAction {
@@ -35,9 +35,9 @@ fun Payment.nextAction(): PaymentAction? {
 }
 
 private fun redirect(url: String?): PaymentAction.Redirect? {
-    val parsed = url?.toHttpUrlOrNull() ?: return null
-    if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
-    return PaymentAction.Redirect(parsed.toString())
+    val parsed = url?.let { runCatching { webUrl(it) }.getOrNull() }
+    // As it is: the provider may have signed it.
+    return if (parsed?.protocol == URLProtocol.HTTPS) PaymentAction.Redirect(url) else null
 }
 
 /** Only polls GET. Timeout and cancellation never imply payment failure. */
