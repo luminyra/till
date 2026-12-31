@@ -7,10 +7,15 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.21.0, sdk/go 0.2.0] - 2027-01-01
+
+Released as `v0.21.0` and `sdk/go/v0.2.0`.
+
 ### Added
 
 - The admin API's `POST /v1/apps/{app}/webhook-secret` takes the `revision` of the app in its query, and refuses with `TILL_SETTINGS_CHANGED` once the app has another. A console that asks again after a lost answer no longer stops the secret still in use. Without `revision` it works as before.
 - The overview of the admin API counts the subscriptions that are `unpaid` apart. `past_due` still counts both.
+- sdk/go: `admin.Attention.Unpaid` has that count. It is 0 with a till that does not say.
 
 ## [sdk/typescript 0.1.1] - 2026-12-31
 
