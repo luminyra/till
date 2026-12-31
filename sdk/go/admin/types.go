@@ -364,6 +364,8 @@ type Attention struct {
 	OpenDisputes   int64 `json:"open_disputes"`
 	PendingRefunds int64 `json:"pending_refunds"`
 	PastDue        int64 `json:"past_due"`
+	// Unpaid are those of PastDue that are unpaid; an older till does not say.
+	Unpaid int64 `json:"unpaid"`
 
 	DisputesDue int64 `json:"disputes_due"`
 

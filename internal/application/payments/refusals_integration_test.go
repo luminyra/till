@@ -152,6 +152,14 @@ func TestAttention(t *testing.T) {
 			t.Errorf("of %q: %+v, %+v", app, v.Attention, v.Closures)
 		}
 	}
+	for status, unpaid := range map[string]int64{"past_due": 0, "unpaid": 1} {
+		if _, err := o.db.Exec(o.ctx, `UPDATE subscriptions SET status = '`+status+`'`); err != nil {
+			t.Fatal(err)
+		}
+		if a, err := o.svc.Attention(o.ctx); err != nil || a.PastDue != 1 || a.Unpaid != unpaid {
+			t.Errorf("%s: %+v, %v", status, a, err)
+		}
+	}
 }
 
 // That a provider refuses the key is known while it does, with what waits, and

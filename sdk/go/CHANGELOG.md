@@ -6,6 +6,7 @@
 
 - The package `usage` charges customers' credit for what is priced only once it was used: it holds the most a call may cost, asks a `Meter` what it did cost, and takes that. Charges are kept in a `Store` of the app's, `usage.Postgres` or its own, so that a crash of the app, till or the meter neither loses a charge nor takes it twice. A cost that the meter does not know is asked for again for `UnknownGrace`, `DefaultUnknownGrace` of 5 minutes unless set, before the hold is given back. It works with a till that is already out: it needs no `SettleSpend`. The meter for calls to models through weir is `github.com/luminyra/weir/sdk/meter`.
 
+- `admin.Attention.Unpaid`: the subscriptions that are unpaid, which `PastDue` counts too. It is 0 with a till that does not say.
 - `Events.SubscriptionCancellationNeeded` handles `subscription.cancellation_needed`.
 - `usage.ErrCustomerDeleted`: `Hold` fails with it for a customer whom ward deleted. A call that was under way when they were ends `Short`, with nothing taken, as till gave its hold back.
 

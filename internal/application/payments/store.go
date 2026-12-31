@@ -236,7 +236,10 @@ type DayTotal struct {
 type Attention struct {
 	OpenDisputes   int64 `db:"open_disputes" json:"open_disputes"`
 	PendingRefunds int64 `db:"pending_refunds" json:"pending_refunds"`
-	PastDue        int64 `db:"past_due" json:"past_due"`
+	// PastDue are the subscriptions that are past due or unpaid, and Unpaid
+	// those of them that are unpaid.
+	PastDue int64 `db:"past_due" json:"past_due"`
+	Unpaid  int64 `db:"unpaid" json:"unpaid"`
 	// DisputesDue are the open disputes that wait for evidence which is due
 	// soon.
 	DisputesDue int64 `db:"disputes_due" json:"disputes_due"`

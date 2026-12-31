@@ -173,6 +173,7 @@ func (s *Store) Attention(ctx context.Context, app string, now time.Time) (payme
 		(SELECT COUNT(*) FROM disputes WHERE status NOT IN ('won', 'lost', 'warning_closed', 'prevented') AND (@app = '' OR app = @app)) AS open_disputes,
 		(SELECT COUNT(*) FROM refunds WHERE status = 'pending' AND (@app = '' OR app = @app)) AS pending_refunds,
 		(SELECT COUNT(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid') AND (@app = '' OR app = @app)) AS past_due,
+		(SELECT COUNT(*) FROM subscriptions WHERE status = 'unpaid' AND (@app = '' OR app = @app)) AS unpaid,
 		(SELECT COUNT(*) FROM disputes WHERE status IN ('needs_response', 'warning_needs_response')
 			AND due_at > @now AND due_at < @soon AND (@app = '' OR app = @app)) AS disputes_due,
 		(SELECT COUNT(*) FROM customer_closures WHERE settled_at IS NULL AND review_since IS NOT NULL AND (@app = '' OR app = @app)) AS closures,
