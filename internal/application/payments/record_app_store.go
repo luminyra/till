@@ -62,7 +62,8 @@ func (h recordAppStorePurchase) record(ctx context.Context, in RecordAppStorePur
 	}
 	p := domain.NewAppStorePayment(in.App, in.Customer, domain.TopUp, in.Purchase, s.now())
 	p.Pack, p.Credit, p.CreditCurrency, p.Description = in.Pack.ID, in.Pack.Credit*t.Quantity, in.Pack.CreditCurrency, in.Pack.Name
-	return p, s.recordAppStorePayment(ctx, &p)
+	err := s.recordAppStorePayment(ctx, &p)
+	return p, err
 }
 
 // recordAppStorePayment writes and posts a new payment of the App Store, in

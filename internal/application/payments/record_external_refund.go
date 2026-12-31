@@ -51,5 +51,6 @@ func (h recordExternalRefund) Handle(ctx context.Context, in RecordExternalRefun
 	if err := s.store.InsertRefund(ctx, rf); err != nil || !in.Succeeded {
 		return rf, err
 	}
-	return rf, s.closeRefund(ctx, &rf, &p, domain.RefundSucceeded, "")
+	err = s.closeRefund(ctx, &rf, &p, domain.RefundSucceeded, "")
+	return rf, err
 }

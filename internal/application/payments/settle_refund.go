@@ -45,5 +45,6 @@ func (h settleRefund) Handle(ctx context.Context, in SettleRefund) (domain.Refun
 		}
 		return rf, s.store.UpdateRefund(ctx, rf)
 	}
-	return rf, s.closeRefund(ctx, &rf, &p, in.Status, in.Reason)
+	err = s.closeRefund(ctx, &rf, &p, in.Status, in.Reason)
+	return rf, err
 }
