@@ -3218,7 +3218,12 @@ type Subscription struct {
 	Prepaid bool `protobuf:"varint,21,opt,name=prepaid,proto3" json:"prepaid,omitempty"`
 	// payment is the one that a prepaid subscription waits for, with what the
 	// customer pays it with, such as redirect_url or code_url.
-	Payment       *Payment `protobuf:"bytes,22,opt,name=payment,proto3" json:"payment,omitempty"`
+	Payment *Payment `protobuf:"bytes,22,opt,name=payment,proto3" json:"payment,omitempty"`
+	// next_plan_id is the plan that a prepaid subscription goes on with, when it
+	// is another than plan_id, which it has until next_plan_time. That is
+	// current_period_end as long as no period of the next plan is paid.
+	NextPlanId    string                 `protobuf:"bytes,23,opt,name=next_plan_id,json=nextPlanId,proto3" json:"next_plan_id,omitempty"`
+	NextPlanTime  *timestamppb.Timestamp `protobuf:"bytes,24,opt,name=next_plan_time,json=nextPlanTime,proto3" json:"next_plan_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3407,6 +3412,20 @@ func (x *Subscription) GetPayment() *Payment {
 	return nil
 }
 
+func (x *Subscription) GetNextPlanId() string {
+	if x != nil {
+		return x.NextPlanId
+	}
+	return ""
+}
+
+func (x *Subscription) GetNextPlanTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextPlanTime
+	}
+	return nil
+}
+
 type CreateSubscriptionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// customer_id is the subscriber, the user's ID in the app. A user
@@ -3545,9 +3564,10 @@ func (x *CreateSubscriptionRequest) GetPayerOpenid() string {
 type PaySubscriptionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// plan_id is the plan to pay for. Empty pays for the next period of the
-	// subscription's own; another plan takes its place as soon as it is paid,
-	// and costs less what is left of the period paid before.
+	// plan_id is the plan to pay for. Empty pays for the next period, of
+	// next_plan_id if there is one and else of the subscription's own plan.
+	// Another plan takes its place as soon as it is paid, and costs less what is
+	// left of the periods paid before.
 	PlanId string `protobuf:"bytes,2,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
 	// flow is one of Alipay's or WeChat Pay's. It need not be that of the
 	// payments before.
@@ -4971,7 +4991,7 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"\x05flows\x18\v \x03(\x0e2\x15.till.payment.v1.FlowR\x05flows\"\x12\n" +
 	"\x10ListPlansRequest\"@\n" +
 	"\x11ListPlansResponse\x12+\n" +
-	"\x05plans\x18\x01 \x03(\v2\x15.till.payment.v1.PlanR\x05plans\"\x8a\t\n" +
+	"\x05plans\x18\x01 \x03(\v2\x15.till.payment.v1.PlanR\x05plans\"\xee\t\n" +
 	"\fSubscription\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vcustomer_id\x18\x02 \x01(\tR\n" +
@@ -5000,7 +5020,10 @@ const file_till_payment_v1_payment_proto_rawDesc = "" +
 	"manage_url\x18\x13 \x01(\tR\tmanageUrl\x12H\n" +
 	"!app_store_original_transaction_id\x18\x14 \x01(\tR\x1dappStoreOriginalTransactionId\x12\x18\n" +
 	"\aprepaid\x18\x15 \x01(\bR\aprepaid\x122\n" +
-	"\apayment\x18\x16 \x01(\v2\x18.till.payment.v1.PaymentR\apayment\x1a;\n" +
+	"\apayment\x18\x16 \x01(\v2\x18.till.payment.v1.PaymentR\apayment\x12 \n" +
+	"\fnext_plan_id\x18\x17 \x01(\tR\n" +
+	"nextPlanId\x12@\n" +
+	"\x0enext_plan_time\x18\x18 \x01(\v2\x1a.google.protobuf.TimestampR\fnextPlanTime\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf9\x03\n" +
@@ -5348,83 +5371,84 @@ var file_till_payment_v1_payment_proto_depIdxs = []int32{
 	64, // 40: till.payment.v1.Subscription.update_time:type_name -> google.protobuf.Timestamp
 	2,  // 41: till.payment.v1.Subscription.provider:type_name -> till.payment.v1.Provider
 	12, // 42: till.payment.v1.Subscription.payment:type_name -> till.payment.v1.Payment
-	1,  // 43: till.payment.v1.CreateSubscriptionRequest.flow:type_name -> till.payment.v1.Flow
-	63, // 44: till.payment.v1.CreateSubscriptionRequest.metadata:type_name -> till.payment.v1.CreateSubscriptionRequest.MetadataEntry
-	1,  // 45: till.payment.v1.PaySubscriptionRequest.flow:type_name -> till.payment.v1.Flow
-	7,  // 46: till.payment.v1.ListSubscriptionsRequest.status:type_name -> till.payment.v1.SubscriptionStatus
-	40, // 47: till.payment.v1.ListSubscriptionsResponse.subscriptions:type_name -> till.payment.v1.Subscription
-	8,  // 48: till.payment.v1.Invoice.status:type_name -> till.payment.v1.InvoiceStatus
-	64, // 49: till.payment.v1.Invoice.period_start:type_name -> google.protobuf.Timestamp
-	64, // 50: till.payment.v1.Invoice.period_end:type_name -> google.protobuf.Timestamp
-	64, // 51: till.payment.v1.Invoice.next_attempt_time:type_name -> google.protobuf.Timestamp
-	64, // 52: till.payment.v1.Invoice.create_time:type_name -> google.protobuf.Timestamp
-	64, // 53: till.payment.v1.Invoice.paid_time:type_name -> google.protobuf.Timestamp
-	49, // 54: till.payment.v1.ListInvoicesResponse.invoices:type_name -> till.payment.v1.Invoice
-	54, // 55: till.payment.v1.AppStoreAccount.products:type_name -> till.payment.v1.AppStoreProduct
-	9,  // 56: till.payment.v1.AppStoreAccount.environment:type_name -> till.payment.v1.AppStoreEnvironment
-	12, // 57: till.payment.v1.SubmitAppStoreTransactionResponse.payment:type_name -> till.payment.v1.Payment
-	40, // 58: till.payment.v1.SubmitAppStoreTransactionResponse.subscription:type_name -> till.payment.v1.Subscription
-	25, // 59: till.payment.v1.BalancePush.balance:type_name -> till.payment.v1.Balance
-	27, // 60: till.payment.v1.BalancePush.entry:type_name -> till.payment.v1.Entry
-	12, // 61: till.payment.v1.PaymentPush.payment:type_name -> till.payment.v1.Payment
-	40, // 62: till.payment.v1.SubscriptionPush.subscription:type_name -> till.payment.v1.Subscription
-	13, // 63: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
-	17, // 64: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
-	18, // 65: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
-	20, // 66: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
-	22, // 67: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
-	23, // 68: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
-	15, // 69: till.payment.v1.PaymentService.ListPacks:input_type -> till.payment.v1.ListPacksRequest
-	26, // 70: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
-	28, // 71: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
-	30, // 72: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
-	32, // 73: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
-	33, // 74: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
-	34, // 75: till.payment.v1.CreditService.SettleSpend:input_type -> till.payment.v1.SettleSpendRequest
-	35, // 76: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
-	36, // 77: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
-	38, // 78: till.payment.v1.SubscriptionService.ListPlans:input_type -> till.payment.v1.ListPlansRequest
-	41, // 79: till.payment.v1.SubscriptionService.CreateSubscription:input_type -> till.payment.v1.CreateSubscriptionRequest
-	43, // 80: till.payment.v1.SubscriptionService.GetSubscription:input_type -> till.payment.v1.GetSubscriptionRequest
-	44, // 81: till.payment.v1.SubscriptionService.ListSubscriptions:input_type -> till.payment.v1.ListSubscriptionsRequest
-	42, // 82: till.payment.v1.SubscriptionService.PaySubscription:input_type -> till.payment.v1.PaySubscriptionRequest
-	46, // 83: till.payment.v1.SubscriptionService.ChangeSubscription:input_type -> till.payment.v1.ChangeSubscriptionRequest
-	47, // 84: till.payment.v1.SubscriptionService.CancelSubscription:input_type -> till.payment.v1.CancelSubscriptionRequest
-	48, // 85: till.payment.v1.SubscriptionService.ResumeSubscription:input_type -> till.payment.v1.ResumeSubscriptionRequest
-	50, // 86: till.payment.v1.SubscriptionService.ListInvoices:input_type -> till.payment.v1.ListInvoicesRequest
-	52, // 87: till.payment.v1.AppStoreService.GetAppStoreAccount:input_type -> till.payment.v1.GetAppStoreAccountRequest
-	55, // 88: till.payment.v1.AppStoreService.SubmitAppStoreTransaction:input_type -> till.payment.v1.SubmitAppStoreTransactionRequest
-	12, // 89: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
-	12, // 90: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
-	19, // 91: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
-	12, // 92: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
-	21, // 93: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
-	24, // 94: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
-	16, // 95: till.payment.v1.PaymentService.ListPacks:output_type -> till.payment.v1.ListPacksResponse
-	25, // 96: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
-	29, // 97: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
-	25, // 98: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
-	31, // 99: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
-	31, // 100: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
-	31, // 101: till.payment.v1.CreditService.SettleSpend:output_type -> till.payment.v1.Spend
-	31, // 102: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
-	31, // 103: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
-	39, // 104: till.payment.v1.SubscriptionService.ListPlans:output_type -> till.payment.v1.ListPlansResponse
-	40, // 105: till.payment.v1.SubscriptionService.CreateSubscription:output_type -> till.payment.v1.Subscription
-	40, // 106: till.payment.v1.SubscriptionService.GetSubscription:output_type -> till.payment.v1.Subscription
-	45, // 107: till.payment.v1.SubscriptionService.ListSubscriptions:output_type -> till.payment.v1.ListSubscriptionsResponse
-	40, // 108: till.payment.v1.SubscriptionService.PaySubscription:output_type -> till.payment.v1.Subscription
-	40, // 109: till.payment.v1.SubscriptionService.ChangeSubscription:output_type -> till.payment.v1.Subscription
-	40, // 110: till.payment.v1.SubscriptionService.CancelSubscription:output_type -> till.payment.v1.Subscription
-	40, // 111: till.payment.v1.SubscriptionService.ResumeSubscription:output_type -> till.payment.v1.Subscription
-	51, // 112: till.payment.v1.SubscriptionService.ListInvoices:output_type -> till.payment.v1.ListInvoicesResponse
-	53, // 113: till.payment.v1.AppStoreService.GetAppStoreAccount:output_type -> till.payment.v1.AppStoreAccount
-	56, // 114: till.payment.v1.AppStoreService.SubmitAppStoreTransaction:output_type -> till.payment.v1.SubmitAppStoreTransactionResponse
-	89, // [89:115] is the sub-list for method output_type
-	63, // [63:89] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	64, // 43: till.payment.v1.Subscription.next_plan_time:type_name -> google.protobuf.Timestamp
+	1,  // 44: till.payment.v1.CreateSubscriptionRequest.flow:type_name -> till.payment.v1.Flow
+	63, // 45: till.payment.v1.CreateSubscriptionRequest.metadata:type_name -> till.payment.v1.CreateSubscriptionRequest.MetadataEntry
+	1,  // 46: till.payment.v1.PaySubscriptionRequest.flow:type_name -> till.payment.v1.Flow
+	7,  // 47: till.payment.v1.ListSubscriptionsRequest.status:type_name -> till.payment.v1.SubscriptionStatus
+	40, // 48: till.payment.v1.ListSubscriptionsResponse.subscriptions:type_name -> till.payment.v1.Subscription
+	8,  // 49: till.payment.v1.Invoice.status:type_name -> till.payment.v1.InvoiceStatus
+	64, // 50: till.payment.v1.Invoice.period_start:type_name -> google.protobuf.Timestamp
+	64, // 51: till.payment.v1.Invoice.period_end:type_name -> google.protobuf.Timestamp
+	64, // 52: till.payment.v1.Invoice.next_attempt_time:type_name -> google.protobuf.Timestamp
+	64, // 53: till.payment.v1.Invoice.create_time:type_name -> google.protobuf.Timestamp
+	64, // 54: till.payment.v1.Invoice.paid_time:type_name -> google.protobuf.Timestamp
+	49, // 55: till.payment.v1.ListInvoicesResponse.invoices:type_name -> till.payment.v1.Invoice
+	54, // 56: till.payment.v1.AppStoreAccount.products:type_name -> till.payment.v1.AppStoreProduct
+	9,  // 57: till.payment.v1.AppStoreAccount.environment:type_name -> till.payment.v1.AppStoreEnvironment
+	12, // 58: till.payment.v1.SubmitAppStoreTransactionResponse.payment:type_name -> till.payment.v1.Payment
+	40, // 59: till.payment.v1.SubmitAppStoreTransactionResponse.subscription:type_name -> till.payment.v1.Subscription
+	25, // 60: till.payment.v1.BalancePush.balance:type_name -> till.payment.v1.Balance
+	27, // 61: till.payment.v1.BalancePush.entry:type_name -> till.payment.v1.Entry
+	12, // 62: till.payment.v1.PaymentPush.payment:type_name -> till.payment.v1.Payment
+	40, // 63: till.payment.v1.SubscriptionPush.subscription:type_name -> till.payment.v1.Subscription
+	13, // 64: till.payment.v1.PaymentService.CreatePayment:input_type -> till.payment.v1.CreatePaymentRequest
+	17, // 65: till.payment.v1.PaymentService.GetPayment:input_type -> till.payment.v1.GetPaymentRequest
+	18, // 66: till.payment.v1.PaymentService.ListPayments:input_type -> till.payment.v1.ListPaymentsRequest
+	20, // 67: till.payment.v1.PaymentService.CancelPayment:input_type -> till.payment.v1.CancelPaymentRequest
+	22, // 68: till.payment.v1.PaymentService.RefundPayment:input_type -> till.payment.v1.RefundPaymentRequest
+	23, // 69: till.payment.v1.PaymentService.ListRefunds:input_type -> till.payment.v1.ListRefundsRequest
+	15, // 70: till.payment.v1.PaymentService.ListPacks:input_type -> till.payment.v1.ListPacksRequest
+	26, // 71: till.payment.v1.CreditService.GetBalance:input_type -> till.payment.v1.GetBalanceRequest
+	28, // 72: till.payment.v1.CreditService.ListEntries:input_type -> till.payment.v1.ListEntriesRequest
+	30, // 73: till.payment.v1.CreditService.GrantCredit:input_type -> till.payment.v1.GrantCreditRequest
+	32, // 74: till.payment.v1.CreditService.SpendCredit:input_type -> till.payment.v1.SpendCreditRequest
+	33, // 75: till.payment.v1.CreditService.GetSpend:input_type -> till.payment.v1.GetSpendRequest
+	34, // 76: till.payment.v1.CreditService.SettleSpend:input_type -> till.payment.v1.SettleSpendRequest
+	35, // 77: till.payment.v1.CreditService.CaptureSpend:input_type -> till.payment.v1.CaptureSpendRequest
+	36, // 78: till.payment.v1.CreditService.ReleaseSpend:input_type -> till.payment.v1.ReleaseSpendRequest
+	38, // 79: till.payment.v1.SubscriptionService.ListPlans:input_type -> till.payment.v1.ListPlansRequest
+	41, // 80: till.payment.v1.SubscriptionService.CreateSubscription:input_type -> till.payment.v1.CreateSubscriptionRequest
+	43, // 81: till.payment.v1.SubscriptionService.GetSubscription:input_type -> till.payment.v1.GetSubscriptionRequest
+	44, // 82: till.payment.v1.SubscriptionService.ListSubscriptions:input_type -> till.payment.v1.ListSubscriptionsRequest
+	42, // 83: till.payment.v1.SubscriptionService.PaySubscription:input_type -> till.payment.v1.PaySubscriptionRequest
+	46, // 84: till.payment.v1.SubscriptionService.ChangeSubscription:input_type -> till.payment.v1.ChangeSubscriptionRequest
+	47, // 85: till.payment.v1.SubscriptionService.CancelSubscription:input_type -> till.payment.v1.CancelSubscriptionRequest
+	48, // 86: till.payment.v1.SubscriptionService.ResumeSubscription:input_type -> till.payment.v1.ResumeSubscriptionRequest
+	50, // 87: till.payment.v1.SubscriptionService.ListInvoices:input_type -> till.payment.v1.ListInvoicesRequest
+	52, // 88: till.payment.v1.AppStoreService.GetAppStoreAccount:input_type -> till.payment.v1.GetAppStoreAccountRequest
+	55, // 89: till.payment.v1.AppStoreService.SubmitAppStoreTransaction:input_type -> till.payment.v1.SubmitAppStoreTransactionRequest
+	12, // 90: till.payment.v1.PaymentService.CreatePayment:output_type -> till.payment.v1.Payment
+	12, // 91: till.payment.v1.PaymentService.GetPayment:output_type -> till.payment.v1.Payment
+	19, // 92: till.payment.v1.PaymentService.ListPayments:output_type -> till.payment.v1.ListPaymentsResponse
+	12, // 93: till.payment.v1.PaymentService.CancelPayment:output_type -> till.payment.v1.Payment
+	21, // 94: till.payment.v1.PaymentService.RefundPayment:output_type -> till.payment.v1.Refund
+	24, // 95: till.payment.v1.PaymentService.ListRefunds:output_type -> till.payment.v1.ListRefundsResponse
+	16, // 96: till.payment.v1.PaymentService.ListPacks:output_type -> till.payment.v1.ListPacksResponse
+	25, // 97: till.payment.v1.CreditService.GetBalance:output_type -> till.payment.v1.Balance
+	29, // 98: till.payment.v1.CreditService.ListEntries:output_type -> till.payment.v1.ListEntriesResponse
+	25, // 99: till.payment.v1.CreditService.GrantCredit:output_type -> till.payment.v1.Balance
+	31, // 100: till.payment.v1.CreditService.SpendCredit:output_type -> till.payment.v1.Spend
+	31, // 101: till.payment.v1.CreditService.GetSpend:output_type -> till.payment.v1.Spend
+	31, // 102: till.payment.v1.CreditService.SettleSpend:output_type -> till.payment.v1.Spend
+	31, // 103: till.payment.v1.CreditService.CaptureSpend:output_type -> till.payment.v1.Spend
+	31, // 104: till.payment.v1.CreditService.ReleaseSpend:output_type -> till.payment.v1.Spend
+	39, // 105: till.payment.v1.SubscriptionService.ListPlans:output_type -> till.payment.v1.ListPlansResponse
+	40, // 106: till.payment.v1.SubscriptionService.CreateSubscription:output_type -> till.payment.v1.Subscription
+	40, // 107: till.payment.v1.SubscriptionService.GetSubscription:output_type -> till.payment.v1.Subscription
+	45, // 108: till.payment.v1.SubscriptionService.ListSubscriptions:output_type -> till.payment.v1.ListSubscriptionsResponse
+	40, // 109: till.payment.v1.SubscriptionService.PaySubscription:output_type -> till.payment.v1.Subscription
+	40, // 110: till.payment.v1.SubscriptionService.ChangeSubscription:output_type -> till.payment.v1.Subscription
+	40, // 111: till.payment.v1.SubscriptionService.CancelSubscription:output_type -> till.payment.v1.Subscription
+	40, // 112: till.payment.v1.SubscriptionService.ResumeSubscription:output_type -> till.payment.v1.Subscription
+	51, // 113: till.payment.v1.SubscriptionService.ListInvoices:output_type -> till.payment.v1.ListInvoicesResponse
+	53, // 114: till.payment.v1.AppStoreService.GetAppStoreAccount:output_type -> till.payment.v1.AppStoreAccount
+	56, // 115: till.payment.v1.AppStoreService.SubmitAppStoreTransaction:output_type -> till.payment.v1.SubmitAppStoreTransactionResponse
+	90, // [90:116] is the sub-list for method output_type
+	64, // [64:90] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_till_payment_v1_payment_proto_init() }

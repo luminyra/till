@@ -276,6 +276,8 @@ data class Subscription(
     val appStoreOriginalTransactionId: String? = null,
     val prepaid: Boolean? = null,
     val payment: Payment? = null,
+    val nextPlanId: String? = null,
+    val nextPlanTime: String? = null,
 ) {
     override fun toString(): String = "Subscription([redacted])"
 }

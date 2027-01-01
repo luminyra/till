@@ -258,6 +258,8 @@ export namespace Till {
     appStoreOriginalTransactionId?: string
     prepaid?: boolean
     payment?: Payment
+    nextPlanId?: string
+    nextPlanTime?: string
   }
 
   export interface GetSubscriptionRequest {

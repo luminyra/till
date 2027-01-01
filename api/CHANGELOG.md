@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+Released as `api/v0.9.0`.
+
+### Added
+
+- `Subscription.next_plan_id` and `next_plan_time`: the plan that a prepaid subscription goes on with from its next period on, chosen with `ChangeSubscription`.
+
 ## [0.8.0] - 2027-01-01
 
 Released as `api/v0.8.0`.

@@ -468,6 +468,8 @@ extension Till {
         public var appStoreOriginalTransactionId: String?
         public var prepaid: Bool?
         public var payment: Payment?
+        public var nextPlanId: String?
+        public var nextPlanTime: String?
 
         public init(
             id: String? = nil,
@@ -491,7 +493,9 @@ extension Till {
             manageUrl: String? = nil,
             appStoreOriginalTransactionId: String? = nil,
             prepaid: Bool? = nil,
-            payment: Payment? = nil
+            payment: Payment? = nil,
+            nextPlanId: String? = nil,
+            nextPlanTime: String? = nil
         ) {
             self.id = id
             self.customerId = customerId
@@ -515,6 +519,8 @@ extension Till {
             self.appStoreOriginalTransactionId = appStoreOriginalTransactionId
             self.prepaid = prepaid
             self.payment = payment
+            self.nextPlanId = nextPlanId
+            self.nextPlanTime = nextPlanTime
         }
     }
 

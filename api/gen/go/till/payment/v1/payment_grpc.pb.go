@@ -876,7 +876,9 @@ type SubscriptionServiceClient interface {
 	// once the difference is paid: until then the subscription has its old plan,
 	// and a client_secret to pay with. Changing again with the same
 	// idempotency_key returns the subscription without changing it twice. A
-	// prepaid subscription changes with PaySubscription.
+	// prepaid subscription goes on with the plan from its next period on, as
+	// next_plan_id, and nothing is paid now: PaySubscription pays that period,
+	// and also changes the plan at once. Its own plan takes the change back.
 	ChangeSubscription(ctx context.Context, in *ChangeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.
@@ -1029,7 +1031,9 @@ type SubscriptionServiceServer interface {
 	// once the difference is paid: until then the subscription has its old plan,
 	// and a client_secret to pay with. Changing again with the same
 	// idempotency_key returns the subscription without changing it twice. A
-	// prepaid subscription changes with PaySubscription.
+	// prepaid subscription goes on with the plan from its next period on, as
+	// next_plan_id, and nothing is paid now: PaySubscription pays that period,
+	// and also changes the plan at once. Its own plan takes the change back.
 	ChangeSubscription(context.Context, *ChangeSubscriptionRequest) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.

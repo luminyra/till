@@ -227,7 +227,9 @@ service SubscriptionService {
   // once the difference is paid: until then the subscription has its old plan,
   // and a client_secret to pay with. Changing again with the same
   // idempotency_key returns the subscription without changing it twice. A
-  // prepaid subscription changes with PaySubscription.
+  // prepaid subscription goes on with the plan from its next period on, as
+  // next_plan_id, and nothing is paid now: PaySubscription pays that period,
+  // and also changes the plan at once. Its own plan takes the change back.
   rpc ChangeSubscription(ChangeSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {
       post: "/v1/subscriptions/{id}:change"
@@ -856,6 +858,11 @@ message Subscription {
   // payment is the one that a prepaid subscription waits for, with what the
   // customer pays it with, such as redirect_url or code_url.
   Payment payment = 22;
+  // next_plan_id is the plan that a prepaid subscription goes on with, when it
+  // is another than plan_id, which it has until next_plan_time. That is
+  // current_period_end as long as no period of the next plan is paid.
+  string next_plan_id = 23;
+  google.protobuf.Timestamp next_plan_time = 24;
 }
 
 message CreateSubscriptionRequest {
@@ -885,9 +892,10 @@ message CreateSubscriptionRequest {
 
 message PaySubscriptionRequest {
   string id = 1;
-  // plan_id is the plan to pay for. Empty pays for the next period of the
-  // subscription's own; another plan takes its place as soon as it is paid,
-  // and costs less what is left of the period paid before.
+  // plan_id is the plan to pay for. Empty pays for the next period, of
+  // next_plan_id if there is one and else of the subscription's own plan.
+  // Another plan takes its place as soon as it is paid, and costs less what is
+  // left of the periods paid before.
   string plan_id = 2;
   // flow is one of Alipay's or WeChat Pay's. It need not be that of the
   // payments before.
