@@ -456,5 +456,5 @@ func subscriptionChanged(a, b Subscription) bool {
 	return updated(a, b) || a.StripeSubscription != b.StripeSubscription || a.StripeCheckoutSession != b.StripeCheckoutSession ||
 		a.CheckoutURL != b.CheckoutURL || a.ClientSecret != b.ClientSecret || a.LatestInvoice != b.LatestInvoice ||
 		a.StripePrice != b.StripePrice || a.StripeItem != b.StripeItem || a.StripeCustomer != b.StripeCustomer ||
-		a.AppStoreOriginal != b.AppStoreOriginal
+		a.AppStoreOriginal != b.AppStoreOriginal || a.OpenPayment != b.OpenPayment
 }

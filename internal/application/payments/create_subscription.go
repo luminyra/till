@@ -21,6 +21,12 @@ type createSubscription struct{ s *Service }
 func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (domain.Subscription, error) {
 	s, c, r := h.s, in.Caller, in.Request
 	r.Flow = cmp.Or(r.Flow, domain.IntentFlow)
+	r.ClientIP = c.payerIP(r.Flow, r.ClientIP)
+	if r.Flow.Provider() == domain.Stripe {
+		if err := s.billing(ctx); err != nil {
+			return domain.Subscription{}, err
+		}
+	}
 	customer, err := c.customer(r.Customer)
 	if err != nil {
 		return domain.Subscription{}, err
@@ -42,7 +48,7 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 		// plan: Stripe takes a request again only as it was.
 		sub.StripePrice = plan.StripePrice
 		again = false
-		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub, PlanTrial: plan.TrialDays}); errors.Is(err, ErrDuplicate) {
+		if sub, err = s.cmd.recordSub.Handle(ctx, RecordSubscription{Subscription: sub, PlanTrial: plan.TrialDays, Plan: plan, Period: r.Period()}); errors.Is(err, ErrDuplicate) {
 			// Another request with the key won the race.
 			again = true
 			sub, err = s.store.SubscriptionByKey(ctx, c.App, r.IdempotencyKey)
@@ -56,6 +62,9 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 	if sub.RequestHash != r.Hash() {
 		return domain.Subscription{}, domain.Fail(domain.ErrConflict, "", "subscription %s under key %s", sub.ID(), r.IdempotencyKey)
 	}
+	if sub.Prepaid() {
+		return s.payPeriod(ctx, sub)
+	}
 	if sub.Status == domain.SubPending {
 		return s.submitSubscription(ctx, sub, again)
 	}
@@ -66,15 +75,20 @@ func (h createSubscription) Handle(ctx context.Context, in CreateSubscription) (
 // to it.
 func (h createSubscription) offered(ctx context.Context, c Caller, r domain.SubscriptionRequest) (domain.Plan, error) {
 	s := h.s
-	if !s.use(ctx).takes(c.App, domain.Stripe) {
+	prepaid := r.Flow.Provider() != domain.Stripe
+	if !prepaid && !s.use(ctx).takes(c.App, domain.Stripe) {
 		return domain.Plan{}, domain.Fail(domain.ErrUnsupported, "This till takes no new subscriptions for the app now.", "subscriptions closed to %s", c.App)
 	}
 	plan, ok := s.plan(ctx, c.App, r.Plan)
 	if !ok || plan.Retired {
 		return domain.Plan{}, domain.Fail(domain.ErrInvalid, "plan_id names no plan of the app.", "plan %q of %s", r.Plan, c.App)
 	}
-	if plan.StripePrice == "" {
-		return domain.Plan{}, domain.Fail(domain.ErrUnsupported, "The plan is sold in the App Store alone.", "plan %s without a Stripe price", plan.ID)
+	if prepaid {
+		if err := s.takesPeriods(ctx, c.App, plan, r.Flow); err != nil {
+			return domain.Plan{}, err
+		}
+	} else if plan.StripePrice == "" {
+		return domain.Plan{}, domain.Fail(domain.ErrUnsupported, "The plan is not sold with Stripe.", "plan %s without a Stripe price", plan.ID)
 	}
 	if !c.Backend {
 		switch {

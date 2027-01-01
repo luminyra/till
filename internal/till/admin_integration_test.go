@@ -132,6 +132,21 @@ var setUps = []struct{ method, path string }{
 	{"PUT", "/v1/apps/shop/plans/pro"}, {"DELETE", "/v1/apps/shop/plans/pro"}, {"PUT", "/v1/apps/shop/packs/pts-100"}, {"DELETE", "/v1/apps/shop/packs/pts-100"},
 }
 
+// An operator gives a plan a price of its own, and reads it back.
+func TestPrepaidPlanInTheConsole(t *testing.T) {
+	a := start(t)
+	sue := a.operator("sue", consoleApp, "till.settings")
+	plan := map[string]any{"name": "Member", "on_sale": true, "amount": 3000, "currency": "CNY", "interval": "month", "interval_count": 3}
+	a.console(http.MethodPut, "/v1/apps/shop/plans/member", sue, map[string]any{"on_sale": true, "amount": 3000, "currency": "USD", "interval": "month"}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT")
+	rules := a.console(http.MethodGet, "/v1/rules", sue, nil).ok()
+	a.console(http.MethodPut, "/v1/rules", sue, map[string]any{"revision": rules["revision"], "currencies": []string{"CNY", "USD", "EUR", "JPY"}}).ok()
+	r := a.console(http.MethodPut, "/v1/apps/shop/plans/member", sue, plan)
+	r.ok()
+	if !strings.Contains(r.raw, `"amount":3000,"currency":"CNY","interval":"month","interval_count":3`) {
+		t.Fatalf("%s", r.raw)
+	}
+}
+
 // The rules of the till follow the configuration file until an operator sets them.
 func TestRulesOfTheTill(t *testing.T) {
 	a := start(t)

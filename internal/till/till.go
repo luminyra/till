@@ -473,6 +473,13 @@ func jobs(cfg Config, svc *payments.Service, now func() time.Time, logger *slog.
 	}
 	if !cfg.Reconciliation.Disabled {
 		// Every minute, since operators may change the time. One date has one run.
+		{
+			Name: "till.periods", Schedule: tick.Every(time.Minute), Timeout: 5 * time.Minute,
+			Run: func(ctx context.Context) error {
+				_, err := svc.SettlePeriods(ctx)
+				return err
+			},
+		},
 		list = append(list, tick.Job{Name: "till.reconcile", Schedule: tick.Every(time.Minute), Timeout: time.Hour, Run: svc.ReconcileDaily})
 	}
 	return list

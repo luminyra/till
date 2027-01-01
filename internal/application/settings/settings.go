@@ -211,7 +211,8 @@ type Plan struct {
 type PlanPrice struct {
 	Version int
 	// StripePrice is the price at Stripe, and the rest what it said when it was
-	// taken; empty for a plan of the App Store alone.
+	// taken. Without one, a plan with an Amount is prepaid, at that price of its
+	// own, and one with neither is of the App Store alone.
 	StripePrice      string
 	Amount           int64
 	Currency         string

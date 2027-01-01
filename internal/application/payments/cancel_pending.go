@@ -26,5 +26,5 @@ func (h cancelPending) Handle(ctx context.Context, in CancelPending) (domain.Pay
 		return domain.Payment{}, err
 	}
 	s.pushPayment(ctx, p)
-	return p, nil
+	return p, s.settlePeriod(ctx, p)
 }

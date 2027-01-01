@@ -16,7 +16,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 - **The provider is the truth.** Stripe's webhooks are verified by till's own `Stripe-Signature` check, with a tolerance, several signatures and rolled secrets; Alipay's notifications by RSA2, WeChat Pay's by its platform certificate or public key, their resources decrypted with the APIv3 key. till reads the payment from the provider's API before acting, and payments only move forward, so late, repeated or forged events change nothing. A poller asks the providers about what no webhook settled.
 - **Refunds and cancellation.** Full and partial refunds, several per payment, with Stripe's reasons; refunds Stripe settles later; refunds made in Stripe's dashboard, or in the consoles of Alipay and WeChat Pay. Payments not paid are canceled at Stripe, and abandoned ones after `payments.abandon_after`.
 - **Books that balance.** Every payment, fee, refund, payout, dispute and change of credit is a transfer in [book](https://github.com/luminyra/book), in int64 minor units, posted once under an ID derived from Stripe's objects.
-- **Subscriptions.** Plans in the configuration, priced by Stripe Prices or sold in the App Store. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
+- **Subscriptions.** Plans priced by Stripe Prices, sold in the App Store, or paid period by period with Alipay and WeChat Pay. Customers subscribe with Stripe.js or Checkout, with trials; backends cancel, resume and change plans. Each paid invoice becomes a payment in the books, as an order's.
 - **Prepaid credit.** Top-ups and credit packs credit the customer. Backends grant credit, which may expire, spend it, or hold it for a job and capture what it used; holds expire by themselves. Spends use what expires first, then granted, then purchased credit. A refund of a top-up takes its credit back first and is refused once it is spent.
 - **Daily reconciliation.** Each day's Stripe balance transactions are matched against payments and refunds, and each day's Alipay and WeChat Pay trades are read back. Fees that came late, payouts and other movements are posted; what does not match is reported.
 - **Told after commit.** Events are written in the transaction of the change and sent after it commits, to NATS JetStream through a [dove](https://github.com/luminyra/dove) outbox and to each app's webhook through [hail](https://github.com/luminyra/hail), signed as Standard Webhooks are.
@@ -150,7 +150,7 @@ Each customer has a credit account per currency, `credit:<app>:<customer>:<CUR>`
 
 ## Subscriptions
 
-This section is of the subscriptions that Stripe bills; those that customers make in an app are in [the App Store](#subscriptions-in-the-app-store). A till with neither fails `SubscriptionService` with `TILL_UNSUPPORTED`. Each app lists its plans:
+This section is of the subscriptions that Stripe bills; those that customers pay with Alipay or WeChat Pay are [prepaid](#prepaid-subscriptions), and those that they make in an app are in [the App Store](#subscriptions-in-the-app-store). A till with none of them fails `SubscriptionService` with `TILL_UNSUPPORTED`. Each app lists its plans:
 
 A plan has an ID, a name, a recurring price at Stripe, a trial of up to 730 days, and whether users may subscribe themselves. Add it to the app in the [console](#setting-till-up).
 
@@ -164,6 +164,7 @@ till reads each plan's amount, currency and interval from Stripe's Price, at sta
 | `CancelSubscription` | Ends it now, or with `at_period_end` when the period ends. |
 | `ResumeSubscription` | Undoes a cancellation at the period's end. |
 | `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. A plan that costs more takes effect [once the difference is paid](#changing-to-a-plan-that-costs-more). |
+| `PaySubscription` | Asks for the payment of a period of a [prepaid subscription](#prepaid-subscriptions), once per `idempotency_key`. |
 
 A subscription is `pending` until Stripe has it, then `incomplete` until the first invoice is paid, `trialing` or `active`, `past_due` or `unpaid` while an invoice is not paid, and finally `canceled` or `incomplete_expired`. till keeps one Stripe customer per app and customer.
 
@@ -180,6 +181,22 @@ Stripe charges the difference for the rest of the period at once, with the payme
 A customer may have several subscriptions at Stripe, unless the app sells subscriptions in the App Store: then they have [one](#one-subscription-for-each-customer).
 
 ## The App Store
+### Prepaid subscriptions
+
+Alipay and WeChat Pay charge nobody by themselves here, so the customer pays each period. Such a plan has a price of its own in CNY, set in the console, for a number of days, weeks, months or years, three years at most; it has no Stripe price. `ListPlans` returns it with `prepaid` and the `flows` that can pay it now. It needs nothing but the merchant accounts that take single payments; the automatic deductions of Alipay and WeChat Pay, which need contracts of their own, are not used.
+
+1. `CreateSubscription` with one of the `flows` returns the subscription, `INCOMPLETE`, with its `payment`: show that to the customer as any [payment](#payments). With a trial it is `TRIALING`, and nothing is paid. A customer of an app has one subscription when it is prepaid: another fails with `TILL_SUBSCRIPTION_EXISTS`.
+2. Once it is paid the subscription is `ACTIVE` until `current_period_end`. An unpaid one ends, `INCOMPLETE_EXPIRED`, when its payment expires after `payments.trade_timeout`.
+3. Within three days of the end comes `subscription.expiring`, once: remind the customer. `PaySubscription` asks for the next period, at the plan's price of that day, by the same provider or the other. It begins where the one before ends, however early it is paid. Months keep the day of the first one, in China's time: from 31 January to 28 February and then to 31 March.
+4. At the end a subscription without a payment under way is `CANCELED`, within a minute, and never comes back: the customer subscribes again. With one under way it is `PAST_DUE` until that is paid or expires.
+
+`PaySubscription` also
+
+- pays the first period in another way, such as with WeChat Pay after all. The payment before is canceled at its provider first; if it was just paid, the subscription is returned as it is then, and nothing more is asked for.
+- changes the plan, with `plan_id`. The new plan takes the place of the old as soon as it is paid, with a whole period from then on, and costs less what is left of the periods paid before. One that costs no more than that is refused: change when the period is over.
+
+`CancelSubscription` ends it at once, without a refund, and cancels its open payment; with `at_period_end` it only cancels that payment, since nothing renews by itself. `ResumeSubscription` and `ChangeSubscription` fail with `TILL_UNSUPPORTED`. Each period has an invoice and a `SUBSCRIPTION` payment. A refund leaves the subscription as it is: cancel it too when it should end. Money that a provider reports after the subscription ended buys nothing; the overview of the console lists that payment to be refunded.
+
 
 Apple takes the money for what is sold inside an app, with StoreKit, in the app. till starts nothing there: it learns of a purchase afterwards, from the app and from Apple, and then reads it from Apple's [App Store Server API](https://developer.apple.com/documentation/appstoreserverapi), which is the truth.
 
@@ -282,7 +299,7 @@ From then on, `CreatePayment`, `CreateSubscription`, `ResumeSubscription`, `Chan
 | Credit held by a spend | The hold is released. Settling or capturing it later fails with `TILL_SPEND_CLOSED`. |
 | A subscription in the App Store | Only the customer can end it: see below. |
 
-Alipay and WeChat Pay have no subscriptions in till, only single payments, so nothing recurs there.
+Nothing recurs at Alipay and WeChat Pay: a [prepaid subscription](#prepaid-subscriptions) ends with the time that is paid, and its open payment is canceled.
 
 till does this right after the event and again until nothing is left, however long a provider is away: each customer has a row in `customer_closures`, tried again after 30 seconds, then ever later, up to 15 minutes apart, by whichever replica comes first. A customer is settled at the earliest ten minutes after the event, by a look that finds nothing, so that what Stripe was making in that moment is found too. All of the customer's subscriptions at Stripe are ended, also those made in Stripe's dashboard, and one that is resumed there later is ended again. `GET /closures` on the internal listener lists who is not settled, and why; `till.closures` counts the looks by `outcome`, and a failure is logged as an error once the customer has waited for an hour. A subscription of a provider that was taken out of the configuration cannot be ended, and stays in the list.
 
@@ -354,6 +371,7 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `subscription.canceled` | It ended: canceled or never paid. |
 | `subscription.trial_ending` | Its trial ends within three days, as Stripe warns, and it is still trialing: remind the customer. Once per warning. |
 | `subscription.cancellation_needed` | A [deleted customer](#deleted-customers) has a subscription in the App Store that goes on: ask them to cancel it. When they are deleted, and each time Apple charges them. |
+| `subscription.expiring` | The paid time or the trial of a [prepaid subscription](#prepaid-subscriptions) ends within three days: remind the customer to pay for the next period. Once for each end. |
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
@@ -468,7 +486,7 @@ The payment providers, the apps, the plans and packs they sell, and the [rules](
 - **Rolling keys.** Replace a provider's key while it works. When a provider does not take the key for a while, payments and refunds wait and go through with the next: the console shows since when, and how many. Before till asks Stripe again for a refund or a subscription whose answer was lost, it looks for it there, however long that took, so that none is made twice. If Stripe has two subscriptions for one all the same, till keeps the one that the customer has, cancels the other at once, and logs an error that names it. What it charged is recorded, with the second one's ID as `till_second_subscription` in the payment's metadata, and not refunded by itself: the console's overview lists each such payment until it is refunded, which takes `till.admin`. A payment whose refund is under way, or that the customer's bank disputes or took back, is not listed. Stripe's signing secret before the new one is taken for as long as you say, up to 7 days. When you restore an earlier version of the settings with another signing secret, the one of now is taken for 24 hours more.
 - **Another server.** When the address that a secret is sent to changes, the secret has to be entered again, so that nobody can have a stored one sent to a server of theirs. Internal addresses are refused but for `channels.allow_networks`.
 - **Turned off,** a provider takes no new payments and subscriptions. Refunds, renewals, notifications and reconciliation go on. An app that is turned off cannot call till, but its subscriptions go on being charged and its events are sent.
-- **Prices do not change, they are followed by others.** Another price of a plan is for new subscriptions; those there are keep theirs. A pack that a customer paid for in the App Store credits what it did at the time. Off sale, a plan or pack takes no new customers. The console compares the plans with their prices at Stripe.
+- **Prices do not change, they are followed by others.** Another price of a plan is for new subscriptions; those there are keep theirs, but for prepaid ones, whose next period costs the plan's latest. A pack that a customer paid for in the App Store credits what it did at the time. Off sale, a plan or pack takes no new customers. The console compares the plans with their prices at Stripe.
 - **The key of a backend can do all that the backend may,** refunds and grants of credit among them. Who has `till.settings` can make one, and so can refund and grant credit without `till.admin`: give the role to those whom you trust with that, and look at `key.create` in the audit log.
 - **Broken settings** concern their provider or app alone, which goes on with those from before; the console says so. After a start there are none from before: then a provider's payments and refunds wait, and an app is not served and its events wait, until its settings are saved again.
 - **The key of `[secrets]`.** Rotate it by putting the old key under `secrets.previous` by its ID, setting the new one with another `key_id`, and restarting: till seals everything again at the start, after which the old key can go. Lost, the providers' keys have to be entered again; nothing else is lost.
@@ -504,7 +522,7 @@ The currencies that new payments may be made in, the time of the daily reconcili
 | `GET /v1/spends/{id}`, `POST …:settle`, `…:capture`, `…:release` | `GetSpend`, `SettleSpend`, `CaptureSpend`, `ReleaseSpend` | backends |
 | `GET /v1/plans` | `ListPlans` | backends; users see the plans they may choose |
 | `POST /v1/subscriptions`, `GET /v1/subscriptions/{id}`, `GET /v1/subscriptions` | `CreateSubscription`, `GetSubscription`, `ListSubscriptions` | backends; users for their own |
-| `POST /v1/subscriptions/{id}:cancel`, `:resume`, `:change` | `CancelSubscription`, `ResumeSubscription`, `ChangeSubscription` | backends; users for their own |
+| `POST /v1/subscriptions/{id}:cancel`, `:resume`, `:change`, `:pay` | `CancelSubscription`, `ResumeSubscription`, `ChangeSubscription`, `PaySubscription` | backends; users for their own |
 | `GET /v1/subscriptions/{subscription_id}/invoices` | `ListInvoices` | backends; users for their own |
 | `GET /v1/app-store/account`, `POST /v1/app-store/transactions` | `GetAppStoreAccount`, `SubmitAppStoreTransaction` | backends; users for their own |
 

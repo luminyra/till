@@ -39,6 +39,10 @@ type Events struct {
 	// SubscriptionTrialEnding is told of a trial that ends within three
 	// days: remind the customer of the first charge.
 	SubscriptionTrialEnding func(ctx context.Context, m event.Message[event.SubscriptionData]) error
+	// SubscriptionExpiring is told of a prepaid subscription whose paid time, or
+	// trial, ends within three days: remind the customer to pay for the next
+	// period, which nothing charges by itself.
+	SubscriptionExpiring func(ctx context.Context, m event.Message[event.SubscriptionData]) error
 	// SubscriptionCancellationNeeded is told of a deleted customer's
 	// subscription in the App Store, which goes on charging them until they
 	// cancel it: ask them to, at its ManageURL.
@@ -90,6 +94,8 @@ func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 		return deliver(ctx, id, body, e.SubscriptionCanceled)
 	case event.SubscriptionTrialEnding:
 		return deliver(ctx, id, body, e.SubscriptionTrialEnding)
+	case event.SubscriptionExpiring:
+		return deliver(ctx, id, body, e.SubscriptionExpiring)
 	case event.SubscriptionCancellationNeeded:
 		return deliver(ctx, id, body, e.SubscriptionCancellationNeeded)
 	case event.InvoicePaid:

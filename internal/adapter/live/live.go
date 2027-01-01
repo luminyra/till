@@ -192,6 +192,9 @@ func offers(a settings.App, all settings.Everything, old payments.App) (out paym
 		now := p.Prices[0]
 		x := domain.Plan{ID: p.ID, Name: p.Name, StripePrice: now.StripePrice, AppStoreProducts: now.AppStoreProducts, TrialDays: p.TrialDays,
 			UserSelectable: p.UserSelectable, Retired: !p.OnSale}
+		if now.StripePrice == "" && now.Amount > 0 {
+			x.Priced, x.Amount, x.Currency, x.Interval, x.IntervalCount = true, now.Amount, now.Currency, now.Interval, now.IntervalCount
+		}
 		for _, was := range p.Prices[1:] {
 			if was.StripePrice != "" && was.StripePrice != now.StripePrice {
 				x.OldPrices = append(x.OldPrices, was.StripePrice)

@@ -86,8 +86,38 @@ type SavePlan struct {
 	Offer
 	TrialDays int
 	// StripePrice is the recurring price at Stripe that new subscriptions are
-	// billed; empty for a plan of the App Store alone.
+	// billed; empty for a prepaid plan and one of the App Store alone.
 	StripePrice string
+	// Amount, in Currency's smallest unit, is what a prepaid plan costs for every
+	// IntervalCount Intervals, paid with Alipay or WeChat Pay.
+	Amount        int64
+	Currency      string
+	Interval      domain.Interval
+	IntervalCount int
+}
+
+// own reports whether the plan has a price of its own.
+func (c SavePlan) own() bool { return c.Amount != 0 }
+
+// checkOwn checks and completes the price of a prepaid plan.
+func (c *SavePlan) checkOwn() error {
+	c.Currency = strings.ToUpper(strings.TrimSpace(cmp.Or(c.Currency, domain.CNY)))
+	c.IntervalCount = cmp.Or(c.IntervalCount, 1)
+	// A period is three years at most.
+	most := map[domain.Interval]int{domain.Day: 1095, domain.Week: 156, domain.Month: 36, domain.Year: 3}[c.Interval]
+	switch {
+	case c.StripePrice != "":
+		return domain.InvalidField("amount", "A plan has a price of Stripe or one of its own, not both.")
+	case c.Amount < 0 || c.Amount > 99_999_999:
+		return domain.InvalidField("amount", "The price must be from 1 to 99999999 in the currency's smallest unit.")
+	case c.Currency != domain.CNY:
+		return domain.InvalidField("currency", "A plan's own price is paid with Alipay or WeChat Pay, which take CNY only.")
+	case most == 0:
+		return domain.InvalidField("interval", "The interval is day, week, month or year.")
+	case c.IntervalCount < 0 || c.IntervalCount > most:
+		return domain.InvalidField("interval_count", "A period is three years at most.")
+	}
+	return nil
 }
 
 // SavePlan makes or changes a plan. Another price is for new subscriptions:
@@ -111,11 +141,18 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 		return nil, err
 	}
 	c.StripePrice = strings.TrimSpace(c.StripePrice)
+	if c.own() {
+		if err := c.checkOwn(); err != nil {
+			return nil, err
+		}
+	} else {
+		c.Currency, c.Interval, c.IntervalCount = "", "", 0
+	}
 	switch {
 	case c.TrialDays < 0 || c.TrialDays > 730:
 		return nil, domain.InvalidField("trial_days", "A trial is 0 to 730 days.")
-	case c.StripePrice == "" && len(c.AppStoreProducts) == 0:
-		return nil, domain.InvalidField("stripe_price", "Enter a price of Stripe, or products of the App Store.")
+	case c.StripePrice == "" && !c.own() && len(c.AppStoreProducts) == 0:
+		return nil, domain.InvalidField("stripe_price", "Enter a price of Stripe, a price of the plan's own, or products of the App Store.")
 	case c.StripePrice != "" && !strings.HasPrefix(c.StripePrice, "price_"):
 		return nil, domain.InvalidField("stripe_price", "Enter the ID of a price at Stripe, which starts with price_.")
 	}
@@ -128,8 +165,15 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 	if exists {
 		last = now.Prices[0]
 	}
-	repriced := !exists || last.Err != nil || last.StripePrice != c.StripePrice || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts)
-	next := PlanPrice{Version: last.Version + 1, StripePrice: c.StripePrice, AppStoreProducts: c.AppStoreProducts, CreateTime: s.now(), CreatedBy: op.Name}
+	// The price of its own that it had.
+	var own PlanPrice
+	if last.StripePrice == "" {
+		own = last
+	}
+	repriced := !exists || last.Err != nil || last.StripePrice != c.StripePrice || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts) ||
+		own.Amount != c.Amount || own.Currency != c.Currency || own.Interval != c.Interval || own.IntervalCount != c.IntervalCount
+	next := PlanPrice{Version: last.Version + 1, StripePrice: c.StripePrice, Amount: c.Amount, Currency: c.Currency, Interval: c.Interval,
+		IntervalCount: c.IntervalCount, AppStoreProducts: c.AppStoreProducts, CreateTime: s.now(), CreatedBy: op.Name}
 	if repriced && c.StripePrice != "" {
 		for _, p := range all.Plans {
 			if p.App == c.App && p.ID != c.ID && slices.ContainsFunc(p.Prices, func(x PlanPrice) bool { return x.StripePrice == c.StripePrice }) {
@@ -148,9 +192,15 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 			return nil, err
 		}
 	}
+	if c.OnSale && c.own() && (repriced || !now.OnSale) {
+		if err := s.currency(all, "currency", c.Currency); err != nil {
+			return nil, err
+		}
+	}
 	fields := differs(map[string]bool{
 		"name": now.Name != c.Name, "trial_days": now.TrialDays != c.TrialDays, "user_selectable": now.UserSelectable != c.UserSelectable,
 		"on_sale": now.OnSale != c.OnSale, "stripe_price": last.StripePrice != c.StripePrice,
+		"amount": own.Amount != c.Amount, "currency": own.Currency != c.Currency, "interval": own.Interval != c.Interval, "interval_count": own.IntervalCount != c.IntervalCount,
 		"app_store_products": last.Err != nil || !slices.Equal(last.AppStoreProducts, c.AppStoreProducts),
 	})
 	if exists && len(fields) == 0 {
@@ -164,6 +214,9 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 	attrs := map[string]any{"fields": strings.Join(fields, ", "), "on_sale": p.OnSale}
 	if repriced {
 		attrs["version"], attrs["stripe_price"] = next.Version, next.StripePrice
+		if c.own() {
+			attrs["amount"], attrs["currency"] = next.Amount, next.Currency
+		}
 	}
 	return func(ctx context.Context) error {
 		if err := s.Store.SavePlan(ctx, p); err != nil {

@@ -39,5 +39,5 @@ func (h applyTrade) Handle(ctx context.Context, in ApplyTrade) (domain.Payment, 
 	if err := s.settle(ctx, &p, o); err != nil {
 		return domain.Payment{}, err
 	}
-	return p, nil
+	return p, s.settlePeriod(ctx, p)
 }

@@ -33,6 +33,10 @@ func (s *Service) manages(ctx context.Context, sub domain.Subscription, what str
 		return domain.Fail(domain.ErrAppStoreManaged, "Apple bills this subscription: only the customer can "+what+", at "+domain.AppStoreManageURL+".",
 			"%s of %s, which the App Store bills", what, sub.ID())
 	}
+	if sub.Prepaid() {
+		return domain.Fail(domain.ErrUnsupported, "The customer pays this subscription period by period: pay for the next one, or for another plan, with PaySubscription.",
+			"%s of %s, which is prepaid", what, sub.ID())
+	}
 	return s.billing(ctx)
 }
 
@@ -189,7 +193,7 @@ func (s *Service) Subscription(ctx context.Context, c Caller, id string) (domain
 	if !c.ownsSubscription(sub) {
 		return domain.Subscription{}, domain.Fail(domain.ErrNotFound, "", "subscription %s of another caller", id)
 	}
-	return sub, nil
+	return s.withPayment(ctx, sub)
 }
 
 // ListSubscriptions lists the subscriptions a caller may see, newest first.
@@ -201,7 +205,14 @@ func (s *Service) ListSubscriptions(ctx context.Context, c Caller, q Subscriptio
 		}
 		q.Customer = c.User
 	}
-	return s.store.ListSubscriptions(ctx, q)
+	subs, err := s.store.ListSubscriptions(ctx, q)
+	for i := range subs {
+		if err != nil {
+			break
+		}
+		subs[i], err = s.withPayment(ctx, subs[i])
+	}
+	return subs, err
 }
 
 // ListInvoices lists the invoices of a subscription the caller may see,

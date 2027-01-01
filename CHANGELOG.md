@@ -7,6 +7,20 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+The migration `0003_prepaid.sql` adds columns to `subscriptions` and `invoices`. Update every replica before giving a plan a price of its own: one of a version before asks Stripe about its subscriptions.
+
+### Added
+
+- Prepaid subscriptions, paid period by period with Alipay or WeChat Pay and without Stripe. A plan may have a price of its own in CNY, set with `amount`, `currency`, `interval` and `interval_count` in `PUT /v1/apps/{app}/plans/{id}` of the admin API or in an imported configuration. `CreateSubscription` takes the flows of Alipay and WeChat Pay for it, and `PaySubscription` pays the next period, pays the first in another way or changes the plan. See [Prepaid subscriptions](README.md#prepaid-subscriptions).
+- The event `subscription.expiring`, and the job `till.periods`, which sends it and ends the subscriptions whose time is over.
+- The admin API says which subscriptions are `prepaid`, their `open_payment_id`, and the periods of invoices.
+- sdk/go: `Events.SubscriptionExpiring`, and the new fields of `admin.PlanSettings`, `Subscription` and `Invoice`.
+- sdk/typescript, sdk/swift, sdk/kotlin: `paySubscription`, and the new fields of plans and subscriptions.
+
+### Changed
+
+- A till with Alipay or WeChat Pay and no Stripe answers `TILL_NOT_FOUND` for a subscription it does not have, where it was `TILL_UNSUPPORTED`.
+
 ## [0.22.0, sdk/go 0.3.0] - 2027-01-01
 
 Released as `v0.22.0` and `sdk/go/v0.3.0`.

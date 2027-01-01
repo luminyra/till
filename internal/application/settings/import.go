@@ -125,7 +125,7 @@ func (h importHandler) Handle(ctx context.Context, cmd ImportCommand) (map[domai
 				if err != nil {
 					return nil, fmt.Errorf("app %s: plan %s: %w", x.ID, p.ID, err)
 				}
-				all.Plans = append(all.Plans, Plan{App: x.ID, ID: p.ID, Revision: 1, Prices: []PlanPrice{{Version: 1, StripePrice: p.StripePrice, AppStoreProducts: p.AppStoreProducts}}})
+				all.Plans = append(all.Plans, Plan{App: x.ID, ID: p.ID, Revision: 1, Prices: []PlanPrice{{Version: 1, StripePrice: p.StripePrice, Amount: p.Amount, Currency: p.Currency, AppStoreProducts: p.AppStoreProducts}}})
 				then(step)
 			}
 			for _, p := range x.Packs {

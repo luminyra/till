@@ -323,13 +323,13 @@ func (s *Store) Open(ctx context.Context, p domain.Provider, app string) (settin
 }
 
 // Billed counts the subscriptions of an app that have not ended, by the price at
-// Stripe.
+// Stripe, and those that are prepaid by "plan:" and the plan.
 func (s *Store) Billed(ctx context.Context, app string) (map[string]int64, error) {
 	rows, err := s.db.List[struct {
 		Price string `db:"stripe_price"`
 		Count int64  `db:"n"`
-	}](ctx, `SELECT stripe_price, count(*) AS n FROM subscriptions
-		WHERE app = @app AND stripe_price <> '' AND status NOT IN ('canceled', 'incomplete_expired') GROUP BY stripe_price`, cask.Args{"app": app})
+	}](ctx, `SELECT CASE WHEN provider IN ('alipay', 'wechatpay') THEN 'plan:' || plan ELSE stripe_price END AS stripe_price, count(*) AS n FROM subscriptions
+		WHERE app = @app AND (stripe_price <> '' OR provider IN ('alipay', 'wechatpay')) AND status NOT IN ('canceled', 'incomplete_expired') GROUP BY 1`, cask.Args{"app": app})
 	if err != nil {
 		return nil, errs.Wrap(err, "till: count subscriptions")
 	}
@@ -690,7 +690,8 @@ func (s *Store) DeletePack(ctx context.Context, app, id string) error {
 // it.
 func (s *Store) PlanUsed(ctx context.Context, app, id string) (bool, error) {
 	used, err := s.db.Get[bool](ctx, `SELECT EXISTS (SELECT 1 FROM subscriptions WHERE app = @app AND plan = @id)
-		OR EXISTS (SELECT 1 FROM subscription_changes WHERE app = @app AND plan = @id)`, cask.Args{"app": app, "id": id})
+		OR EXISTS (SELECT 1 FROM subscription_changes WHERE app = @app AND plan = @id)
+		OR EXISTS (SELECT 1 FROM invoices WHERE app = @app AND plan = @id)`, cask.Args{"app": app, "id": id})
 	return used, errs.Wrap(err, "till: read use of plan")
 }
 

@@ -30,6 +30,9 @@ func (h cancelSubscription) Handle(ctx context.Context, in CancelSubscription) (
 	if sub.Status.Final() && (sub.Settled() || sub.StripeSubscription == "") {
 		return sub, nil
 	}
+	if sub.Prepaid() {
+		return s.cancelPrepaid(ctx, in, sub)
+	}
 	if err := s.manages(ctx, sub, "cancel it"); err != nil {
 		return sub, err
 	}

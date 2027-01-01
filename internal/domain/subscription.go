@@ -37,8 +37,8 @@ func (p Plan) Sells(product string) bool {
 	return slices.Contains(p.AppStoreProducts, product) || slices.Contains(p.OldProducts, product)
 }
 
-// Plan is a price an app offers: configured in till, and priced by Stripe
-// or, inside an app, by the App Store.
+// Plan is a price an app offers: configured in till, and priced by Stripe or,
+// inside an app, by the App Store, or there too, to be paid period by period.
 type Plan struct {
 	// ID is the app's name for the plan, such as pro-monthly.
 	ID   string
@@ -61,7 +61,11 @@ type Plan struct {
 	// subscription that has one of them still is of the plan.
 	OldPrices, OldProducts []string
 
-	// Read from the price at Stripe; Priced is false until it is.
+	// Flows are those that new subscriptions can be paid with now.
+	Flows []Flow
+
+	// The price of its own of a prepaid plan, or read from the price at Stripe;
+	// Priced is false until it is.
 	Priced        bool
 	Amount        int64
 	Currency      string
@@ -125,8 +129,16 @@ type Subscription struct {
 	CancelAtPeriodEnd                              bool
 	CanceledAt                                     time.Time
 
-	// Provider bills it: Stripe or the App Store.
+	// Provider bills it: Stripe or the App Store; or it took the last payment of
+	// a prepaid one.
 	Provider Provider
+	// OpenPayment is the payment that a prepaid subscription waits for, and
+	// Payment the same one, for who asked for it: it is not stored.
+	OpenPayment string
+	Payment     *Payment
+	// PeriodAnchor is where the first period of a prepaid one began, and
+	// ExpiryTold the end that the app was last warned of.
+	PeriodAnchor, ExpiryTold time.Time
 	// AppStoreOriginal is the original transaction by which the App Store
 	// knows it. A customer who subscribes again after it ended gets another
 	// subscription of till's with the same original transaction.
@@ -165,6 +177,18 @@ type SubscriptionRequest struct {
 	SuccessURL     string
 	CancelURL      string
 	TrialDays      int
+	// ClientIP and PayerOpenID are for WeChat Pay, as a payment's.
+	ClientIP, PayerOpenID string
+}
+
+// Period returns the request of the first period of a prepaid subscription.
+func (r SubscriptionRequest) Period() PeriodRequest {
+	return PeriodRequest{Flow: r.Flow, IdempotencyKey: r.IdempotencyKey, SuccessURL: r.SuccessURL, CancelURL: r.CancelURL,
+		ClientIP: r.ClientIP, PayerOpenID: r.PayerOpenID}
+}
+
+func (r SubscriptionRequest) prepaid() bool {
+	return r.Flow.Provider() == Alipay || r.Flow.Provider() == WeChatPay
 }
 
 // Validate checks a request.
@@ -174,8 +198,8 @@ func (r SubscriptionRequest) Validate() error {
 		return invalid("customer_id must be 1 to 128 letters, digits and ._:@/+=-")
 	case !ValidPlanID(r.Plan):
 		return invalid("plan_id must name one of the app's plans")
-	case r.Flow != IntentFlow && r.Flow != CheckoutFlow:
-		return invalid("flow must be payment_intent or checkout")
+	case r.Flow.Provider() != Stripe && !r.prepaid():
+		return invalid("flow must be payment_intent, checkout or one of Alipay or WeChat Pay")
 	case !ValidKey(r.IdempotencyKey):
 		return invalid("idempotency_key is required: 1 to 128 letters, digits and ._:@/+=-")
 	case len(r.Reference) > 200 || !utf8.ValidString(r.Reference):
@@ -184,6 +208,11 @@ func (r SubscriptionRequest) Validate() error {
 		return invalid("trial_days must be at most 730")
 	case r.Flow == CheckoutFlow && (!absoluteURL(r.SuccessURL) || r.CancelURL != "" && !absoluteURL(r.CancelURL)):
 		return invalid("a checkout needs an absolute https success_url, and cancel_url if set")
+	}
+	if r.prepaid() {
+		if err := r.Period().Validate(); err != nil {
+			return err
+		}
 	}
 	return ValidMetadata(r.Metadata)
 }
@@ -199,6 +228,10 @@ func (r SubscriptionRequest) Hash() string {
 	for _, k := range slices.Sorted(maps.Keys(r.Metadata)) {
 		h.Write([]byte(k + "\x00" + r.Metadata[k] + "\x00"))
 	}
+	// Written only when set, so that the hashes of earlier requests hold.
+	if r.PayerOpenID != "" {
+		h.Write([]byte("openid\x00" + r.PayerOpenID + "\x00"))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -207,7 +240,7 @@ func NewSubscription(app string, r SubscriptionRequest, now time.Time) Subscript
 	return Subscription{
 		Root: writ.NewRoot(NewID("sub")), App: app, Customer: r.Customer, Plan: r.Plan, Flow: r.Flow, Status: SubPending,
 		Reference: r.Reference, Metadata: maps.Clone(r.Metadata), IdempotencyKey: r.IdempotencyKey, RequestHash: r.Hash(),
-		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, Provider: Stripe, CreatedAt: now, UpdatedAt: now,
+		SuccessURL: r.SuccessURL, CancelURL: r.CancelURL, TrialDays: r.TrialDays, Provider: r.Flow.Provider(), CreatedAt: now, UpdatedAt: now,
 	}
 }
 
@@ -270,6 +303,14 @@ type Invoice struct {
 	UpdatedAt      time.Time
 	PaidAt         time.Time
 	CheckedAt      time.Time
+	// Of a prepaid subscription: the plan whose period it is for, with the
+	// plan's interval and its price, Value, and whether it changes the plan at
+	// once, less what was left of the one before.
+	Plan          string
+	Interval      Interval
+	IntervalCount int
+	Value         int64
+	Replaces      bool
 }
 
 // ID returns the subscription's ID, as Root does, on a value too.

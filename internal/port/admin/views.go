@@ -196,13 +196,18 @@ type subscription struct {
 	TrialEnd           time.Time `json:"trial_end,omitzero"`
 	CancelTime         time.Time `json:"cancel_time,omitzero"`
 	CreateTime         time.Time `json:"create_time"`
+	// Prepaid is true when the customer pays it period by period, and
+	// OpenPaymentID the payment that waits for them.
+	Prepaid       bool   `json:"prepaid"`
+	OpenPaymentID string `json:"open_payment_id,omitempty"`
 }
 
 func subscriptionOf(s domain.Subscription) subscription {
 	return subscription{ID: s.ID(), App: s.App, CustomerID: s.Customer, Plan: s.Plan, Flow: string(s.Flow), Status: string(s.Status),
 		Reference: s.Reference, CancelAtPeriodEnd: s.CancelAtPeriodEnd, StripeSubscription: s.StripeSubscription, StripeCustomer: s.StripeCustomer,
 		Provider: string(s.Provider), AppStoreOriginal: s.AppStoreOriginal, ManageURL: s.ManageURL(),
-		PeriodStart: s.CurrentPeriodStart, PeriodEnd: s.CurrentPeriodEnd, TrialEnd: s.TrialEnd, CancelTime: s.CanceledAt, CreateTime: s.CreatedAt}
+		PeriodStart: s.CurrentPeriodStart, PeriodEnd: s.CurrentPeriodEnd, TrialEnd: s.TrialEnd, CancelTime: s.CanceledAt, CreateTime: s.CreatedAt,
+		Prepaid: s.Prepaid(), OpenPaymentID: s.OpenPayment}
 }
 
 type invoice struct {
@@ -218,11 +223,16 @@ type invoice struct {
 	NextAttemptTime time.Time `json:"next_attempt_time,omitzero"`
 	CreateTime      time.Time `json:"create_time"`
 	PayTime         time.Time `json:"pay_time,omitzero"`
+	PeriodStart     time.Time `json:"period_start,omitzero"`
+	PeriodEnd       time.Time `json:"period_end,omitzero"`
+	// Plan is the one that a prepaid period is of.
+	Plan string `json:"plan,omitempty"`
 }
 
 func invoiceOf(i domain.Invoice) invoice {
 	return invoice{ID: i.ID, PaymentID: i.PaymentID, StripeInvoice: i.StripeInvoice, AppStoreCharge: i.AppStoreTransaction, AmountDue: i.AmountDue, AmountPaid: i.AmountPaid,
-		Currency: i.Currency, Status: string(i.Status), AttemptCount: i.AttemptCount, NextAttemptTime: i.NextAttemptAt, CreateTime: i.CreatedAt, PayTime: i.PaidAt}
+		Currency: i.Currency, Status: string(i.Status), AttemptCount: i.AttemptCount, NextAttemptTime: i.NextAttemptAt, CreateTime: i.CreatedAt, PayTime: i.PaidAt,
+		PeriodStart: i.PeriodStart, PeriodEnd: i.PeriodEnd, Plan: i.Plan}
 }
 
 type day struct {

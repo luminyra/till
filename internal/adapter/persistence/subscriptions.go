@@ -69,13 +69,16 @@ type subscriptionRow struct {
 	Provider              string                       `db:"provider"`
 	AppStoreOriginal      string                       `db:"app_store_original"`
 	AppStoreSignedAt      *time.Time                   `db:"app_store_signed_at"`
+	OpenPayment           string                       `db:"open_payment"`
+	PeriodAnchor          *time.Time                   `db:"period_anchor"`
+	ExpiryTold            *time.Time                   `db:"expiry_told"`
 }
 
 const subscriptionColumns = `id, app, customer, plan, flow, status, reference, metadata, idempotency_key, request_hash,
 	success_url, cancel_url, trial_days, stripe_customer, stripe_subscription, stripe_item, stripe_price,
 	stripe_checkout_session, checkout_url, client_secret, latest_invoice, current_period_start, current_period_end,
 	trial_end, cancel_at_period_end, canceled_at, created_at, updated_at, checked_at, version, provider,
-	app_store_original, app_store_signed_at`
+	app_store_original, app_store_signed_at, open_payment, period_anchor, expiry_told`
 
 func (r subscriptionRow) subscription() domain.Subscription {
 	return domain.Subscription{
@@ -89,6 +92,7 @@ func (r subscriptionRow) subscription() domain.Subscription {
 		TrialEnd: deref(r.TrialEnd), CancelAtPeriodEnd: r.CancelAtPeriodEnd, CanceledAt: deref(r.CanceledAt),
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(), CheckedAt: deref(r.CheckedAt),
 		Provider: domain.Provider(r.Provider), AppStoreOriginal: r.AppStoreOriginal, AppStoreSignedAt: deref(r.AppStoreSignedAt),
+		OpenPayment: r.OpenPayment, PeriodAnchor: deref(r.PeriodAnchor), ExpiryTold: deref(r.ExpiryTold),
 	}
 }
 
@@ -106,6 +110,7 @@ func subscriptionArgs(s domain.Subscription) cask.Args {
 		"created_at": s.CreatedAt, "updated_at": s.UpdatedAt, "checked_at": ptr(s.CheckedAt),
 		"version": s.Version(), "next": s.Next(), "provider": string(cmp.Or(s.Provider, domain.Stripe)),
 		"app_store_original": s.AppStoreOriginal, "app_store_signed_at": ptr(s.AppStoreSignedAt),
+		"open_payment": s.OpenPayment, "period_anchor": ptr(s.PeriodAnchor), "expiry_told": ptr(s.ExpiryTold),
 	}
 }
 
@@ -123,13 +128,14 @@ func (s *Store) SaveSubscription(ctx context.Context, sub *domain.Subscription) 
 			@stripe_customer, @stripe_subscription, @stripe_item, @stripe_price, @stripe_checkout_session, @checkout_url,
 			@client_secret, @latest_invoice, @current_period_start, @current_period_end, @trial_end, @cancel_at_period_end,
 			@canceled_at, @created_at, @updated_at, @checked_at, @next, @provider, @app_store_original,
-			@app_store_signed_at)`, subscriptionArgs(*sub)); err != nil {
+			@app_store_signed_at, @open_payment, @period_anchor, @expiry_told)`, subscriptionArgs(*sub)); err != nil {
 			return duplicate(err)
 		}
 		writ.Track(ctx, sub)
 		return nil
 	}
-	res, err := s.db.Exec(ctx, `UPDATE subscriptions SET plan = @plan, status = @status, stripe_customer = @stripe_customer,
+	res, err := s.db.Exec(ctx, `UPDATE subscriptions SET plan = @plan, status = @status, provider = @provider, open_payment = @open_payment,
+		period_anchor = @period_anchor, expiry_told = @expiry_told, stripe_customer = @stripe_customer,
 		stripe_subscription = @stripe_subscription, stripe_item = @stripe_item, stripe_price = @stripe_price,
 		stripe_checkout_session = @stripe_checkout_session, checkout_url = @checkout_url, client_secret = @client_secret,
 		latest_invoice = @latest_invoice, current_period_start = @current_period_start,
@@ -225,7 +231,7 @@ func (s *Store) subscriptions(ctx context.Context, query string, args cask.Args)
 // them without till, are looked at once a day besides. Oldest look first.
 func (s *Store) SubscriptionsToCheck(ctx context.Context, checkedBefore, now time.Time, limit int) ([]domain.Subscription, error) {
 	return s.subscriptions(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions
-		WHERE status NOT IN ('canceled', 'incomplete_expired') AND COALESCE(checked_at, created_at) < @checked
+		WHERE status NOT IN ('canceled', 'incomplete_expired') AND provider IN ('stripe', 'appstore') AND COALESCE(checked_at, created_at) < @checked
 		AND (status IN ('pending', 'incomplete', 'past_due') OR current_period_end <= @now
 			OR provider = 'appstore' AND COALESCE(checked_at, created_at) < @yesterday)
 		ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
@@ -321,11 +327,17 @@ type invoiceRow struct {
 	PaidAt              *time.Time `db:"paid_at"`
 	CheckedAt           *time.Time `db:"checked_at"`
 	AppStoreTransaction string     `db:"app_store_transaction"`
+	Plan                string     `db:"plan"`
+	Interval            string     `db:"bill_interval"`
+	IntervalCount       int        `db:"interval_count"`
+	Value               int64      `db:"value"`
+	Replaces            bool       `db:"replaces"`
 }
 
 const invoiceColumns = `id, app, subscription_id, payment_id, stripe_invoice, stripe_payment_intent, amount_due,
 	amount_paid, currency, status, period_start, period_end, hosted_url, attempt_count, failed_attempts,
-	next_attempt_at, created_at, updated_at, paid_at, checked_at, app_store_transaction`
+	next_attempt_at, created_at, updated_at, paid_at, checked_at, app_store_transaction, plan,
+	bill_interval, interval_count, value, replaces`
 
 func (r invoiceRow) invoice() domain.Invoice {
 	return domain.Invoice{
@@ -335,7 +347,8 @@ func (r invoiceRow) invoice() domain.Invoice {
 		PeriodEnd: deref(r.PeriodEnd), HostedURL: r.HostedURL, AttemptCount: r.AttemptCount,
 		FailedAttempts: r.FailedAttempts, NextAttemptAt: deref(r.NextAttemptAt), CreatedAt: r.CreatedAt.UTC(),
 		UpdatedAt: r.UpdatedAt.UTC(), PaidAt: deref(r.PaidAt), CheckedAt: deref(r.CheckedAt),
-		AppStoreTransaction: r.AppStoreTransaction,
+		AppStoreTransaction: r.AppStoreTransaction, Plan: r.Plan, Interval: domain.Interval(r.Interval),
+		IntervalCount: r.IntervalCount, Value: r.Value, Replaces: r.Replaces,
 	}
 }
 
@@ -347,7 +360,8 @@ func invoiceArgs(i domain.Invoice) cask.Args {
 		"period_start": ptr(i.PeriodStart), "period_end": ptr(i.PeriodEnd), "hosted_url": i.HostedURL,
 		"attempt_count": i.AttemptCount, "failed_attempts": i.FailedAttempts, "next_attempt_at": ptr(i.NextAttemptAt),
 		"created_at": i.CreatedAt, "updated_at": i.UpdatedAt, "paid_at": ptr(i.PaidAt), "checked_at": ptr(i.CheckedAt),
-		"app_store_transaction": i.AppStoreTransaction,
+		"app_store_transaction": i.AppStoreTransaction, "plan": i.Plan, "interval": string(i.Interval),
+		"interval_count": i.IntervalCount, "value": i.Value, "replaces": i.Replaces,
 	}
 }
 
@@ -356,7 +370,7 @@ func (s *Store) InsertInvoice(ctx context.Context, i domain.Invoice) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO invoices (`+invoiceColumns+`) VALUES (@id, @app, @subscription_id, @payment_id,
 		@stripe_invoice, @stripe_payment_intent, @amount_due, @amount_paid, @currency, @status, @period_start,
 		@period_end, @hosted_url, @attempt_count, @failed_attempts, @next_attempt_at, @created_at, @updated_at,
-		@paid_at, @checked_at, @app_store_transaction)`, invoiceArgs(i))
+		@paid_at, @checked_at, @app_store_transaction, @plan, @interval, @interval_count, @value, @replaces)`, invoiceArgs(i))
 	return duplicate(err)
 }
 
@@ -417,7 +431,7 @@ func (s *Store) ListInvoices(ctx context.Context, q payments.InvoiceQuery) ([]do
 // InvoicesToCheck returns open invoices whose last look at Stripe is older
 // than checkedBefore.
 func (s *Store) InvoicesToCheck(ctx context.Context, checkedBefore time.Time, limit int) ([]domain.Invoice, error) {
-	return s.invoices(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE status = 'open'
+	return s.invoices(ctx, `SELECT `+invoiceColumns+` FROM invoices WHERE status = 'open' AND stripe_invoice <> ''
 		AND COALESCE(checked_at, created_at) < @checked ORDER BY COALESCE(checked_at, created_at) LIMIT @limit`,
 		cask.Args{"checked": checkedBefore, "limit": limit})
 }

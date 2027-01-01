@@ -422,6 +422,8 @@ func (s *Service) refreshSubscription(ctx context.Context, sub domain.Subscripti
 	switch {
 	case sub.Provider == domain.AppStore:
 		return s.syncAppStoreSubscription(ctx, sub.App, sub.AppStoreOriginal, nil)
+	case sub.Prepaid():
+		return sub, nil
 	case s.use(ctx).Stripe == nil:
 		return sub, s.billing(ctx)
 	case sub.Status == domain.SubPending && sub.StripeCheckoutSession == "":

@@ -39,6 +39,11 @@ type china struct {
 
 func newChina(t *testing.T, bills ...domain.Provider) *china {
 	t.Helper()
+	return newChinaWith(t, nil, bills...)
+}
+
+func newChinaWith(t *testing.T, plans []domain.Plan, bills ...domain.Provider) *china {
+	t.Helper()
 	db := casktest.Open(t, "TILL_TEST_DATABASE_URL", migrations.FS)
 	clk := newClock(time.Now().UTC().Truncate(time.Second))
 	ali := alipaytest.New()
@@ -70,7 +75,7 @@ func newChina(t *testing.T, bills ...domain.Provider) *china {
 	push := &pushes{}
 	settings := payments.Settings{Rules: domain.Rules{Currencies: []string{"CNY"}}, Channels: map[domain.Provider]trade.Channel{domain.Alipay: ach, domain.WeChatPay: wch}, Bills: map[domain.Provider]bool{},
 		Apps: map[string]payments.App{"shop": {TopUpCurrencies: []string{"CNY"}, TopUpMin: 100, TopUpMax: 100_000,
-			Packs: []domain.Pack{{ID: "points", Name: "Points", Amount: 1000, Currency: "CNY", Credit: 100, CreditCurrency: "PTS"}}}}}
+			Packs: []domain.Pack{{ID: "points", Name: "Points", Amount: 1000, Currency: "CNY", Credit: 100, CreditCurrency: "PTS"}}, Plans: plans}}}
 	for _, p := range bills {
 		settings.Bills[p] = true
 	}
@@ -490,7 +495,7 @@ func TestChinaOnly(t *testing.T) {
 	if _, err := c.svc.Plans(c.ctx, backend); !errors.Is(err, domain.ErrUnsupported) {
 		t.Fatalf("plans: %v", err)
 	}
-	if _, err := c.svc.CancelSubscription(c.ctx, backend, "sub_x", false); !errors.Is(err, domain.ErrUnsupported) {
+	if _, err := c.svc.CancelSubscription(c.ctx, backend, "sub_x", false); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("cancel subscription: %v", err)
 	}
 	if err := c.svc.RefreshPrices(c.ctx); err != nil {

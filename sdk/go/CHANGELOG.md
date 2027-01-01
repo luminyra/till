@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Events.SubscriptionExpiring`.
+- `admin.PlanSettings`: `Amount`, `Currency`, `Interval` and `IntervalCount`, the price of a prepaid plan. `admin.Subscription`: `Prepaid` and `OpenPaymentID`. `admin.Invoice`: `PeriodStart`, `PeriodEnd` and `Plan`.
+
 ## [0.3.0] - 2027-01-01
 
 Released as `sdk/go/v0.3.0`.

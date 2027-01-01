@@ -292,6 +292,9 @@ func (c *closing) stopSubscriptions(ctx context.Context) {
 	for _, sub := range open {
 		switch {
 		case sub.Provider == domain.AppStore:
+		case sub.Prepaid():
+			// Nothing recurs: it ends with what is paid, and its open payment
+			// is among those that are canceled.
 		case sub.StripeSubscription != "":
 			known[sub.StripeSubscription] = true
 		case sub.StripeCheckoutSession != "":

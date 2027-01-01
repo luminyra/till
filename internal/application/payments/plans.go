@@ -104,21 +104,24 @@ func (s *Service) planOfPrice(ctx context.Context, app, price string) string {
 	return ""
 }
 
-// Plans lists the plans of the caller's app that Stripe priced, not those
-// that only the App Store sells, whose prices StoreKit has: all of them
-// for a backend, those users may choose for a user. When prices are
+// Plans lists the plans of the caller's app that Stripe priced or that are
+// prepaid, not those that only the App Store sells, whose prices StoreKit has:
+// all of them for a backend, those users may choose for a user. When prices are
 // missing it asks Stripe again first.
 func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
 	ctx = s.pin(ctx)
-	if s.use(ctx).Stripe == nil && s.use(ctx).AppStore != nil {
-		return nil, nil
+	stripeOn := s.use(ctx).Stripe != nil
+	plans := slices.DeleteFunc(slices.Clone(s.use(ctx).Apps[c.App].Plans), func(p domain.Plan) bool {
+		return p.Retired || !p.Prepaid() && (p.StripePrice == "" || !stripeOn)
+	})
+	if !stripeOn && len(plans) == 0 {
+		if s.use(ctx).AppStore != nil {
+			return nil, nil
+		}
+		return nil, s.billing(ctx)
 	}
-	if err := s.billing(ctx); err != nil {
-		return nil, err
-	}
-	plans := slices.DeleteFunc(slices.Clone(s.use(ctx).Apps[c.App].Plans), func(p domain.Plan) bool { return p.StripePrice == "" || p.Retired })
 	for _, p := range plans {
-		if _, ok := s.prices.Load(p.StripePrice); !ok {
+		if _, ok := s.prices.Load(p.StripePrice); !ok && !p.Prepaid() {
 			if err := s.RefreshPrices(ctx); err != nil {
 				s.log.WarnContext(ctx, "plans not priced", "error", err)
 			}
@@ -134,6 +137,7 @@ func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
 		}
 		priced++
 		if c.Backend || p.UserSelectable {
+			p.Flows = s.planFlows(ctx, c.App, p)
 			out = append(out, p)
 		}
 	}
@@ -141,4 +145,14 @@ func (s *Service) Plans(ctx context.Context, c Caller) ([]domain.Plan, error) {
 		return nil, domain.Fail(domain.ErrStripeUnavailable, "", "no plan of %s is priced", c.App)
 	}
 	return out, nil
+}
+
+// planFlows returns the flows that a plan can be paid with now.
+func (s *Service) planFlows(ctx context.Context, app string, p domain.Plan) []domain.Flow {
+	return slices.DeleteFunc(slices.Clone(domain.Flows), func(f domain.Flow) bool {
+		if p.Prepaid() {
+			return f.Provider() == domain.Stripe || s.takesPeriods(ctx, app, p, f) != nil
+		}
+		return f.Provider() != domain.Stripe || s.available(ctx, app, f) != nil
+	})
 }

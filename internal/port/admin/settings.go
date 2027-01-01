@@ -280,7 +280,8 @@ type planPriceView struct {
 	AppStoreProducts []string        `json:"app_store_products"`
 	CreateTime       time.Time       `json:"create_time"`
 	CreatedBy        string          `json:"created_by"`
-	// Subscriptions are those that have not ended and are billed this price.
+	// Subscriptions are those that have not ended and are billed this price; for
+	// a prepaid plan, whose next period costs the latest, they are with that one.
 	Subscriptions int64 `json:"subscriptions"`
 }
 
@@ -339,8 +340,18 @@ func (s *Server) appOf(ctx context.Context, all settings.Everything, id string) 
 	}
 	for _, p := range all.Plans {
 		if p.App == id {
+			prepaid := 0
+			for _, x := range slices.Backward(p.Prices) {
+				if x.StripePrice == "" && x.Amount > 0 {
+					prepaid = x.Version
+				}
+			}
 			out.Plans = append(out.Plans, planView{p.ID, p.Name, p.TrialDays, p.UserSelectable, p.OnSale, p.Revision, views(p.Prices, func(x settings.PlanPrice) planPriceView {
-				return planPriceView{x.Version, x.StripePrice, x.Amount, x.Currency, x.Interval, x.IntervalCount, orEmpty(x.AppStoreProducts), x.CreateTime, x.CreatedBy, billed[x.StripePrice]}
+				n := billed[x.StripePrice]
+				if x.Version == prepaid {
+					n = billed["plan:"+p.ID]
+				}
+				return planPriceView{x.Version, x.StripePrice, x.Amount, x.Currency, x.Interval, x.IntervalCount, orEmpty(x.AppStoreProducts), x.CreateTime, x.CreatedBy, n}
 			})})
 		}
 	}
@@ -536,14 +547,19 @@ func (o offer) of(app, id string) settings.Offer {
 func (s *Server) savePlan(r *http.Request, c caller) (any, error) {
 	var in struct {
 		offer
-		TrialDays   int    `json:"trial_days"`
-		StripePrice string `json:"stripe_price"`
+		TrialDays     int             `json:"trial_days"`
+		StripePrice   string          `json:"stripe_price"`
+		Amount        int64           `json:"amount"`
+		Currency      string          `json:"currency"`
+		Interval      domain.Interval `json:"interval"`
+		IntervalCount int             `json:"interval_count"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
 	app := r.PathValue("app")
-	return s.changedApp(r, app, s.Settings.SavePlan(detached(r), by(c), settings.SavePlan{Offer: in.of(app, r.PathValue("id")), TrialDays: in.TrialDays, StripePrice: in.StripePrice}))
+	return s.changedApp(r, app, s.Settings.SavePlan(detached(r), by(c), settings.SavePlan{Offer: in.of(app, r.PathValue("id")), TrialDays: in.TrialDays, StripePrice: in.StripePrice,
+		Amount: in.Amount, Currency: in.Currency, Interval: in.Interval, IntervalCount: in.IntervalCount}))
 }
 
 func (s *Server) savePack(r *http.Request, c caller) (any, error) {

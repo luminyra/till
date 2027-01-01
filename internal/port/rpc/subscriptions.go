@@ -43,6 +43,7 @@ func (s *Subscriptions) CreateSubscription(ctx context.Context, r *paymentv1.Cre
 		Customer: r.GetCustomerId(), Plan: r.GetPlanId(), Flow: wire.FlowOf(r.GetFlow()), Reference: r.GetReference(),
 		Metadata: r.GetMetadata(), IdempotencyKey: r.GetIdempotencyKey(), SuccessURL: r.GetSuccessUrl(),
 		CancelURL: r.GetCancelUrl(), TrialDays: int(r.GetTrialDays()),
+		ClientIP: r.GetClientIp(), PayerOpenID: r.GetPayerOpenid(),
 	})
 	if err != nil {
 		return nil, err
@@ -86,6 +87,19 @@ func (s *Subscriptions) ListSubscriptions(ctx context.Context, r *paymentv1.List
 		out.NextPageToken = encodePaymentToken(last.CreatedAt, last.ID())
 	}
 	return out, nil
+}
+
+func (s *Subscriptions) PaySubscription(ctx context.Context, r *paymentv1.PaySubscriptionRequest) (*paymentv1.Subscription, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := s.Service.PaySubscription(ctx, c, r.GetId(), domain.PeriodRequest{Plan: r.GetPlanId(), Flow: wire.FlowOf(r.GetFlow()),
+		IdempotencyKey: r.GetIdempotencyKey(), SuccessURL: r.GetSuccessUrl(), CancelURL: r.GetCancelUrl(), ClientIP: r.GetClientIp(), PayerOpenID: r.GetPayerOpenid()})
+	if err != nil {
+		return nil, err
+	}
+	return wire.SubscriptionProto(sub), nil
 }
 
 func (s *Subscriptions) ChangeSubscription(ctx context.Context, r *paymentv1.ChangeSubscriptionRequest) (*paymentv1.Subscription, error) {

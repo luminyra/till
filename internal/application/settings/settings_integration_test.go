@@ -513,6 +513,41 @@ func TestConcurrentChanges(t *testing.T) {
 
 func TestDeleteTestData(t *testing.T) {
 	e := newEnv(t)
+// A plan with a price of its own needs no Stripe, and each price is kept.
+func TestPrepaidPlan(t *testing.T) {
+	e := newEnv(t)
+	e.ok(e.set.CreateApp(e.ctx, sue, "shop"))
+	save := func(revision int64, change func(p *settings.SavePlan)) error {
+		p := settings.SavePlan{App: "shop", ID: "pro", Revision: revision, Name: "Pro", OnSale: true, Amount: 3000, Currency: "cny", Interval: domain.Month}
+		if change != nil {
+			change(&p)
+		}
+		return e.set.SavePlan(e.ctx, sue, p)
+	}
+	for field, change := range map[string]func(p *settings.SavePlan){
+		"amount":         func(p *settings.SavePlan) { p.Amount = -1 },
+		"currency":       func(p *settings.SavePlan) { p.Currency = "usd" },
+		"interval":       func(p *settings.SavePlan) { p.Interval = "hour" },
+		"interval_count": func(p *settings.SavePlan) { p.IntervalCount = 37 },
+	} {
+		e.fails(save(0, change), domain.ErrInvalid, field)
+	}
+	e.fails(save(0, func(p *settings.SavePlan) { p.StripePrice = "price_1" }), domain.ErrInvalid, "amount")
+	e.ok(save(0, nil))
+	e.ok(save(1, nil)) // as it is.
+	e.now = e.now.Add(time.Minute)
+	e.ok(save(1, func(p *settings.SavePlan) { p.Amount = 3600 }))
+	all, err := e.set.Everything(e.ctx)
+	e.ok(err)
+	if p, _ := all.Plan("shop", "pro"); p.Revision != 2 || len(p.Prices) != 2 || p.Prices[0].Amount != 3600 || p.Prices[1].Amount != 3000 ||
+		p.Prices[0].Currency != "CNY" || p.Prices[0].Interval != domain.Month || p.Prices[0].IntervalCount != 1 {
+		t.Fatalf("%+v", p)
+	}
+	if p := e.live.Use().Apps["shop"].Plans[0]; !p.Prepaid() || !p.Priced || p.Amount != 3600 || p.Currency != "CNY" {
+		t.Fatalf("%+v", p)
+	}
+}
+
 	e.ok(e.set.CreateApp(e.ctx, sue, "shop"))
 	e.ok(e.saveStripe(stripetest.SecretKey, nil))
 	e.ok(e.use(domain.Stripe, stripetest.AccountID))

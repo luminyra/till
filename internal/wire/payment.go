@@ -218,11 +218,15 @@ func SpendStatusProto(s domain.SpendStatus) paymentv1.SpendStatus {
 
 // PlanProto returns the wire form of a plan.
 func PlanProto(p domain.Plan) *paymentv1.Plan {
-	return &paymentv1.Plan{
+	out := &paymentv1.Plan{
 		Id: p.ID, Name: p.Name, Amount: p.Amount, Currency: p.Currency, Interval: intervalProto(p.Interval),
 		IntervalCount: int32(p.IntervalCount), TrialDays: int32(p.TrialDays), UserSelectable: p.UserSelectable,
-		StripePriceId: p.StripePrice,
+		StripePriceId: p.StripePrice, Prepaid: p.Prepaid(),
 	}
+	for _, f := range p.Flows {
+		out.Flows = append(out.Flows, FlowProto(f))
+	}
+	return out
 }
 
 func intervalProto(i domain.Interval) paymentv1.Interval {
@@ -241,7 +245,7 @@ func intervalProto(i domain.Interval) paymentv1.Interval {
 
 // SubscriptionProto returns the wire form of a subscription.
 func SubscriptionProto(s domain.Subscription) *paymentv1.Subscription {
-	return &paymentv1.Subscription{
+	out := &paymentv1.Subscription{
 		Id: s.ID(), CustomerId: s.Customer, PlanId: s.Plan, Status: subscriptionStatusProto(s.Status),
 		Reference: s.Reference, Metadata: s.Metadata, CurrentPeriodStart: Timestamp(s.CurrentPeriodStart),
 		CurrentPeriodEnd: Timestamp(s.CurrentPeriodEnd), TrialEnd: Timestamp(s.TrialEnd),
@@ -249,7 +253,12 @@ func SubscriptionProto(s domain.Subscription) *paymentv1.Subscription {
 		CheckoutUrl: s.CheckoutURL, LatestInvoiceId: s.LatestInvoice, StripeSubscriptionId: s.StripeSubscription,
 		CreateTime: Timestamp(s.CreatedAt), UpdateTime: Timestamp(s.UpdatedAt), Provider: providerProto(s.Provider),
 		ManageUrl: s.ManageURL(), AppStoreOriginalTransactionId: s.AppStoreOriginal,
+		Prepaid: s.Prepaid(),
 	}
+	if s.Payment != nil {
+		out.Payment = PaymentProto(*s.Payment)
+	}
+	return out
 }
 
 // InvoiceProto returns the wire form of an invoice.

@@ -110,7 +110,7 @@ func (h applyAppStoreSubscription) begin(ctx context.Context, customer string, i
 		return domain.Subscription{}, domain.Fail(domain.ErrNotFound, "No plan of the app sells the product.", "product %s of %s", in.Charge.Transaction.ProductID, in.App)
 	}
 	if !in.State.Status.Final() {
-		if err := s.oneSubscription(ctx, in.App, customer, ""); err != nil {
+		if err := s.oneSubscription(ctx, in.App, customer, "", false); err != nil {
 			return domain.Subscription{}, err
 		}
 	}
@@ -122,8 +122,9 @@ func (h applyAppStoreSubscription) begin(ctx context.Context, customer string, i
 // for the same customer meanwhile waits. Beside a subscription of the App
 // Store there is no other; and an app that sells subscriptions in the App
 // Store has one for each customer, with any provider. key is the idempotency
-// key of the one to start: one under it already is a conflict.
-func (s *Service) oneSubscription(ctx context.Context, app, customer, key string) error {
+// key of the one to start: one under it already is a conflict. alone is set for
+// one that is prepaid, beside which there is no other either.
+func (s *Service) oneSubscription(ctx context.Context, app, customer, key string, alone bool) error {
 	if err := s.store.LockSubscriber(ctx, app, customer); err != nil {
 		return err
 	}
@@ -132,12 +133,12 @@ func (s *Service) oneSubscription(ctx context.Context, app, customer, key string
 		return err
 	}
 	a := s.use(ctx).Apps[app].AppStore
-	one := key == "" || a != nil && a.Group != ""
+	one := key == "" || alone || a != nil && a.Group != ""
 	for _, sub := range open {
 		if key != "" && sub.IdempotencyKey == key {
 			return ErrDuplicate
 		}
-		one = one || sub.Provider == domain.AppStore
+		one = one || sub.Provider == domain.AppStore || sub.Prepaid()
 	}
 	if !one || len(open) == 0 {
 		return nil

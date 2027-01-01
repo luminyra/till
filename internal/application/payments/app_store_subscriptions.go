@@ -218,32 +218,30 @@ func (s *Service) applyAppStoreSubscription(ctx context.Context, in ApplyAppStor
 	}
 }
 
-// clearUnpaid cancels the customer's subscriptions at Stripe that never got
-// a payment, such as a checkout left open, and reports whether it did any.
+// clearUnpaid cancels the customer's other subscriptions that never got a
+// payment, such as a checkout left open, and reports whether it did any.
 func (s *Service) clearUnpaid(ctx context.Context, app, customer string) (bool, error) {
-	if s.use(ctx).Stripe == nil {
-		return false, nil
-	}
 	open, err := s.store.OpenSubscriptions(ctx, app, customer)
 	if err != nil {
 		return false, err
 	}
 	unpaid := func(sub domain.Subscription) bool {
-		return sub.Provider == domain.Stripe && (sub.Status == domain.SubPending || sub.Status == domain.SubIncomplete)
+		return (sub.Prepaid() || sub.Provider == domain.Stripe && s.use(ctx).Stripe != nil) &&
+			(sub.Status == domain.SubPending || sub.Status == domain.SubIncomplete)
 	}
 	cleared := false
 	for _, sub := range open {
 		if !unpaid(sub) {
 			continue
 		}
-		if sub.Status == domain.SubIncomplete {
+		if sub.Status == domain.SubIncomplete && !sub.Prepaid() {
 			// Paid a moment ago, perhaps.
 			if sub, err = s.refreshSubscription(ctx, sub); err != nil {
 				return false, err
 			}
 		}
 		if unpaid(sub) {
-			if sub, err = s.CancelSubscription(ctx, Caller{App: app, Backend: true}, sub.ID(), false); err != nil {
+			if sub, err = s.CancelSubscription(ctx, Caller{App: app, Backend: true}, sub.ID(), sub.Prepaid()); err != nil {
 				return false, err
 			}
 			s.log.InfoContext(ctx, "unpaid subscription canceled for one of the App Store", slog.String("subscription", sub.ID()))

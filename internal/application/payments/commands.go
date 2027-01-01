@@ -47,6 +47,7 @@ type commands struct {
 	cancelSubscription writ.Command[CancelSubscription, domain.Subscription]
 	resumeSubscription writ.Command[ResumeSubscription, domain.Subscription]
 	changeSubscription writ.Command[ChangeSubscription, domain.Subscription]
+	paySubscription    writ.Command[PaySubscription, domain.Subscription]
 
 	grant        writ.Command[Grant, Balance]
 	spend        writ.Command[Spend, domain.Spend]
@@ -72,6 +73,9 @@ type commands struct {
 	applyInvoice   writ.Command[ApplyInvoice, struct{}]
 	endPending     writ.Command[EndPending, domain.Subscription]
 	warnTrialEnds  writ.Command[WarnTrialEnding, struct{}]
+	recordPeriod   writ.Command[RecordPeriod, domain.Subscription]
+	endPrepaid     writ.Command[EndPrepaid, domain.Subscription]
+	lapse          writ.Command[Lapse, struct{}]
 	closeCustomer  writ.Command[CloseCustomer, bool]
 	settleCustomer writ.Command[SettleCustomer, struct{}]
 
@@ -96,16 +100,10 @@ func (s *Service) buildCommands(d Deps) {
 		return append(slices.Clone(d.Layers), s.pinned(), commit)
 	}
 	validate := writ.Validate()
-	billing := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		if err := s.billing(ctx); err != nil {
-			return err
-		}
-		return next(ctx)
-	})
-	// A till with the App Store alone has subscriptions too, that it cannot
-	// change: their use cases say so.
+	// A till without Stripe has subscriptions too: those of the App Store, that
+	// it cannot change, and prepaid ones. Their use cases say so.
 	billed := writ.Middleware(func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		if err := s.billing(ctx); err != nil && s.use(ctx).AppStore == nil {
+		if err := s.billing(ctx); err != nil && s.use(ctx).AppStore == nil && len(s.use(ctx).Channels) == 0 {
 			return err
 		}
 		return next(ctx)
@@ -119,10 +117,11 @@ func (s *Service) buildCommands(d Deps) {
 		submitAppStore:     writ.NewCommand("appstore.SubmitTransaction", submitAppStoreTransaction{s}, useCase()...),
 		handleAppStore:     writ.NewCommand("appstore.HandleNotification", handleAppStoreNotification{s}, useCase()...),
 
-		createSubscription: writ.NewCommand("subscriptions.CreateSubscription", createSubscription{s}, useCase(billing)...),
+		createSubscription: writ.NewCommand("subscriptions.CreateSubscription", createSubscription{s}, useCase()...),
 		cancelSubscription: writ.NewCommand("subscriptions.CancelSubscription", cancelSubscription{s}, useCase(billed)...),
 		resumeSubscription: writ.NewCommand("subscriptions.ResumeSubscription", resumeSubscription{s}, useCase(billed)...),
 		changeSubscription: writ.NewCommand("subscriptions.ChangeSubscription", changeSubscription{s}, useCase(billed, validate)...),
+		paySubscription:    writ.NewCommand("subscriptions.PaySubscription", paySubscription{s}, useCase(billed, validate)...),
 
 		grant:        writ.NewCommand("credit.Grant", grant{s}, useCase(backendOnly("grant credit"), validate)...),
 		spend:        writ.NewCommand("credit.Spend", spend{s}, useCase(backendOnly("spend credit"), validate)...),
@@ -148,6 +147,9 @@ func (s *Service) buildCommands(d Deps) {
 		applyInvoice:   writ.NewCommand("subscriptions.ApplyInvoice", applyInvoice{s}, change()...),
 		endPending:     writ.NewCommand("subscriptions.EndPending", endPending{s}, change()...),
 		warnTrialEnds:  writ.NewCommand("subscriptions.WarnTrialEnding", warnTrialEnding{s}, change()...),
+		recordPeriod:   writ.NewCommand("subscriptions.RecordPeriod", recordPeriod{s}, change()...),
+		endPrepaid:     writ.NewCommand("subscriptions.EndPrepaid", endPrepaid{s}, change()...),
+		lapse:          writ.NewCommand("subscriptions.Lapse", lapse{s}, change()...),
 		closeCustomer:  writ.NewCommand("customers.CloseCustomer", closeCustomer{s}, change()...),
 		settleCustomer: writ.NewCommand("customers.SettleCustomer", settleCustomer{s}, change()...),
 

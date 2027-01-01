@@ -127,6 +127,11 @@ type Subscription struct {
 	TrialEnd           time.Time `json:"trial_end,omitzero"`
 	CancelTime         time.Time `json:"cancel_time,omitzero"`
 	CreateTime         time.Time `json:"create_time"`
+
+	// Prepaid is true when the customer pays it period by period, with Alipay or
+	// WeChat Pay, and OpenPaymentID names the payment that waits for them.
+	Prepaid       bool   `json:"prepaid"`
+	OpenPaymentID string `json:"open_payment_id,omitempty"`
 }
 
 type Invoice struct {
@@ -142,6 +147,10 @@ type Invoice struct {
 	NextAttemptTime time.Time `json:"next_attempt_time,omitzero"`
 	CreateTime      time.Time `json:"create_time"`
 	PayTime         time.Time `json:"pay_time,omitzero"`
+	PeriodStart     time.Time `json:"period_start,omitzero"`
+	PeriodEnd       time.Time `json:"period_end,omitzero"`
+	// Plan is the one that a prepaid period is of.
+	Plan string `json:"plan,omitempty"`
 }
 
 type Reconciliation struct {
@@ -508,6 +517,15 @@ type PlanSettings struct {
 	Offer
 	TrialDays   int    `json:"trial_days"`
 	StripePrice string `json:"stripe_price"`
+
+	// Amount, in Currency's smallest unit, is the price of a prepaid plan for
+	// every IntervalCount Intervals (day, week, month or year), which customers
+	// pay with Alipay or WeChat Pay. Such a plan has no StripePrice. Send them
+	// back as they are when something else of the plan changes.
+	Amount        int64  `json:"amount,omitempty"`
+	Currency      string `json:"currency,omitempty"`
+	Interval      string `json:"interval,omitempty"`
+	IntervalCount int    `json:"interval_count,omitempty"`
 }
 
 type PackSettings struct {

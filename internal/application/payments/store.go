@@ -72,6 +72,11 @@ type Store interface {
 	UpdateInvoice(ctx context.Context, i domain.Invoice) error
 	InvoiceByStripe(ctx context.Context, stripeID string) (domain.Invoice, error)
 	ListInvoices(ctx context.Context, q InvoiceQuery) ([]domain.Invoice, error)
+	InvoiceByPayment(ctx context.Context, payment string) (domain.Invoice, error)
+	OpenInvoices(ctx context.Context, subscription string) ([]domain.Invoice, error)
+	PrepaidOver(ctx context.Context, now time.Time, limit int) ([]string, error)
+	PrepaidExpiring(ctx context.Context, now, until time.Time, limit int) ([]string, error)
+	FlagSecond(ctx context.Context, payment, subscription string) error
 	InvoicesToCheck(ctx context.Context, checkedBefore time.Time, limit int) ([]domain.Invoice, error)
 	ExpiringCredit(ctx context.Context, transfers string, now time.Time, limit int) ([]string, error)
 

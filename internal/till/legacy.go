@@ -56,6 +56,10 @@ type legacyApp struct {
 		ID               string   `toml:"id"`
 		Name             string   `toml:"name"`
 		StripePrice      string   `toml:"stripe_price"`
+		Amount           int64    `toml:"amount"`
+		Currency         string   `toml:"currency"`
+		Interval         string   `toml:"interval"`
+		IntervalCount    int      `toml:"interval_count"`
 		TrialDays        int      `toml:"trial_days"`
 		UserSelectable   bool     `toml:"user_selectable"`
 		AppStoreProducts []string `toml:"appstore_products"`
@@ -313,7 +317,8 @@ func (c legacyConfig) moved(dir string, callback func(domain.Provider) string) (
 			return settings.Offer{App: a.ID, ID: id, Name: name, UserSelectable: selectable, OnSale: true, AppStoreProducts: products}
 		}
 		for _, p := range a.Plans {
-			x.Plans = append(x.Plans, settings.SavePlan{Offer: offer(p.ID, p.Name, p.UserSelectable, p.AppStoreProducts), StripePrice: p.StripePrice, TrialDays: p.TrialDays})
+			x.Plans = append(x.Plans, settings.SavePlan{Offer: offer(p.ID, p.Name, p.UserSelectable, p.AppStoreProducts), StripePrice: p.StripePrice, TrialDays: p.TrialDays,
+				Amount: p.Amount, Currency: p.Currency, Interval: domain.Interval(p.Interval), IntervalCount: p.IntervalCount})
 		}
 		for _, p := range a.Packs {
 			x.Packs = append(x.Packs, settings.SavePack{Offer: offer(p.ID, p.Name, p.UserSelectable, p.AppStoreProducts),

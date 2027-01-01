@@ -153,7 +153,7 @@ func Subscription(s domain.Subscription) event.Subscription {
 		Metadata: s.Metadata, CurrentPeriodStart: s.CurrentPeriodStart, CurrentPeriodEnd: s.CurrentPeriodEnd,
 		TrialEnd: s.TrialEnd, CancelAtPeriodEnd: s.CancelAtPeriodEnd, CancelTime: s.CanceledAt,
 		StripeSubscriptionID: s.StripeSubscription, CreateTime: s.CreatedAt, Provider: string(cmp.Or(s.Provider, domain.Stripe)),
-		ManageURL: s.ManageURL(), AppStoreOriginalTransactionID: s.AppStoreOriginal,
+		ManageURL: s.ManageURL(), AppStoreOriginalTransactionID: s.AppStoreOriginal, Prepaid: s.Prepaid(),
 	}
 }
 

@@ -18,13 +18,17 @@ type RecordSubscription struct {
 	Subscription domain.Subscription
 	// PlanTrial is the trial of the plan, in days.
 	PlanTrial int
+	// Plan and Period are what the first period of a prepaid one is asked for
+	// with.
+	Plan   domain.Plan
+	Period domain.PeriodRequest
 }
 
 type recordSubscription struct{ s *Service }
 
 func (h recordSubscription) Handle(ctx context.Context, in RecordSubscription) (domain.Subscription, error) {
 	sub := in.Subscription
-	if err := h.s.oneSubscription(ctx, sub.App, sub.Customer, sub.IdempotencyKey); err != nil {
+	if err := h.s.oneSubscription(ctx, sub.App, sub.Customer, sub.IdempotencyKey, sub.Prepaid()); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err := h.s.notClosed(ctx, sub.App, sub.Customer); err != nil {
@@ -44,11 +48,41 @@ func (h recordSubscription) Handle(ctx context.Context, in RecordSubscription) (
 			}
 		}
 	}
+	if sub.Prepaid() {
+		return h.prepaid(ctx, sub, in)
+	}
 	if err := h.s.useAccount(ctx, sub.Provider); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err := h.s.store.SaveSubscription(ctx, &sub); err != nil {
 		return domain.Subscription{}, err
 	}
+	return sub, nil
+}
+
+// prepaid records a prepaid subscription, in its trial or with the payment of
+// its first period.
+func (h recordSubscription) prepaid(ctx context.Context, sub domain.Subscription, in RecordSubscription) (domain.Subscription, error) {
+	s := h.s
+	if sub.TrialDays > 0 {
+		sub.StartTrial(sub.TrialDays, s.now())
+		if err := s.store.SaveSubscription(ctx, &sub); err != nil {
+			return domain.Subscription{}, err
+		}
+		s.pushSubscription(ctx, sub)
+		return sub, nil
+	}
+	p, inv, err := s.newPeriod(ctx, &sub, in.Plan, in.Period, in.Plan.Amount, false)
+	if err != nil {
+		return domain.Subscription{}, err
+	}
+	// The invoice names the subscription.
+	if err := s.store.SaveSubscription(ctx, &sub); err != nil {
+		return domain.Subscription{}, err
+	}
+	if err := s.savePeriod(ctx, &p, inv); err != nil {
+		return domain.Subscription{}, err
+	}
+	s.metrics.PaymentCreated(ctx, sub.App, domain.SubscriptionPurpose)
 	return sub, nil
 }
