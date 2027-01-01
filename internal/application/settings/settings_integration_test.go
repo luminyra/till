@@ -78,7 +78,7 @@ func newEnv(t *testing.T) *env {
 // with starts till anew with keys.
 func (e *env) with(keys *safe.Keyring) {
 	e.t.Helper()
-	known, err := providers.New(providers.Options{Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PublicURL: "https://till.example",
+	known, err := providers.New(providers.Options{Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PublicURL: "https://till.example", Simulated: e.store.Simulated(),
 		Retry: func(string) resil.Retry { return resil.Retry{Attempts: 1} }, Now: func() time.Time { return e.now }})
 	if err != nil {
 		e.t.Fatal(err)
@@ -247,6 +247,33 @@ func TestMixedModes(t *testing.T) {
 	if _, err := e.set.DeleteTestData(e.ctx, sue, e.store, true); err == nil {
 		t.Fatal("deleted the data of a live account")
 	}
+}
+
+// A simulated provider needs no keys, gives way to a real account until it was
+// used, and never stands beside one where money moves.
+func TestSimulatedProvider(t *testing.T) {
+	e := newEnv(t)
+	simulate := func(p domain.Provider) error {
+		return e.set.SaveChannel(e.ctx, sue, settings.SaveChannel{Provider: p, Revision: e.channel(p).Revision, Enabled: true, Plain: map[string]string{"simulated": "true"}})
+	}
+	e.ok(simulate(domain.Alipay))
+	e.ok(simulate(domain.WeChatPay))
+	if o, ok := e.live.Opened(domain.WeChatPay); !ok || !o.Channel.Supports(domain.WeChatNative) || o.Channel.Supports(domain.WeChatJSAPI) || o.Bills {
+		t.Fatalf("%+v", o)
+	}
+	real := func() error {
+		return e.set.SaveChannel(e.ctx, sue, settings.SaveChannel{Provider: domain.Alipay, Revision: e.channel(domain.Alipay).Revision, Enabled: true,
+			Plain:   map[string]string{"app_id": alipaytest.AppID, "gateway": e.alipay.Gateway(), "public_key": alipaytest.AlipayPublicKeyPEM()},
+			Secrets: map[string]string{"private_key": alipaytest.AppPrivateKeyPEM()}})
+	}
+	e.ok(real())
+	e.ok(simulate(domain.Alipay))
+	e.ok(e.use(domain.Alipay, "simulated"))
+	e.fails(real(), domain.ErrAccountInUse, "")
+	_, err := e.db.Exec(e.ctx, `UPDATE provider_accounts SET live = true, simulated = false, account = '2021' WHERE provider = 'alipay'`)
+	e.ok(err)
+	e.ok(e.set.DeleteChannel(e.ctx, sue, domain.WeChatPay))
+	e.fails(simulate(domain.WeChatPay), domain.ErrMixedModes, "")
 }
 
 // Payments that start while the account changes are at one of the two, and the
@@ -486,33 +513,6 @@ func TestOffers(t *testing.T) {
 	e.ok(e.set.DeletePlan(e.ctx, sue, "shop", "pro"))
 }
 
-// Changes made at once end as if one came after the other: none is lost.
-func TestConcurrentChanges(t *testing.T) {
-	e := newEnv(t)
-	e.ok(e.set.CreateApp(e.ctx, sue, "shop"))
-	var wg sync.WaitGroup
-	for i := range 4 {
-		wg.Go(func() {
-			if _, _, err := e.set.CreateKey(e.ctx, sue, "shop", "key "+string(rune('a'+i))); err != nil && !errors.Is(err, domain.ErrSettingsChanged) {
-				t.Error(err)
-			}
-		})
-	}
-	wg.Wait()
-	all, err := e.set.Everything(e.ctx)
-	e.ok(err)
-	events, err := e.set.Audit.Query(e.ctx, wake.Query{Stream: "shop", Action: settings.ActionCreateKey, Limit: 10})
-	e.ok(err)
-	if len(all.Keys) == 0 || len(all.Keys) != len(events.Events) {
-		t.Fatalf("%d keys, %d in the audit trail", len(all.Keys), len(events.Events))
-	}
-	if rev, ok := e.live.InUse(); !ok || rev == 0 {
-		t.Fatal("no settings in use")
-	}
-}
-
-func TestDeleteTestData(t *testing.T) {
-	e := newEnv(t)
 // A plan with a price of its own needs no Stripe, and each price is kept.
 func TestPrepaidPlan(t *testing.T) {
 	e := newEnv(t)
@@ -548,6 +548,33 @@ func TestPrepaidPlan(t *testing.T) {
 	}
 }
 
+// Changes made at once end as if one came after the other: none is lost.
+func TestConcurrentChanges(t *testing.T) {
+	e := newEnv(t)
+	e.ok(e.set.CreateApp(e.ctx, sue, "shop"))
+	var wg sync.WaitGroup
+	for i := range 4 {
+		wg.Go(func() {
+			if _, _, err := e.set.CreateKey(e.ctx, sue, "shop", "key "+string(rune('a'+i))); err != nil && !errors.Is(err, domain.ErrSettingsChanged) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	all, err := e.set.Everything(e.ctx)
+	e.ok(err)
+	events, err := e.set.Audit.Query(e.ctx, wake.Query{Stream: "shop", Action: settings.ActionCreateKey, Limit: 10})
+	e.ok(err)
+	if len(all.Keys) == 0 || len(all.Keys) != len(events.Events) {
+		t.Fatalf("%d keys, %d in the audit trail", len(all.Keys), len(events.Events))
+	}
+	if rev, ok := e.live.InUse(); !ok || rev == 0 {
+		t.Fatal("no settings in use")
+	}
+}
+
+func TestDeleteTestData(t *testing.T) {
+	e := newEnv(t)
 	e.ok(e.set.CreateApp(e.ctx, sue, "shop"))
 	e.ok(e.saveStripe(stripetest.SecretKey, nil))
 	e.ok(e.use(domain.Stripe, stripetest.AccountID))

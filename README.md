@@ -10,6 +10,7 @@ till takes your apps' payments through Stripe, Alipay and WeChat Pay, and what c
 
 - **One Stripe account, several apps.** Each app has its own till keys, webhook and payments. Users of [ward](https://github.com/luminyra/ward) top up and read their own payments with their access tokens, or behind a gateway such as [quay](https://github.com/luminyra/quay).
 - **PaymentIntents and Checkout.** An order or a top-up is paid with a PaymentIntent, whose client secret goes to Stripe.js, or a Checkout Session, whose URL the customer opens. till never sees or stores card data.
+- **Simulated payments.** Alipay and WeChat Pay can be simulated with one switch in the console and no merchant's account: the customer pays on a page of till's, no money moves, and all else goes as with a real payment.
 - **Alipay and WeChat Pay.** In CNY, Alipay's cashier for computers and phones, and WeChat Pay's Native QR code, H5 and JSAPI, through their APIs with till's own RSA2 and WECHATPAY2-SHA256-RSA2048 signatures. A till takes Stripe, the Chinese providers, or both, as it is configured.
 - **The App Store.** Credit packs and subscriptions sold inside an app with StoreKit. The app hands the signed transaction to till, which checks Apple's signature and reads the transaction from Apple; it is credited once, to the customer it was bought for, whether the app or Apple's notification tells of it first.
 - **Charged once.** Every request carries your idempotency key. till keeps it and forwards a key of its own to Stripe, so a retry, from any replica and after any failure, returns the first payment and makes no second charge.
@@ -163,8 +164,8 @@ till reads each plan's amount, currency and interval from Stripe's Price, at sta
 | `GetSubscription`, `ListSubscriptions`, `ListInvoices` | Read subscriptions and their invoices, newest first; users read their own. |
 | `CancelSubscription` | Ends it now, or with `at_period_end` when the period ends. |
 | `ResumeSubscription` | Undoes a cancellation at the period's end. |
-| `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. A plan that costs more takes effect [once the difference is paid](#changing-to-a-plan-that-costs-more). |
 | `PaySubscription` | Asks for the payment of a period of a [prepaid subscription](#prepaid-subscriptions), once per `idempotency_key`. |
+| `ChangeSubscription` | Moves it to another plan of the same currency, prorated as Stripe prorates, once per `idempotency_key`. A plan that costs more takes effect [once the difference is paid](#changing-to-a-plan-that-costs-more). |
 
 A subscription is `pending` until Stripe has it, then `incomplete` until the first invoice is paid, `trialing` or `active`, `past_due` or `unpaid` while an invoice is not paid, and finally `canceled` or `incomplete_expired`. till keeps one Stripe customer per app and customer.
 
@@ -180,7 +181,6 @@ Stripe charges the difference for the rest of the period at once, with the payme
 
 A customer may have several subscriptions at Stripe, unless the app sells subscriptions in the App Store: then they have [one](#one-subscription-for-each-customer).
 
-## The App Store
 ### Prepaid subscriptions
 
 Alipay and WeChat Pay charge nobody by themselves here, so the customer pays each period. Such a plan has a price of its own in CNY, set in the console, for a number of days, weeks, months or years, three years at most; it has no Stripe price. `ListPlans` returns it with `prepaid` and the `flows` that can pay it now. It needs nothing but the merchant accounts that take single payments; the automatic deductions of Alipay and WeChat Pay, which need contracts of their own, are not used.
@@ -197,6 +197,7 @@ Alipay and WeChat Pay charge nobody by themselves here, so the customer pays eac
 
 `CancelSubscription` ends it at once, without a refund, and cancels its open payment; with `at_period_end` it only cancels that payment, since nothing renews by itself. `ResumeSubscription` and `ChangeSubscription` fail with `TILL_UNSUPPORTED`. Each period has an invoice and a `SUBSCRIPTION` payment. A refund leaves the subscription as it is: cancel it too when it should end. Money that a provider reports after the subscription ended buys nothing; the overview of the console lists that payment to be refunded.
 
+## The App Store
 
 Apple takes the money for what is sold inside an app, with StoreKit, in the app. till starts nothing there: it learns of a purchase afterwards, from the app and from Apple, and then reads it from Apple's [App Store Server API](https://developer.apple.com/documentation/appstoreserverapi), which is the truth.
 
@@ -370,8 +371,8 @@ till opens pier's routes bucket read-only and never creates it: until a pier nod
 | `subscription.updated` | Its status, plan, period, trial or cancellation changed. |
 | `subscription.canceled` | It ended: canceled or never paid. |
 | `subscription.trial_ending` | Its trial ends within three days, as Stripe warns, and it is still trialing: remind the customer. Once per warning. |
-| `subscription.cancellation_needed` | A [deleted customer](#deleted-customers) has a subscription in the App Store that goes on: ask them to cancel it. When they are deleted, and each time Apple charges them. |
 | `subscription.expiring` | The paid time or the trial of a [prepaid subscription](#prepaid-subscriptions) ends within three days: remind the customer to pay for the next period. Once for each end. |
+| `subscription.cancellation_needed` | A [deleted customer](#deleted-customers) has a subscription in the App Store that goes on: ask them to cancel it. When they are deleted, and each time Apple charges them. |
 | `invoice.paid` | An invoice was paid; with `data.payment` when there was money to pay. |
 | `invoice.payment_failed` | An attempt to pay an invoice failed. |
 
@@ -469,7 +470,7 @@ Both writes return `{"appId":"shop"}` on success. No key is returned.
 - **Once.** A refund and a grant carry an idempotency key; the same key with other contents is refused. Canceling, resuming and running a day again may be repeated.
 - **Audited.** A refund and a grant need a reason, and canceling and resuming may have one. Every change is recorded with the operator's user ID and name, the request ID and the address it came from, by [wake](https://github.com/luminyra/wake) in the table `wake_events`, which refuses updates. A refund or a grant commits together with its record. Canceling and resuming ask Stripe first and running a day takes a while, so those are recorded as `pending` before they start and as `success`, with the change, or `failed` after; a `pending` one with nothing after it was cut short.
 - **Reasons.** The reason of a grant is also the note of its ledger entry, which the customer's app may show in `ListEntries`.
-- **Sandbox and test payments.** Use only official provider test accounts and test payment methods. The console says so on every page and names the configured test environment, and till logs a warning when it starts. `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart.
+- **Sandbox and test payments.** Use official provider test accounts and test payment methods, or [simulated payments](#simulated-payments). The console says so on every page and names the configured test environment, and till logs a warning when it starts. `GET /v1/me` lists them as `test_providers`. Give a till that takes real money a database of its own: nothing in the ledger tells the two apart.
 - **Disputes** are read from Stripe when a `charge.dispute.*` event arrives, once a day while they are open, and when a reconciliation comes across one. A restricted Stripe key needs permission to read disputes; without it, payments are still marked as disputed and till logs a warning.
 
 Set `TILL_SERVER` on [Deck](https://github.com/luminyra/deck#deploy) to the admin listener (`admin.addr`), such as `http://till:8081`. If till uses a separate Ward app, set `TILL_APP` to its ID on Deck as well.
@@ -570,7 +571,7 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRE
 | `webhooks.timeout`, `lifetime` | `15s`, `72h` | Delivery of the apps' webhooks. |
 | `push.enabled`, `service`, `routes_bucket`, `prefix` | off, `16`, `moor_routes`, `im.push` | Pushes through pier: its command service, routes bucket and `nats.push_prefix`. |
 | `push.nats.url`, `queue`, `timeout` | `nats://127.0.0.1:4222`, `1024`, `5s` | pier's NATS, connected in the background; pushes waiting, and the time for one. |
-| `http.public_url` | | till's https address on the internet, under which the providers post: `/stripe/webhook`, `/alipay/notify`, `/wechatpay/notify` and `/appstore/notify`. Alipay and WeChat Pay need it. |
+| `http.public_url` | | till's https address on the internet, under which the providers post: `/stripe/webhook`, `/alipay/notify`, `/wechatpay/notify` and `/appstore/notify`. Alipay and WeChat Pay need it, also when they are [simulated](#simulated-payments), whose page is under `/simulated/`. |
 | `http.addr`, `grpc.addr`, `internal.addr` | `:8080`, `:9090`, `:9100` | Listeners. |
 | `log`, `telemetry`, `lifecycle` | | [sl](https://github.com/luminyra/sl), [obs](https://github.com/luminyra/obs) and [srv](https://github.com/luminyra/srv). |
 | `discovery` | off | `enabled`, `address` (till's gRPC listener as its callers reach it), `consul` and `name`: registers till in Consul while it is ready and withdraws it before draining, so that the SDK's `Connect` reaches it as `disc:///till`. See [disc](https://github.com/luminyra/disc). |
@@ -620,6 +621,18 @@ The console changes settings through typed commands in `internal/application/set
 
 The tests use an offline Stripe test fixture (`internal/adapter/stripe/stripetest`) that models: test payment methods, idempotency, error bodies, balance transactions, prices, customers, subscriptions, invoices and signed events. Offline Alipay (`internal/adapter/alipay/alipaytest`) and WeChat Pay (`internal/adapter/wechatpay/wechatpaytest`) fixtures check the requests' signatures, sign their answers, keep trades and refunds, and make signed notifications, WeChat Pay's encrypted. The App Store test fixture (`internal/adapter/appstore/appstoretest`) checks the tokens of the API, signs with a chain like Apple's, answers OCSP and keeps transactions and subscriptions; the chain check is also tested with certificates that the App Store has signed with, and `TILL_TEST_APPLE_OCSP=1` asks Apple's responder about them.
 
+### Simulated payments
+
+Alipay and WeChat Pay are simulated by till itself when `simulated` is on in their settings in the console. It needs no merchant's account and no keys, only `http.public_url`. Use it to try an app out, and for WeChat Pay, which has no sandbox.
+
+- **How it is paid.** `redirect_url` is a page of till's, under `/simulated/`, where the customer pays or closes the order, and then goes to `success_url` or `cancel_url`. For the flow `wechat_native`, `code_url` is the same address: any phone's camera opens it, and `redirect_url` opens it without a phone. A script pays with `curl -X POST <redirect_url>/pay`, or closes the order with `/refuse`.
+- **What is the same.** The payment settles at once and goes through the ledger, credit, subscriptions, refunds, events and webhooks as a real one does. An order that is not paid in time is closed. Refunds succeed at once.
+- **What it does not show.** The flows are `alipay_page`, `alipay_wap`, `wechat_native` and `wechat_h5`; those that open the app of Alipay or WeChat fail with `TILL_UNSUPPORTED`. It has no fees and no daily bills, and says nothing of whether the keys and signatures of a real account work: try Alipay's sandbox before going live.
+- **Never beside real money.** A till with a live account refuses it, as [test accounts](#setting-till-up), and the console says on every page which providers are simulated. **Whoever can order in the app then gets what they order, and credit, for nothing:** do not turn it on where the public buys. To go live, run `till test-data delete -yes` first.
+- **On your own computer,** `http.public_url` may be an `http` address of it, such as `http://127.0.0.1:8080`. A real provider cannot be set up with such an address.
+
+Whatever is in front of till has to pass `/simulated/` on, as it does the providers' paths.
+
 ### A shop to try paying in
 
 `examples/checkout` is a small shop in front of till. It creates payments and subscriptions through till and sends the customer to the official provider checkout page returned by till. Stripe uses its official Test Mode with a `sk_test_...` key and Stripe Checkout. Apple Sandbox purchases must be started by an iOS or macOS app with StoreKit and an App Store Connect Sandbox Tester, so the web example only explains that requirement. **It is an example application, not a payment provider or a production checkout.**
@@ -631,7 +644,7 @@ DEMO_TILL_KEY=till_sk_... go run ./examples/checkout -addr 127.0.0.1:8094 \
 ```
 
 - **Who may open it.** People who sign in at ward to the app `-client-id` and have `-role` in it, `till.admin` by default. The app may be the console's: add `<url>/callback` to its redirect URIs. The access token stays in a cookie that no script reads, and is checked at every request.
-- **Provider test environments.** Configure Stripe with its official Test Mode credentials and webhook signing secret. Configure Alipay with its official sandbox gateway when that adapter is enabled. WeChat Pay API v3 has no separate official sandbox endpoint, so use the provider's documented merchant test configuration instead of an invented endpoint. Apple transactions are verified through Apple's official Sandbox services and StoreKit client.
+- **Provider test environments.** Configure Stripe with its official Test Mode credentials and webhook signing secret. Configure Alipay with its official sandbox gateway when that adapter is enabled. WeChat Pay API v3 has no separate official sandbox endpoint, so use the provider's documented merchant test configuration, or [simulate it](#simulated-payments). Apple transactions are verified through Apple's official Sandbox services and StoreKit client.
 - **Tests.** Offline unit tests use provider-specific fixtures under `internal/adapter/*/*test` and small in-process service substitutes under `examples/checkout`. These are test-only helpers and are not deployable payment services.
 - **The key** is one of an app of its own in till, such as `demo`, so that what was tried stands apart. The customer is whoever signed in.
 

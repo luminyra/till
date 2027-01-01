@@ -18,6 +18,7 @@ test('maps actionable flows without changing signed provider parameters', () => 
     assert.deepEqual(action(flow, { redirectUrl: url }), { kind: 'redirect', url })
   }
   assert.deepEqual(action('FLOW_WECHAT_NATIVE', { codeUrl }), { kind: 'qr', codeUrl })
+  assert.deepEqual(action('FLOW_WECHAT_NATIVE', { codeUrl: url }), { kind: 'qr', codeUrl: url })
   const params = { timeStamp: '123', nonceStr: 'nonce', package: 'prepay_id=x', signType: 'RSA', paySign: 'signed' }
   const jsapi = { ...params, appId: 'app' }
   assert.deepEqual(action('FLOW_WECHAT_JSAPI', { jsapi }), { kind: 'wechatJSAPI', params: jsapi })
@@ -34,7 +35,7 @@ test('blocks unsafe or incomplete actions and ignores stale fields outside actio
     assert.throws(() => action('FLOW_CHECKOUT', { checkoutUrl }), TypeError)
   }
   assert.throws(() => action('FLOW_WECHAT_JSAPI', { jsapi: {} }), TypeError)
-  assert.throws(() => action('FLOW_WECHAT_NATIVE', { codeUrl: 'https://wrong.test' }), TypeError)
+  assert.throws(() => action('FLOW_WECHAT_NATIVE', { codeUrl: 'http://wrong.test' }), TypeError)
   assert.throws(() => paymentAction({}), TypeError)
   assert.deepEqual(paymentAction({ ...pending, clientSecret: 'secret' }), { kind: 'wait' })
   assert.deepEqual(paymentAction({ ...succeeded, clientSecret: 'secret' }), { kind: 'settled', status: succeeded.status })

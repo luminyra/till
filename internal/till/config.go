@@ -241,7 +241,8 @@ type Push struct {
 type HTTP struct {
 	// PublicURL is till's https address on the internet, which the providers
 	// post their notifications to, such as https://pay.example.com. Alipay and
-	// WeChat Pay cannot be set up without it.
+	// WeChat Pay cannot be set up without it. For simulated payments it may be
+	// an http address of this computer.
 	PublicURL      string         `toml:"public_url" env:"PUBLIC_URL"`
 	Addr           string         `toml:"addr" env:"ADDR" default:":8080"`
 	TrustedProxies []netip.Prefix `toml:"trusted_proxies" env:"TRUSTED_PROXIES"`

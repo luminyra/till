@@ -9,6 +9,7 @@ import (
 	"github.com/luminyra/till/internal/adapter/alipay"
 	"github.com/luminyra/till/internal/adapter/appstore"
 	"github.com/luminyra/till/internal/adapter/provider"
+	"github.com/luminyra/till/internal/adapter/simulated"
 	"github.com/luminyra/till/internal/adapter/stripe"
 	"github.com/luminyra/till/internal/adapter/wechatpay"
 	"github.com/luminyra/till/internal/domain"
@@ -64,7 +65,10 @@ func (p *Providers) stripe(s Stripe) (Opened, error) {
 // Alipay is the settings of an application on Alipay's open platform. Keys and
 // certificates are PEM, or Alipay's bare base64.
 type Alipay struct {
-	AppID string `toml:"app_id"`
+	// Simulated takes no money: the customer pays on a page of till's, and
+	// nothing else here is needed but ReturnURL.
+	Simulated bool   `toml:"simulated"`
+	AppID     string `toml:"app_id"`
 	// SellerID, when set, is the merchant's PID, 2088...: notifications and
 	// trades of another seller are refused.
 	SellerID string `toml:"seller_id"`
@@ -89,6 +93,12 @@ type Alipay struct {
 }
 
 func (p *Providers) alipay(s Alipay) (Opened, error) {
+	if s.Simulated {
+		if s.ReturnURL != "" && veto.HTTPS()(s.ReturnURL) != nil {
+			return Opened{}, bad("return_url", "must be an https URL")
+		}
+		return p.simulated(domain.Alipay, s.ReturnURL)
+	}
 	gateway := cmp.Or(s.Gateway, alipay.Gateway)
 	cfg := alipay.Config{AppID: s.AppID, SellerID: s.SellerID, Gateway: gateway, ReturnURL: s.ReturnURL, HTTP: p.http, Now: p.Now}
 	switch {
@@ -147,7 +157,9 @@ func (p *Providers) alipay(s Alipay) (Opened, error) {
 // WeChatPay is the settings of a merchant of WeChat Pay's API v3. Keys and
 // certificates are PEM.
 type WeChatPay struct {
-	MchID string `toml:"mch_id"`
+	// Simulated takes no money, as Alipay's: nothing else here is needed.
+	Simulated bool   `toml:"simulated"`
+	MchID     string `toml:"mch_id"`
 	// AppID is the appid of Native and H5 orders, and of JSAPI's unless
 	// JSAPIAppID is set. The Mini Program and the mobile app have their own.
 	AppID            string `toml:"app_id"`
@@ -173,7 +185,22 @@ type WeChatPay struct {
 	Bills bool `toml:"bills"`
 }
 
+// simulated opens a provider that takes no money.
+func (p *Providers) simulated(of domain.Provider, returnURL string) (Opened, error) {
+	switch {
+	case p.Simulated == nil:
+		return Opened{}, bad("simulated", "is not possible here")
+	case p.PublicURL == "":
+		return Opened{}, bad("", "set http.public_url in till's configuration to its address first: the customer pays on a page there")
+	}
+	ch := &simulated.Channel{Of: of, Store: p.Simulated, URL: p.PublicURL, ReturnURL: returnURL, Now: p.Now}
+	return Opened{Provider: of, Channel: ch, account: Account{ID: simulated.Account, Simulated: true}}, nil
+}
+
 func (p *Providers) wechatpay(s WeChatPay) (Opened, error) {
+	if s.Simulated {
+		return p.simulated(domain.WeChatPay, "")
+	}
 	base := cmp.Or(s.BaseURL, wechatpay.BaseURL)
 	cfg := wechatpay.Config{MerchantID: s.MchID, AppID: s.AppID, JSAPIAppID: s.JSAPIAppID, MiniProgramAppID: s.MiniProgramAppID,
 		MobileAppID: s.MobileAppID, MerchantSerial: s.MerchantSerial, APIv3Key: s.APIv3Key, PublicKeyID: s.PublicKeyID,

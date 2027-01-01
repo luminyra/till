@@ -7,11 +7,14 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
-The migration `0003_prepaid.sql` adds columns to `subscriptions` and `invoices`. Update every replica before giving a plan a price of its own: one of a version before asks Stripe about its subscriptions.
+The migration `0003_prepaid.sql` adds columns to `subscriptions` and `invoices`, and `0004_simulated.sql` the tables `simulated_trades` and `simulated_refunds`. Update every replica before giving a plan a price of its own: one of a version before asks Stripe about its subscriptions.
 
 ### Added
 
 - Prepaid subscriptions, paid period by period with Alipay or WeChat Pay and without Stripe. A plan may have a price of its own in CNY, set with `amount`, `currency`, `interval` and `interval_count` in `PUT /v1/apps/{app}/plans/{id}` of the admin API or in an imported configuration. `CreateSubscription` takes the flows of Alipay and WeChat Pay for it, and `PaySubscription` pays the next period, pays the first in another way or changes the plan. See [Prepaid subscriptions](README.md#prepaid-subscriptions).
+- Simulated payments: with `simulated` in the settings of Alipay or WeChat Pay, no merchant's account is needed, and customers pay on a page of till's under `/simulated/`, where no money moves. See [Simulated payments](README.md#simulated-payments). A gateway in front of till has to pass the path on.
+- `http.public_url` may be an `http` address of the computer itself, for simulated payments. Real providers still need an https one.
+- sdk/typescript: `paymentAction` takes an https `codeUrl`, which a simulated WeChat Pay has.
 - The event `subscription.expiring`, and the job `till.periods`, which sends it and ends the subscriptions whose time is over.
 - The admin API says which subscriptions are `prepaid`, their `open_payment_id`, and the periods of invoices.
 - sdk/go: `Events.SubscriptionExpiring`, and the new fields of `admin.PlanSettings`, `Subscription` and `Invoice`.

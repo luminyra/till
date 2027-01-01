@@ -21,10 +21,10 @@ function required(value: string | undefined): string {
   return value
 }
 
-function paymentUrl(value: string | undefined, protocol: string): string {
+function paymentUrl(value: string | undefined, ...protocols: string[]): string {
   const raw = required(value)
   const url = new URL(raw)
-  if (url.protocol !== protocol || !raw.startsWith(protocol + '//') || !url.hostname ||
+  if (!protocols.includes(url.protocol) || !raw.startsWith(url.protocol + '//') || !url.hostname ||
       url.username || url.password || /[\s\\\x00-\x1f\x7f]/.test(raw)) {
     throw new TypeError('Invalid payment URL')
   }
@@ -50,7 +50,8 @@ export function paymentAction(payment: Till.Payment): PaymentAction {
     case 'FLOW_ALIPAY_PAGE':
     case 'FLOW_ALIPAY_WAP':
     case 'FLOW_WECHAT_H5': return { kind: 'redirect', url: paymentUrl(payment.redirectUrl, 'https:') }
-    case 'FLOW_WECHAT_NATIVE': return { kind: 'qr', codeUrl: paymentUrl(payment.codeUrl, 'weixin:') }
+    // A simulated payment's code is the address of till's own cashier.
+    case 'FLOW_WECHAT_NATIVE': return { kind: 'qr', codeUrl: paymentUrl(payment.codeUrl, 'weixin:', 'https:') }
     case 'FLOW_WECHAT_JSAPI':
     case 'FLOW_WECHAT_MINI_PROGRAM': {
       const obj = payment.jsapi

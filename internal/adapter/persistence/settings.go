@@ -354,7 +354,8 @@ func (s *Store) ProvidersUsed(ctx context.Context) ([]domain.Provider, error) {
 // The settings, the audit trail and whom ward deleted are not among them.
 var testData = []string{"payments", "refunds", "disputes", "stripe_customers", "app_store_accounts", "app_store_cursors", "subscriptions",
 	"subscription_changes", "invoices", "credit_lots", "credit_holds", "provider_events", "reconciliations", "bill_entries",
-	"book_accounts", "book_transfers", "book_entries", "till_events", "till_events_dedup", "till_webhooks", "till_webhooks_leases"}
+	"book_accounts", "book_transfers", "book_entries", "till_events", "till_events_dedup", "till_webhooks", "till_webhooks_leases",
+	"simulated_trades", "simulated_refunds"}
 
 // CountTestData returns how many rows DeleteTestData would delete, by table.
 func (s *Store) CountTestData(ctx context.Context) (map[string]int64, error) {

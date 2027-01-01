@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -38,12 +39,13 @@ import (
 	"github.com/luminyra/tick"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
 	"github.com/luminyra/till/event"
-	"github.com/luminyra/till/internal/adapter/live"
 	"github.com/luminyra/till/internal/adapter/notify"
 	"github.com/luminyra/till/internal/adapter/persistence"
 	"github.com/luminyra/till/internal/adapter/persistence/migrations"
+	"github.com/luminyra/till/internal/adapter/provider"
 	"github.com/luminyra/till/internal/adapter/providers"
 	"github.com/luminyra/till/internal/adapter/push"
+	"github.com/luminyra/till/internal/adapter/simulated"
 	"github.com/luminyra/till/internal/application/payments"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/till/internal/port/admin"
@@ -256,7 +258,7 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
-		Handlers:        webhookHandlers(set.live, svc, logger),
+		Handlers:        webhookHandlers(set, svc, logger, now),
 	})
 	if err := paymentv1.RegisterPaymentServiceTrans(server.Gateway(), &rpc.Payments{Service: svc, Auth: auth}); err != nil {
 		return err
@@ -377,15 +379,22 @@ func Serve(ctx context.Context, cfg Config, o Options) (err error) {
 
 // webhookHandlers are the endpoints the providers post to: Stripe's
 // webhook, and the notifications of Alipay, WeChat Pay and the App Store. They
-// are there whether or not the provider is set up.
-func webhookHandlers(set *live.Settings, svc *payments.Service, logger *slog.Logger) map[string]http.Handler {
+// are there whether or not the provider is set up, as the page is where the
+// payments of a simulated one are paid.
+func webhookHandlers(s *setup, svc *payments.Service, logger *slog.Logger, now func() time.Time) map[string]http.Handler {
+	set := s.live
 	at := func(p domain.Provider) string { return "POST " + providers.CallbackPath(p) }
-	return map[string]http.Handler{
+	cashier := &simulated.Cashier{Store: s.store.Simulated(), Logger: logger, Now: now, Settle: func(ctx context.Context, of domain.Provider, order string) error {
+		return svc.HandleNotification(ctx, of, provider.Notification{OrderID: order})
+	}}
+	out := cashier.Handlers()
+	maps.Copy(out, map[string]http.Handler{
 		at(domain.Stripe):    &stripeWebhook{settings: set, service: svc, logger: logger},
 		at(domain.Alipay):    &notifications{from: domain.Alipay, settings: set, service: svc, logger: logger},
 		at(domain.WeChatPay): &notifications{from: domain.WeChatPay, settings: set, service: svc, logger: logger},
 		at(domain.AppStore):  &appStoreNotifications{settings: set, service: svc, logger: logger},
-	}
+	})
+	return out
 }
 
 func serviceConfig(cfg Config) payments.Config {
@@ -465,6 +474,13 @@ func jobs(cfg Config, svc *payments.Service, now func() time.Time, logger *slog.
 			},
 		},
 		{
+			Name: "till.periods", Schedule: tick.Every(time.Minute), Timeout: 5 * time.Minute,
+			Run: func(ctx context.Context) error {
+				_, err := svc.SettlePeriods(ctx)
+				return err
+			},
+		},
+		{
 			Name: "till.prune", Schedule: tick.Every(time.Hour), Timeout: 10 * time.Minute,
 			Run: func(ctx context.Context) error {
 				return svc.PruneEvents(ctx, now().Add(-cfg.Payments.EventRetention))
@@ -473,13 +489,6 @@ func jobs(cfg Config, svc *payments.Service, now func() time.Time, logger *slog.
 	}
 	if !cfg.Reconciliation.Disabled {
 		// Every minute, since operators may change the time. One date has one run.
-		{
-			Name: "till.periods", Schedule: tick.Every(time.Minute), Timeout: 5 * time.Minute,
-			Run: func(ctx context.Context) error {
-				_, err := svc.SettlePeriods(ctx)
-				return err
-			},
-		},
 		list = append(list, tick.Job{Name: "till.reconcile", Schedule: tick.Every(time.Minute), Timeout: time.Hour, Run: svc.ReconcileDaily})
 	}
 	return list

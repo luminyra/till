@@ -2,6 +2,7 @@ package till
 
 import (
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -77,7 +78,9 @@ func (c *Config) Validate() error {
 	p.Check("webhooks", c.Webhooks.validate())
 	address(&p, "http.addr", c.HTTP.Addr)
 	if o := c.HTTP.PublicURL; o != "" {
-		if u, err := url.Parse(o); err != nil || veto.HTTPS()(o) != nil || u.RawQuery != "" || u.Fragment != "" {
+		// This computer's own address is for simulated payments: no provider
+		// reaches it, and setting a real one up with it is refused.
+		if u, err := url.Parse(o); err != nil || veto.HTTPS()(o) != nil && !loopback(u) || u.RawQuery != "" || u.Fragment != "" {
 			p.Addf("http.public_url", "must be an https address, such as https://pay.example.com")
 		}
 	}
@@ -90,6 +93,12 @@ func (c *Config) Validate() error {
 		address(&p, "internal.addr", c.Internal.Addr)
 	}
 	return p.Err()
+}
+
+// loopback reports whether an address is an http one of this computer.
+func loopback(u *url.URL) bool {
+	a, err := netip.ParseAddr(u.Hostname())
+	return u.Scheme == "http" && u.User == nil && (u.Hostname() == "localhost" || err == nil && a.IsLoopback())
 }
 
 func validateCurrencies(p *veto.Collector, currencies []string) {

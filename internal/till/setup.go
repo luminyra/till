@@ -55,12 +55,12 @@ func newSetup(cfg Config, db *cask.DB, id *workload.Identity, t tools) (*setup, 
 	if t.now == nil {
 		t.now = time.Now
 	}
-	known, err := providers.New(providers.Options{Allow: cfg.Channels.AllowNetworks, PublicURL: cfg.HTTP.PublicURL,
+	st := persistence.New(db)
+	known, err := providers.New(providers.Options{Simulated: st.Simulated(), Allow: cfg.Channels.AllowNetworks, PublicURL: cfg.HTTP.PublicURL,
 		Transport: t.transport, Retry: t.retry, Now: t.now})
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("channels.allow_networks: %w", err))
 	}
-	st := persistence.New(db)
 	s := &setup{keys: keys, store: st}
 	s.live = live.New(live.Config{Source: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Defaults: cfg.rules(), Logger: t.logger, Now: t.now})
 	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known.Settings(), ConsoleApp: cfg.Admin.ConsoleApp, Defaults: cfg.rules(),

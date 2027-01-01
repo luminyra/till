@@ -96,6 +96,7 @@ type legacyBills struct {
 }
 
 type legacyAlipay struct {
+	Simulated      bool          `toml:"simulated"`
 	AppID          string        `toml:"app_id"`
 	SellerID       string        `toml:"seller_id"`
 	PrivateKey     string        `toml:"private_key" secret:"true"`
@@ -115,6 +116,7 @@ type legacyAlipay struct {
 }
 
 type legacyWeChatPay struct {
+	Simulated        bool          `toml:"simulated"`
 	MchID            string        `toml:"mch_id"`
 	AppID            string        `toml:"app_id"`
 	JSAPIAppID       string        `toml:"jsapi_app_id"`
@@ -252,15 +254,15 @@ func (c legacyConfig) moved(dir string, callback func(domain.Provider) string) (
 			note("Stripe's earlier signing secret is taken for 7 more days")
 		}
 	}
-	if a := c.Alipay; a.AppID != "" {
-		add(domain.Alipay, a.NotifyPath, providers.Alipay{AppID: a.AppID, SellerID: a.SellerID,
+	if a := c.Alipay; a.AppID != "" || a.Simulated {
+		add(domain.Alipay, a.NotifyPath, providers.Alipay{Simulated: a.Simulated, AppID: a.AppID, SellerID: a.SellerID,
 			PrivateKey: file("alipay.private_key", a.PrivateKey, a.PrivateKeyFile), PublicKey: file("alipay.public_key", a.PublicKey, a.PublicKeyFile),
 			AppCert: file("alipay.app_cert", "", a.AppCertFile), AlipayCert: file("alipay.alipay_cert", "", a.AlipayCertFile), RootCert: file("alipay.root_cert", "", a.RootCertFile),
 			Gateway: other(a.Gateway, "https://openapi.alipay.com/gateway.do"), ReturnURL: a.ReturnURL, Flows: a.Flows, Bills: a.Bills.Enabled})
 		posts(domain.Alipay, a.NotifyURL)
 	}
-	if w := c.WeChatPay; w.MchID != "" {
-		add(domain.WeChatPay, w.NotifyPath, providers.WeChatPay{MchID: w.MchID, AppID: w.AppID, JSAPIAppID: w.JSAPIAppID, MiniProgramAppID: w.MiniProgramAppID,
+	if w := c.WeChatPay; w.MchID != "" || w.Simulated {
+		add(domain.WeChatPay, w.NotifyPath, providers.WeChatPay{Simulated: w.Simulated, MchID: w.MchID, AppID: w.AppID, JSAPIAppID: w.JSAPIAppID, MiniProgramAppID: w.MiniProgramAppID,
 			MobileAppID: w.MobileAppID, MerchantSerial: w.MerchantSerial, PrivateKey: file("wechatpay.private_key", w.PrivateKey, w.PrivateKeyFile), APIv3Key: w.APIv3Key,
 			PlatformCert: file("wechatpay.platform_cert", "", w.PlatformCertFile), PublicKeyID: w.PublicKeyID, PublicKey: file("wechatpay.public_key", w.PublicKey, w.PublicKeyFile),
 			BaseURL: other(w.BaseURL, "https://api.mch.weixin.qq.com"), Flows: w.Flows, Bills: w.Bills.Enabled})

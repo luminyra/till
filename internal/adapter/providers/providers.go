@@ -23,6 +23,7 @@ import (
 	"github.com/luminyra/resil"
 	"github.com/luminyra/till/internal/adapter/appstore"
 	"github.com/luminyra/till/internal/adapter/provider"
+	"github.com/luminyra/till/internal/adapter/simulated"
 	"github.com/luminyra/till/internal/adapter/stripe"
 	"github.com/luminyra/till/internal/domain"
 	"github.com/luminyra/trans/client"
@@ -40,6 +41,9 @@ type Options struct {
 	// PublicURL is till's address on the internet, which the callbacks are
 	// under, such as https://pay.example.com.
 	PublicURL string
+	// Simulated keeps the trades of the providers that are simulated. Without
+	// it none can be.
+	Simulated simulated.Store
 	// Transport wraps the guarded transport, such as to trace it.
 	Transport func(http.RoundTripper) http.RoundTripper
 	// Retry returns how the calls of a provider are retried.
