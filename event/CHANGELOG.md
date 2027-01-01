@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+Released as `event/v0.5.0`.
+
+### Added
+
+- `Subscription.NextPlanID` and `NextPlanTime`: the plan that a prepaid subscription goes on with from its next period on.
+
 ## [0.4.0] - 2027-01-01
 
 Released as `event/v0.4.0`.

@@ -229,6 +229,10 @@ type Subscription struct {
 	// Prepaid is true when the customer pays it period by period, and it ends
 	// unless they pay for the next.
 	Prepaid bool `json:"prepaid,omitempty"`
+	// NextPlanID is the plan that a prepaid one goes on with from NextPlanTime on,
+	// when it is another; until then it has PlanID.
+	NextPlanID   string    `json:"nextPlanId,omitempty"`
+	NextPlanTime time.Time `json:"nextPlanTime,omitzero"`
 	// ManageURL is the page where the customer cancels or changes one that
 	// till cannot, as Apple's for the App Store.
 	ManageURL string `json:"manageUrl,omitempty"`
