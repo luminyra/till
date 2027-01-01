@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+Released as `sdk/go/v0.3.0`.
+
 ### Added
 
 - `admin.Client.Rules` and `UpdateRules`: the currencies of new payments, and the time and days of the daily reconciliation. A till before them answers 404.
