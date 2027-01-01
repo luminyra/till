@@ -49,6 +49,9 @@ class TillClient(
     suspend fun listSubscriptions(input: ListSubscriptionsRequest = ListSubscriptionsRequest()): ListSubscriptionsResponse =
         http.request("GET", "/v1/subscriptions", json(input))
 
+    suspend fun paySubscription(input: PaySubscriptionRequest): Subscription =
+        http.request("POST", "/v1/subscriptions/${segment(input.id)}:pay", json(input, "id"))
+
     suspend fun changeSubscription(input: ChangeSubscriptionRequest): Subscription =
         http.request("POST", "/v1/subscriptions/${segment(input.id)}:change", json(input, "id"))
 
@@ -243,6 +246,7 @@ data class CreateSubscriptionRequest(
     val idempotencyKey: String,
     val successUrl: String? = null,
     val cancelUrl: String? = null,
+    val payerOpenid: String? = null,
 ) {
     init { require(idempotencyKey.matches(Regex("[A-Za-z0-9._:@/+=-]{1,128}"))) { "Invalid idempotencyKey" } }
     override fun toString(): String = "CreateSubscriptionRequest([redacted])"
@@ -270,6 +274,8 @@ data class Subscription(
     val provider: Provider? = null,
     val manageUrl: String? = null,
     val appStoreOriginalTransactionId: String? = null,
+    val prepaid: Boolean? = null,
+    val payment: Payment? = null,
 ) {
     override fun toString(): String = "Subscription([redacted])"
 }
@@ -296,6 +302,20 @@ data class ListSubscriptionsResponse(
     val nextPageToken: String? = null,
 ) {
     override fun toString(): String = "ListSubscriptionsResponse([redacted])"
+}
+
+@Serializable
+data class PaySubscriptionRequest(
+    val id: String,
+    val planId: String? = null,
+    val flow: Flow? = null,
+    val idempotencyKey: String,
+    val successUrl: String? = null,
+    val cancelUrl: String? = null,
+    val payerOpenid: String? = null,
+) {
+    init { require(idempotencyKey.matches(Regex("[A-Za-z0-9._:@/+=-]{1,128}"))) { "Invalid idempotencyKey" } }
+    override fun toString(): String = "PaySubscriptionRequest([redacted])"
 }
 
 @Serializable
@@ -516,6 +536,8 @@ data class Plan(
     val trialDays: Int? = null,
     val userSelectable: Boolean? = null,
     val stripePriceId: String? = null,
+    val prepaid: Boolean? = null,
+    val flows: List<Flow>? = null,
 ) {
     override fun toString(): String = "Plan([redacted])"
 }

@@ -827,6 +827,7 @@ const (
 	SubscriptionService_CreateSubscription_FullMethodName = "/till.payment.v1.SubscriptionService/CreateSubscription"
 	SubscriptionService_GetSubscription_FullMethodName    = "/till.payment.v1.SubscriptionService/GetSubscription"
 	SubscriptionService_ListSubscriptions_FullMethodName  = "/till.payment.v1.SubscriptionService/ListSubscriptions"
+	SubscriptionService_PaySubscription_FullMethodName    = "/till.payment.v1.SubscriptionService/PaySubscription"
 	SubscriptionService_ChangeSubscription_FullMethodName = "/till.payment.v1.SubscriptionService/ChangeSubscription"
 	SubscriptionService_CancelSubscription_FullMethodName = "/till.payment.v1.SubscriptionService/CancelSubscription"
 	SubscriptionService_ResumeSubscription_FullMethodName = "/till.payment.v1.SubscriptionService/ResumeSubscription"
@@ -838,7 +839,8 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // SubscriptionService bills customers again and again, through Stripe
-// Billing, for the plans each app offers. An app's backend subscribes any
+// Billing, for the plans each app offers, or has them pay each period with
+// Alipay or WeChat Pay, for the plans that are prepaid. An app's backend subscribes any
 // customer of the app to any of its plans; a signed-in user subscribes
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
@@ -853,25 +855,35 @@ type SubscriptionServiceClient interface {
 	ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error)
 	// CreateSubscription subscribes a customer to a plan and returns what
 	// the client needs to pay the first invoice: a client_secret for Stripe
-	// Elements, or the URL of a Stripe Checkout page. A plan with a trial
-	// needs no payment until the trial ends. Subscribing again with the same
+	// Elements, or the URL of a Stripe Checkout page. For a prepaid plan, with
+	// a flow of Alipay or WeChat Pay, it is the subscription's payment. A plan
+	// with a trial needs no payment until the trial ends. Subscribing again with the same
 	// idempotency_key returns the first subscription.
 	CreateSubscription(ctx context.Context, in *CreateSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// GetSubscription returns a subscription.
 	GetSubscription(ctx context.Context, in *GetSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(ctx context.Context, in *ListSubscriptionsRequest, opts ...grpc.CallOption) (*ListSubscriptionsResponse, error)
+	// PaySubscription asks for the payment of a period of a prepaid
+	// subscription, and returns the subscription with its payment: of the first
+	// period, when that was not paid yet, of the next one, which begins where the
+	// one before ends, or of another plan. It takes the place of the payment that
+	// the subscription waited for, which is canceled; when that one turns out to
+	// be paid, the subscription is returned as it then is, without another.
+	PaySubscription(ctx context.Context, in *PaySubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// ChangeSubscription moves a subscription to another plan of the same
 	// currency, prorated as Stripe prorates. One that costs more takes effect
 	// once the difference is paid: until then the subscription has its old plan,
 	// and a client_secret to pay with. Changing again with the same
-	// idempotency_key returns the subscription without changing it twice.
+	// idempotency_key returns the subscription without changing it twice. A
+	// prepaid subscription changes with PaySubscription.
 	ChangeSubscription(ctx context.Context, in *ChangeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.
 	CancelSubscription(ctx context.Context, in *CancelSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// ResumeSubscription undoes a cancellation at the end of the period,
-	// before the period ends.
+	// before the period ends. A prepaid subscription goes on with
+	// PaySubscription.
 	ResumeSubscription(ctx context.Context, in *ResumeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// ListInvoices lists the invoices of a subscription, newest first.
 	ListInvoices(ctx context.Context, in *ListInvoicesRequest, opts ...grpc.CallOption) (*ListInvoicesResponse, error)
@@ -925,6 +937,16 @@ func (c *subscriptionServiceClient) ListSubscriptions(ctx context.Context, in *L
 	return out, nil
 }
 
+func (c *subscriptionServiceClient) PaySubscription(ctx context.Context, in *PaySubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Subscription)
+	err := c.cc.Invoke(ctx, SubscriptionService_PaySubscription_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *subscriptionServiceClient) ChangeSubscription(ctx context.Context, in *ChangeSubscriptionRequest, opts ...grpc.CallOption) (*Subscription, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Subscription)
@@ -970,7 +992,8 @@ func (c *subscriptionServiceClient) ListInvoices(ctx context.Context, in *ListIn
 // for forward compatibility.
 //
 // SubscriptionService bills customers again and again, through Stripe
-// Billing, for the plans each app offers. An app's backend subscribes any
+// Billing, for the plans each app offers, or has them pay each period with
+// Alipay or WeChat Pay, for the plans that are prepaid. An app's backend subscribes any
 // customer of the app to any of its plans; a signed-in user subscribes
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
@@ -985,25 +1008,35 @@ type SubscriptionServiceServer interface {
 	ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error)
 	// CreateSubscription subscribes a customer to a plan and returns what
 	// the client needs to pay the first invoice: a client_secret for Stripe
-	// Elements, or the URL of a Stripe Checkout page. A plan with a trial
-	// needs no payment until the trial ends. Subscribing again with the same
+	// Elements, or the URL of a Stripe Checkout page. For a prepaid plan, with
+	// a flow of Alipay or WeChat Pay, it is the subscription's payment. A plan
+	// with a trial needs no payment until the trial ends. Subscribing again with the same
 	// idempotency_key returns the first subscription.
 	CreateSubscription(context.Context, *CreateSubscriptionRequest) (*Subscription, error)
 	// GetSubscription returns a subscription.
 	GetSubscription(context.Context, *GetSubscriptionRequest) (*Subscription, error)
 	// ListSubscriptions lists subscriptions, newest first.
 	ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsResponse, error)
+	// PaySubscription asks for the payment of a period of a prepaid
+	// subscription, and returns the subscription with its payment: of the first
+	// period, when that was not paid yet, of the next one, which begins where the
+	// one before ends, or of another plan. It takes the place of the payment that
+	// the subscription waited for, which is canceled; when that one turns out to
+	// be paid, the subscription is returned as it then is, without another.
+	PaySubscription(context.Context, *PaySubscriptionRequest) (*Subscription, error)
 	// ChangeSubscription moves a subscription to another plan of the same
 	// currency, prorated as Stripe prorates. One that costs more takes effect
 	// once the difference is paid: until then the subscription has its old plan,
 	// and a client_secret to pay with. Changing again with the same
-	// idempotency_key returns the subscription without changing it twice.
+	// idempotency_key returns the subscription without changing it twice. A
+	// prepaid subscription changes with PaySubscription.
 	ChangeSubscription(context.Context, *ChangeSubscriptionRequest) (*Subscription, error)
 	// CancelSubscription cancels a subscription, at the end of its period or
 	// at once. Canceling a canceled subscription returns it.
 	CancelSubscription(context.Context, *CancelSubscriptionRequest) (*Subscription, error)
 	// ResumeSubscription undoes a cancellation at the end of the period,
-	// before the period ends.
+	// before the period ends. A prepaid subscription goes on with
+	// PaySubscription.
 	ResumeSubscription(context.Context, *ResumeSubscriptionRequest) (*Subscription, error)
 	// ListInvoices lists the invoices of a subscription, newest first.
 	ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error)
@@ -1028,6 +1061,9 @@ func (UnimplementedSubscriptionServiceServer) GetSubscription(context.Context, *
 }
 func (UnimplementedSubscriptionServiceServer) ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListSubscriptions not implemented")
+}
+func (UnimplementedSubscriptionServiceServer) PaySubscription(context.Context, *PaySubscriptionRequest) (*Subscription, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PaySubscription not implemented")
 }
 func (UnimplementedSubscriptionServiceServer) ChangeSubscription(context.Context, *ChangeSubscriptionRequest) (*Subscription, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ChangeSubscription not implemented")
@@ -1134,6 +1170,24 @@ func _SubscriptionService_ListSubscriptions_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SubscriptionService_PaySubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PaySubscriptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SubscriptionServiceServer).PaySubscription(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SubscriptionService_PaySubscription_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SubscriptionServiceServer).PaySubscription(ctx, req.(*PaySubscriptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SubscriptionService_ChangeSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ChangeSubscriptionRequest)
 	if err := dec(in); err != nil {
@@ -1228,6 +1282,10 @@ var SubscriptionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListSubscriptions",
 			Handler:    _SubscriptionService_ListSubscriptions_Handler,
+		},
+		{
+			MethodName: "PaySubscription",
+			Handler:    _SubscriptionService_PaySubscription_Handler,
 		},
 		{
 			MethodName: "ChangeSubscription",

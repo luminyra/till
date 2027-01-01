@@ -66,6 +66,7 @@ func RegisterSubscriptionServiceTrans(gw *rest.Gateway, impl SubscriptionService
 			rest.Unary("POST /v1/subscriptions", client.CreateSubscription, rest.Body("*")),
 			rest.Unary("GET /v1/subscriptions/{id}", client.GetSubscription),
 			rest.Unary("GET /v1/subscriptions", client.ListSubscriptions),
+			rest.Unary("POST /v1/subscriptions/{id}:pay", client.PaySubscription, rest.Body("*")),
 			rest.Unary("POST /v1/subscriptions/{id}:change", client.ChangeSubscription, rest.Body("*")),
 			rest.Unary("POST /v1/subscriptions/{id}:cancel", client.CancelSubscription, rest.Body("*")),
 			rest.Unary("POST /v1/subscriptions/{id}:resume", client.ResumeSubscription, rest.Body("*")),

@@ -66,6 +66,12 @@ export class TillClient {
     return this.#http.request('GET', `/v1/subscriptions`, input, { signal })
   }
 
+  paySubscription(input: Till.PaySubscriptionRequest, signal?: AbortSignal): Promise<Till.Subscription> {
+    checkIdempotencyKey(input.idempotencyKey)
+    const { id, ...rest } = input
+    return this.#http.request('POST', `/v1/subscriptions/${segment(id)}:pay`, rest, { signal })
+  }
+
   changeSubscription(input: Till.ChangeSubscriptionRequest, signal?: AbortSignal): Promise<Till.Subscription> {
     checkIdempotencyKey(input.idempotencyKey)
     const { id, ...rest } = input
@@ -226,6 +232,7 @@ export namespace Till {
     idempotencyKey: string
     successUrl?: string
     cancelUrl?: string
+    payerOpenid?: string
   }
 
   export interface Subscription {
@@ -249,6 +256,8 @@ export namespace Till {
     provider?: Provider
     manageUrl?: string
     appStoreOriginalTransactionId?: string
+    prepaid?: boolean
+    payment?: Payment
   }
 
   export interface GetSubscriptionRequest {
@@ -264,6 +273,16 @@ export namespace Till {
   export interface ListSubscriptionsResponse {
     subscriptions?: Subscription[]
     nextPageToken?: string
+  }
+
+  export interface PaySubscriptionRequest {
+    id: string
+    planId?: string
+    flow?: Flow
+    idempotencyKey: string
+    successUrl?: string
+    cancelUrl?: string
+    payerOpenid?: string
   }
 
   export interface ChangeSubscriptionRequest {
@@ -382,6 +401,8 @@ export namespace Till {
     trialDays?: number
     userSelectable?: boolean
     stripePriceId?: string
+    prepaid?: boolean
+    flows?: Flow[]
   }
 
   export type SubscriptionStatus = 'SUBSCRIPTION_STATUS_UNSPECIFIED' | 'SUBSCRIPTION_STATUS_PENDING' | 'SUBSCRIPTION_STATUS_INCOMPLETE' | 'SUBSCRIPTION_STATUS_TRIALING' | 'SUBSCRIPTION_STATUS_ACTIVE' | 'SUBSCRIPTION_STATUS_PAST_DUE' | 'SUBSCRIPTION_STATUS_UNPAID' | 'SUBSCRIPTION_STATUS_CANCELED' | 'SUBSCRIPTION_STATUS_INCOMPLETE_EXPIRED'

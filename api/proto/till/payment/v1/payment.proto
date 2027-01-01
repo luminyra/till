@@ -164,7 +164,8 @@ service CreditService {
 }
 
 // SubscriptionService bills customers again and again, through Stripe
-// Billing, for the plans each app offers. An app's backend subscribes any
+// Billing, for the plans each app offers, or has them pay each period with
+// Alipay or WeChat Pay, for the plans that are prepaid. An app's backend subscribes any
 // customer of the app to any of its plans; a signed-in user subscribes
 // themselves to the plans the app lets users choose, and reads, changes,
 // cancels and resumes their own subscriptions. Every paid invoice is a
@@ -183,8 +184,9 @@ service SubscriptionService {
 
   // CreateSubscription subscribes a customer to a plan and returns what
   // the client needs to pay the first invoice: a client_secret for Stripe
-  // Elements, or the URL of a Stripe Checkout page. A plan with a trial
-  // needs no payment until the trial ends. Subscribing again with the same
+  // Elements, or the URL of a Stripe Checkout page. For a prepaid plan, with
+  // a flow of Alipay or WeChat Pay, it is the subscription's payment. A plan
+  // with a trial needs no payment until the trial ends. Subscribing again with the same
   // idempotency_key returns the first subscription.
   rpc CreateSubscription(CreateSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {
@@ -206,11 +208,26 @@ service SubscriptionService {
     option (trans.v1.access) = {};
   }
 
+  // PaySubscription asks for the payment of a period of a prepaid
+  // subscription, and returns the subscription with its payment: of the first
+  // period, when that was not paid yet, of the next one, which begins where the
+  // one before ends, or of another plan. It takes the place of the payment that
+  // the subscription waited for, which is canceled; when that one turns out to
+  // be paid, the subscription is returned as it then is, without another.
+  rpc PaySubscription(PaySubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {
+      post: "/v1/subscriptions/{id}:pay"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
   // ChangeSubscription moves a subscription to another plan of the same
   // currency, prorated as Stripe prorates. One that costs more takes effect
   // once the difference is paid: until then the subscription has its old plan,
   // and a client_secret to pay with. Changing again with the same
-  // idempotency_key returns the subscription without changing it twice.
+  // idempotency_key returns the subscription without changing it twice. A
+  // prepaid subscription changes with PaySubscription.
   rpc ChangeSubscription(ChangeSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {
       post: "/v1/subscriptions/{id}:change"
@@ -230,7 +247,8 @@ service SubscriptionService {
   }
 
   // ResumeSubscription undoes a cancellation at the end of the period,
-  // before the period ends.
+  // before the period ends. A prepaid subscription goes on with
+  // PaySubscription.
   rpc ResumeSubscription(ResumeSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {
       post: "/v1/subscriptions/{id}:resume"
@@ -756,6 +774,12 @@ message Plan {
   // user_selectable is true when users may subscribe themselves to it.
   bool user_selectable = 8;
   string stripe_price_id = 9;
+  // prepaid is true for a plan that the customer pays period by period, with
+  // one of flows: nothing is charged by itself, and the subscription ends
+  // unless PaySubscription pays for the next period.
+  bool prepaid = 10;
+  // flows are those that CreateSubscription takes for the plan now.
+  repeated Flow flows = 11;
 }
 
 message ListPlansRequest {}
@@ -801,7 +825,8 @@ message Subscription {
   google.protobuf.Timestamp current_period_end = 8;
   google.protobuf.Timestamp trial_end = 9;
   // cancel_at_period_end is true when the subscription ends with its
-  // period, until ResumeSubscription.
+  // period, until ResumeSubscription, or, for a prepaid one, until the next
+  // period is paid.
   bool cancel_at_period_end = 10;
   google.protobuf.Timestamp cancel_time = 11;
   // client_secret confirms the payment of the latest open invoice, such as
@@ -824,6 +849,13 @@ message Subscription {
   // app_store_original_transaction_id is Apple's ID of a subscription made
   // in the App Store.
   string app_store_original_transaction_id = 20;
+  // prepaid is true when the customer pays it period by period, with Alipay or
+  // WeChat Pay, which took its last payment as provider. It ends at
+  // current_period_end unless PaySubscription pays for the next period before.
+  bool prepaid = 21;
+  // payment is the one that a prepaid subscription waits for, with what the
+  // customer pays it with, such as redirect_url or code_url.
+  Payment payment = 22;
 }
 
 message CreateSubscriptionRequest {
@@ -845,6 +877,30 @@ message CreateSubscriptionRequest {
   // Negative means no trial. Without it, the plan's trial is given once to a
   // customer.
   int32 trial_days = 9;
+  // client_ip and payer_openid are for the flows of WeChat Pay, as in
+  // CreatePaymentRequest.
+  string client_ip = 10;
+  string payer_openid = 11;
+}
+
+message PaySubscriptionRequest {
+  string id = 1;
+  // plan_id is the plan to pay for. Empty pays for the next period of the
+  // subscription's own; another plan takes its place as soon as it is paid,
+  // and costs less what is left of the period paid before.
+  string plan_id = 2;
+  // flow is one of Alipay's or WeChat Pay's. It need not be that of the
+  // payments before.
+  Flow flow = 3;
+  // idempotency_key names the request among those of the subscription, so that
+  // a retry returns the same payment. It is required.
+  string idempotency_key = 4;
+  // success_url, cancel_url, client_ip and payer_openid are as in
+  // CreatePaymentRequest.
+  string success_url = 5;
+  string cancel_url = 6;
+  string client_ip = 7;
+  string payer_openid = 8;
 }
 
 message GetSubscriptionRequest {

@@ -51,6 +51,11 @@ extension TillClient {
         return try await request("GET", "/v1/subscriptions", input)
     }
 
+    public func paySubscription(_ input: Till.PaySubscriptionRequest) async throws -> Till.Subscription {
+        try validateKey(input.idempotencyKey)
+        return try await request("POST", "/v1/subscriptions/\(segment(input.id)):pay", input, excluding: ["id"])
+    }
+
     public func changeSubscription(_ input: Till.ChangeSubscriptionRequest) async throws -> Till.Subscription {
         try validateKey(input.idempotencyKey)
         return try await request("POST", "/v1/subscriptions/\(segment(input.id)):change", input, excluding: ["id"])
@@ -417,6 +422,7 @@ extension Till {
         public var idempotencyKey: String
         public var successUrl: String?
         public var cancelUrl: String?
+        public var payerOpenid: String?
 
         public init(
             planId: String? = nil,
@@ -425,7 +431,8 @@ extension Till {
             metadata: [String: String]? = nil,
             idempotencyKey: String,
             successUrl: String? = nil,
-            cancelUrl: String? = nil
+            cancelUrl: String? = nil,
+            payerOpenid: String? = nil
         ) {
             self.planId = planId
             self.flow = flow
@@ -434,6 +441,7 @@ extension Till {
             self.idempotencyKey = idempotencyKey
             self.successUrl = successUrl
             self.cancelUrl = cancelUrl
+            self.payerOpenid = payerOpenid
         }
     }
 
@@ -458,6 +466,8 @@ extension Till {
         public var provider: Provider?
         public var manageUrl: String?
         public var appStoreOriginalTransactionId: String?
+        public var prepaid: Bool?
+        public var payment: Payment?
 
         public init(
             id: String? = nil,
@@ -479,7 +489,9 @@ extension Till {
             updateTime: String? = nil,
             provider: Provider? = nil,
             manageUrl: String? = nil,
-            appStoreOriginalTransactionId: String? = nil
+            appStoreOriginalTransactionId: String? = nil,
+            prepaid: Bool? = nil,
+            payment: Payment? = nil
         ) {
             self.id = id
             self.customerId = customerId
@@ -501,6 +513,8 @@ extension Till {
             self.provider = provider
             self.manageUrl = manageUrl
             self.appStoreOriginalTransactionId = appStoreOriginalTransactionId
+            self.prepaid = prepaid
+            self.payment = payment
         }
     }
 
@@ -540,6 +554,34 @@ extension Till {
         ) {
             self.subscriptions = subscriptions
             self.nextPageToken = nextPageToken
+        }
+    }
+
+    public struct PaySubscriptionRequest: Codable, Sendable {
+        public var id: String
+        public var planId: String?
+        public var flow: Flow?
+        public var idempotencyKey: String
+        public var successUrl: String?
+        public var cancelUrl: String?
+        public var payerOpenid: String?
+
+        public init(
+            id: String,
+            planId: String? = nil,
+            flow: Flow? = nil,
+            idempotencyKey: String,
+            successUrl: String? = nil,
+            cancelUrl: String? = nil,
+            payerOpenid: String? = nil
+        ) {
+            self.id = id
+            self.planId = planId
+            self.flow = flow
+            self.idempotencyKey = idempotencyKey
+            self.successUrl = successUrl
+            self.cancelUrl = cancelUrl
+            self.payerOpenid = payerOpenid
         }
     }
 
@@ -971,6 +1013,8 @@ extension Till {
         public var trialDays: Int32?
         public var userSelectable: Bool?
         public var stripePriceId: String?
+        public var prepaid: Bool?
+        public var flows: [Flow]?
 
         public init(
             id: String? = nil,
@@ -981,7 +1025,9 @@ extension Till {
             intervalCount: Int32? = nil,
             trialDays: Int32? = nil,
             userSelectable: Bool? = nil,
-            stripePriceId: String? = nil
+            stripePriceId: String? = nil,
+            prepaid: Bool? = nil,
+            flows: [Flow]? = nil
         ) {
             self.id = id
             self.name = name
@@ -992,6 +1038,8 @@ extension Till {
             self.trialDays = trialDays
             self.userSelectable = userSelectable
             self.stripePriceId = stripePriceId
+            self.prepaid = prepaid
+            self.flows = flows
         }
     }
 

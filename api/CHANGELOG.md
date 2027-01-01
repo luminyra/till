@@ -2,13 +2,33 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+Released as `api/v0.8.0`.
+
 ### Added
 
-- `CreditService.SettleSpend`: end a held spend by what was used. An `amount` of 0 returns the whole hold, where `CaptureSpend` takes it all, and leaving `amount` out is refused. It needs a till that has it; an older one answers `Unimplemented` and changes nothing.
+- `SubscriptionService.PaySubscription`: ask for the payment of a period of a prepaid subscription. `Plan.prepaid` and `flows`, `Subscription.prepaid` and `payment`, and `CreateSubscriptionRequest.client_ip` and `payer_openid`.
 
 ### Changed
 
 - The comments say when `ChangeSubscription` takes effect, and that a plan's trial is given once.
+
+## [0.7.1] - 2026-12-29
+
+Released as `api/v0.7.1`.
+
+### Changed
+
+- Requires the latest Luminyra releases.
+
+## [0.7.0] - 2026-12-27
+
+Released as `api/v0.7.0`.
+
+### Added
+
+- `CreditService.SettleSpend`: end a held spend by what was used. An `amount` of 0 returns the whole hold, where `CaptureSpend` takes it all, and leaving `amount` out is refused. It needs a till that has it; an older one answers `Unimplemented` and changes nothing.
 
 ## [0.6.0] - 2026-12-24
 
