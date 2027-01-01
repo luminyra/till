@@ -361,7 +361,7 @@ Each event is staged in the transaction of the change it tells of, and carries t
 
 ## Reconciliation
 
-Every day at `reconciliation.at` (UTC), till reconciles the previous `reconciliation.days` days of Stripe's balance transactions:
+Every day at a time in UTC, `03:00` by default, till reconciles the days before, 3 by default, of Stripe's balance transactions. Both are [set in the console](#rules), or else by `reconciliation.at` and `reconciliation.days`. Each date has one run, on one replica, however the time is changed:
 
 - charges are matched to payments, and a payment whose webhook was lost is settled from its charge; an invoice's charge is matched to its subscription payment the same way;
 - late fees are posted; `fee_mismatch`, `amount_mismatch`, `status_mismatch` and `currency_conversion` are reported;
@@ -384,7 +384,7 @@ Every transfer has the ID of the payment, refund or movement it is about, and `b
 
 | Problem | Meaning |
 | --- | --- |
-| `bill_unavailable` | The bill is not made yet, could not be fetched, or is empty though till took payments or refunded that day. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep `reconciliation.at` at `02:00` UTC or later. |
+| `bill_unavailable` | The bill is not made yet, could not be fetched, or is empty though till took payments or refunded that day. WeChat Pay makes bills after 10:00 in China and Alipay by about 9:00, so keep the time at `02:00` UTC or later. |
 | `bill_invalid` | The bill could not be proved or read, as when the merchant account still has WeChat Pay's old format; nothing of it was posted. |
 | `provider_unusable` | The settings of the provider could not be used, as after the key of `[secrets]` was lost, so that nothing of the day was compared with it. Enter them again. |
 | `refund_unsettled` | A refund in the bill has not settled yet, and its fee waits; or one made in the console could not be read from the provider, or may be one already recorded, and is not recorded yet. |
@@ -404,7 +404,7 @@ A refund that someone makes in the provider's console, not through till, reaches
 - Alipay's bill may have no number for a refund. The first of a payment is recorded under the payment's ID; till cannot tell others from it, so they are reported as `repeated_in_bill` and not recorded.
 - A closed WeChat Pay refund moved no money and is not recorded.
 
-The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid`, `refund_unsettled` or `provider_unusable` again, beyond `reconciliation.days`, for 85 days, and those of days since the first reconciled that were left out, as when till was down: the providers keep them for about three months.
+The daily job reads the bills of a day with `bill_unavailable`, `bill_invalid`, `refund_unsettled` or `provider_unusable` again, beyond the days that each run takes, for 85 days, and those of days since the first reconciled that were left out, as when till was down: the providers keep them for about three months.
 
 ### Running a day
 
@@ -426,6 +426,7 @@ Running a day again posts nothing twice. `GET /reconciliations` on the internal 
 | Audit log | Who changed what, when, why and with what outcome. |
 | Apps | Which apps of ward till serves, with their plans, packs, webhook, top-ups and backend keys. |
 | Payment providers | The merchant account of each, its keys and their versions, and the address it posts to. |
+| Payment rules | The currencies of new payments, and when the daily reconciliation runs, of how many days. |
 
 Operators sign in at [ward](https://github.com/luminyra/ward) by OpenID Connect with Deck's operator app. Name that app in till's configuration.
 
@@ -435,7 +436,7 @@ console_app = "pay-console"                             # its ID in ward; not an
 # cors_origins = ["https://deck.example.com"]           # for direct cross-origin API calls
 ```
 
-The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles`, `settings_roles` or `viewer_roles`. Refunds, grants and cancellations need one of `admin_roles`, and changes of the providers, the apps and what they sell one of `settings_roles`; neither includes the other, so give both to who does both. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
+The admin API that the console calls is JSON over HTTP on `admin.addr`, apart from the API of the apps: a till key, an identity header or the token of an app's user opens nothing there. Every call needs an unexpired access token that ward issued to a person, not a machine, for `console_app`, with one of `admin_roles`, `settings_roles` or `viewer_roles`. Refunds, grants and cancellations need one of `admin_roles`, and changes of the providers, the apps, what they sell and the rules one of `settings_roles`; neither includes the other, so give both to who does both. A role taken away counts once the access token, which ward issues for minutes, is renewed. Its shapes serve this console and may change with it; the apps' API is for programs.
 
 Deck uses these admin endpoints to set up an existing Ward app in Till. The payment settings and their existing `/v1/apps` routes stay available.
 
@@ -457,7 +458,7 @@ Set `TILL_SERVER` on [Deck](https://github.com/luminyra/deck#deploy) to the admi
 
 ## Setting till up
 
-The payment providers, the apps, and the plans and packs they sell are in the database and changed in the console. A change holds for every replica within about a second, without a restart. What is under way ends with the settings it began with.
+The payment providers, the apps, the plans and packs they sell, and the [rules](#rules) are in the database and changed in the console. A change holds for every replica within about a second, without a restart. What is under way ends with the settings it began with.
 
 - **Secrets** are sealed with the key of `[secrets]` before they are stored, together with the settings beside them: who can only write to the database cannot have them sent to another address. They can be replaced but not read back: the console shows how one ends. The keys and signing secrets that till makes are shown once.
 - **Checked first.** Before the settings of a provider are saved, till asks the provider whose account they are of and whether real money moves, without a transaction. What the provider does not take is not saved. WeChat Pay gives no way to check the APIv3 key.
@@ -471,6 +472,19 @@ The payment providers, the apps, and the plans and packs they sell are in the da
 - **The key of a backend can do all that the backend may,** refunds and grants of credit among them. Who has `till.settings` can make one, and so can refund and grant credit without `till.admin`: give the role to those whom you trust with that, and look at `key.create` in the audit log.
 - **Broken settings** concern their provider or app alone, which goes on with those from before; the console says so. After a start there are none from before: then a provider's payments and refunds wait, and an app is not served and its events wait, until its settings are saved again.
 - **The key of `[secrets]`.** Rotate it by putting the old key under `secrets.previous` by its ID, setting the new one with another `key_id`, and restarting: till seals everything again at the start, after which the old key can go. Lost, the providers' keys have to be entered again; nothing else is lost.
+
+### Rules
+
+The currencies that new payments may be made in, the time of the daily reconciliation and the days it takes hold for the till as a whole: its apps share one ledger and one account at each provider, and a reconciliation is of that account. An app narrows by itself what its users may top up in.
+
+| Request | Result |
+| --- | --- |
+| `GET /v1/rules` | What operators set as `currencies`, `reconcile_at` and `reconcile_days`, where `null` follows the configuration file; the rules `in_force`, those `configured`, what `uses` a currency now, the `next_reconcile_time` and the `revision`. Any console role may read it. |
+| `PUT /v1/rules` with `{"revision":0,"currencies":["USD"],"reconcile_at":"04:00","reconcile_days":3}` | Replaces all three. Requires a settings role. `TILL_SETTINGS_CHANGED` once the rules have another revision. |
+
+- **Not set,** a rule follows the configuration file, also when that changes. An empty list of currencies is not that: it takes every currency.
+- **A currency taken off** is so for new payments alone. Payments that were begun in it can still be paid, and their notifications, refunds, invoices, reconciliation and ledger go on. While a plan or pack on sale, the top-ups of an app or a provider that is on still needs the currency, it cannot be taken off (`TILL_IN_USE`).
+- **Another time** never leaves a day out or runs it twice, with any number of replicas. Moved later than now on a day that had its run, it holds from the next day. Moved back past now on a day that had none, that day's run starts within a minute.
 
 `till import OLD.toml -config till.toml` moves the providers and apps of a configuration file from before they were in the database, once. It says what it would move; `-yes` does it. Payments that are recorded already have to be known to the account that the keys are of: otherwise it writes nothing. A key at ward that starts with `sk_` is left out, and the import says so: enter one that only reads, `rk_`, in the console.
 
@@ -525,14 +539,14 @@ TOML from `-config` or `TILL_CONFIG`, then `TILL_` variables such as `TILL_SECRE
 | `ward.events.enabled`, `nats.url`, `stream`, `subject_prefix`, `group` | off, `nats://127.0.0.1:4222`, `WARD_EVENTS`, `ward.events`, `till` | Hear of [deleted customers](#deleted-customers) over NATS: ward's stream and its `nats.subject_prefix`, and the durable consumer that till's replicas share. NATS and the stream may come after till. |
 | `ward.origin` | `auth.issuer` | ward's HTTP address, where till asks what its apps are, checks their keys and, with [`till customer close`](#deleted-customers), who was deleted. |
 | `ward.webhook.path`, `secrets`, `app_secrets` | `/hooks/ward`, , | Hear of them by ward's webhook, on the internal listener: the `whsec_` secrets of webhooks that take the events of every app, and those of each app's own, by its ID. Without a secret the path is not served. Subscribe it to `user.deleted` and `machine.deleted`. |
-| `payments.currencies` | any | Currencies payments may be made in; with Alipay or WeChat Pay, CNY among them. |
+| `payments.currencies` | any | Currencies payments may be made in, until [set in the console](#rules); with Alipay or WeChat Pay, CNY among them. |
 | `payments.trade_timeout` | `2h` | How long an Alipay or WeChat Pay trade may be paid. |
 | `admin.console_app` | | The ID in ward of the [web console](#the-web-console)'s app, not one that till serves. Turns the admin API on; needs `auth.issuer`. |
 | `admin.admin_roles`, `settings_roles`, `viewer_roles` | `["till.admin"]`, `["till.settings"]`, `["till.viewer"]` | The roles in that app that may refund, grant and cancel; that may change the providers, the apps and what they sell; and that may only read. |
 | `admin.addr`, `cors_origins` | `:8081`, | The admin API's listener, and the origins the console is served from. |
 | `payments.poll_interval`, `poll_after`, `abandon_after` | `1m`, `10m`, `72h` | The poller. |
 | `payments.hold_timeout` | `1h` | Default lifetime of a credit hold. |
-| `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation, in UTC. |
+| `reconciliation.at`, `days`, `disabled` | `03:00`, `3` | The daily reconciliation, in UTC. The time and the days hold until [set in the console](#rules). |
 | `database.url` | | PostgreSQL. |
 | `events.enabled`, `nats.url`, `subject_prefix`, `stream` | off, , `till.events`, `TILL_EVENTS` | Events to NATS. |
 | `webhooks.timeout`, `lifetime` | `15s`, `72h` | Delivery of the apps' webhooks. |

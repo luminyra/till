@@ -75,4 +75,6 @@ func TestRoutes(t *testing.T) {
 	check("PUT /v1/apps/app/packs/id", result(c.SavePack(ctx, operatorToken, "app", "id", admin.PackSettings{})))
 	check("DELETE /v1/apps/app/packs/id", c.DeletePack(ctx, operatorToken, "app", "id"))
 	check("GET /v1/apps/app/prices", result(c.CheckPrices(ctx, operatorToken, "app")))
+	check("GET /v1/rules", result(c.Rules(ctx, operatorToken)))
+	check("PUT /v1/rules", result(c.UpdateRules(ctx, operatorToken, admin.UpdateRulesRequest{})))
 }

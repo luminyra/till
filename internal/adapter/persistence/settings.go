@@ -55,7 +55,10 @@ func (s *Store) Everything(ctx context.Context) (settings.Everything, error) {
 		if out.Plans, err = s.plans(ctx); err != nil {
 			return err
 		}
-		out.Packs, err = s.packs(ctx)
+		if out.Packs, err = s.packs(ctx); err != nil {
+			return err
+		}
+		out.Rules, err = s.rules(ctx)
 		return err
 	})
 	return out, errs.Wrap(err, "till: read settings")

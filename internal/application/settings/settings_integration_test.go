@@ -47,6 +47,8 @@ type env struct {
 	keys   *safe.Keyring
 	logs   *bytes.Buffer
 	now    time.Time
+	// defaults are the rules of the configuration file.
+	defaults domain.Rules
 }
 
 func ring(t *testing.T, c safe.Config) *safe.Keyring {
@@ -91,8 +93,8 @@ func (e *env) with(keys *safe.Keyring) {
 	}
 	logger := slog.New(slog.NewTextHandler(e.logs, nil))
 	e.keys = keys
-	e.live = live.New(live.Config{Source: e.store, Secrets: keys, Providers: known, ConsoleApp: "console", Logger: logger, Now: func() time.Time { return e.now }})
-	e.set = &settings.Service{Store: e.store, Secrets: keys, Providers: known.Settings(), ConsoleApp: "console", Changed: e.live.Changed, Audit: audit,
+	e.live = live.New(live.Config{Source: e.store, Secrets: keys, Providers: known, ConsoleApp: "console", Defaults: e.defaults, Logger: logger, Now: func() time.Time { return e.now }})
+	e.set = &settings.Service{Store: e.store, Secrets: keys, Providers: known.Settings(), ConsoleApp: "console", Defaults: e.defaults, Changed: e.live.Changed, Audit: audit,
 		Logger: logger, Now: func() time.Time { return e.now }}
 	if err := e.live.Refresh(e.ctx); err != nil {
 		e.t.Fatal(err)

@@ -18,8 +18,7 @@ import (
 )
 
 var (
-	hookPath  = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
-	atPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+	hookPath = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
 )
 
 // internalPaths are what the internal listener serves of its own.
@@ -198,10 +197,10 @@ func (r Reconciliation) validate() error {
 		return nil
 	}
 	var p veto.Collector
-	if !atPattern.MatchString(r.At) {
+	if !domain.ValidClock(r.At) {
 		p.Addf("at", "must be hh:mm")
 	}
-	if r.Days < 1 || r.Days > 31 {
+	if r.Days < domain.MinReconcileDays || r.Days > domain.MaxReconcileDays {
 		p.Addf("days", "must be 1 to 31")
 	}
 	return p.Err()

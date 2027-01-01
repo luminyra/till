@@ -62,8 +62,8 @@ func newSetup(cfg Config, db *cask.DB, id *workload.Identity, t tools) (*setup, 
 	}
 	st := persistence.New(db)
 	s := &setup{keys: keys, store: st}
-	s.live = live.New(live.Config{Source: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Logger: t.logger, Now: t.now})
-	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known.Settings(), ConsoleApp: cfg.Admin.ConsoleApp, Currencies: cfg.currencies(),
+	s.live = live.New(live.Config{Source: st, Secrets: keys, Providers: known, ConsoleApp: cfg.Admin.ConsoleApp, Defaults: cfg.rules(), Logger: t.logger, Now: t.now})
+	s.settings = &settings.Service{Store: st, Secrets: keys, Providers: known.Settings(), ConsoleApp: cfg.Admin.ConsoleApp, Defaults: cfg.rules(),
 		Changed: s.live.Changed, Layers: t.layers, Audit: t.audit, Logger: t.logger, Now: t.now}
 	if at := cfg.ward(); at != "" {
 		directory := &apps.Directory{URL: at}

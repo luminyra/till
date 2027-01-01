@@ -142,6 +142,12 @@ type Store interface {
 	ReconciledDays(ctx context.Context, before time.Time, limit int) ([]ReconciledDay, error)
 	ReconciledDay(ctx context.Context, day time.Time) (ReconciledDay, error)
 	LockReconcile(ctx context.Context, day time.Time) error
+	// TakeReconcile takes on the daily reconciliation of a date that is due, and
+	// reports whether the caller runs it, as one alone does. Without a record,
+	// first is noted as the last date that was taken on.
+	TakeReconcile(ctx context.Context, day, first time.Time, due bool) (bool, error)
+	// ReconcileTaken returns the last date that was taken on, zero for none.
+	ReconcileTaken(ctx context.Context) (time.Time, error)
 }
 
 // PaymentQuery selects payments to list.

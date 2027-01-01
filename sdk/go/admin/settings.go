@@ -136,3 +136,14 @@ type PriceList struct {
 func (c *Client) CheckPrices(ctx context.Context, token, app string) (PriceList, error) {
 	return call[PriceList](ctx, c, token, "GET", "apps/"+segment(app)+"/prices", nil, nil)
 }
+
+// Rules returns what holds for the till as a whole.
+func (c *Client) Rules(ctx context.Context, token string) (Rules, error) {
+	return call[Rules](ctx, c, token, "GET", "rules", nil, nil)
+}
+
+// UpdateRules replaces the rules. A currency that something still sells in cannot
+// be left out.
+func (c *Client) UpdateRules(ctx context.Context, token string, in UpdateRulesRequest) (Rules, error) {
+	return call[Rules](ctx, c, token, "PUT", "rules", nil, in)
+}

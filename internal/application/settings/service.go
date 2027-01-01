@@ -36,8 +36,9 @@ type Service struct {
 	// ConsoleApp is the app that operators sign in to. till does not serve it:
 	// its backend could make its users operators.
 	ConsoleApp string
-	// Currencies are those payments may be made in; empty is any.
-	Currencies []string
+	// Defaults are the rules of the configuration file, in force where operators
+	// set none.
+	Defaults domain.Rules
 	// Changed, when set, is called after each committed change.
 	Changed func(ctx context.Context)
 	// Layers are the outermost layers of every command, such as otelwrit's
@@ -141,12 +142,14 @@ const (
 	ActionDeletePlan       = "plan.delete"
 	ActionSavePack         = "pack.update"
 	ActionDeletePack       = "pack.delete"
+	ActionUpdateRules      = "rules.update"
 
 	ResourceProvider = "provider"
 	ResourceApp      = "app"
 	ResourceKey      = "key"
 	ResourcePlan     = "plan"
 	ResourcePack     = "pack"
+	ResourceRules    = "rules"
 )
 
 // record writes a change to the audit trail in the transaction of ctx. attrs

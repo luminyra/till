@@ -27,7 +27,8 @@ for {
   refund or grant. An accepted run can still be in progress. Read
   `Reconciliation` again to see its result.
 * Setup covers provider configuration and rollback, onboarding, app settings,
-  Ward keys, webhook rotation, backend keys, plans and packs. Keep returned
+  Ward keys, webhook rotation, backend keys, plans, packs
+  and the rules of the till. Keep returned
   secrets in backend secret storage. Pass the current revision where required.
   On conflict, reload and review the proposed change before resubmitting.
 

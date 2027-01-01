@@ -15,7 +15,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/luminyra/book"
@@ -391,7 +390,7 @@ func webhookHandlers(set *live.Settings, svc *payments.Service, logger *slog.Log
 
 func serviceConfig(cfg Config) payments.Config {
 	return payments.Config{
-		Currencies: cfg.currencies(), PollAfter: cfg.Payments.PollAfter,
+		PollAfter:    cfg.Payments.PollAfter,
 		AbandonAfter: cfg.Payments.AbandonAfter, HoldTimeout: cfg.Payments.HoldTimeout, TradeTimeout: cfg.Payments.TradeTimeout,
 	}
 }
@@ -429,7 +428,7 @@ func adminHandler(cfg Config, id *workload.Identity, svc *payments.Service, set 
 	}
 	s := &admin.Server{
 		AdminRoles: cfg.Admin.AdminRoles, SettingsRoles: cfg.Admin.SettingsRoles, ViewerRoles: cfg.Admin.ViewerRoles, CORSOrigins: cfg.Admin.CORSOrigins,
-		Currencies: cfg.currencies(), Live: set.live, Settings: set.settings,
+		Defaults: cfg.rules(), ReconcileOff: cfg.Reconciliation.Disabled, Live: set.live, Settings: set.settings,
 		Service: svc, Verifier: v, Logger: logger,
 	}
 	return trans.TrustProxies(cfg.HTTP.TrustedProxies...)(s.Handler()), nil
@@ -473,35 +472,8 @@ func jobs(cfg Config, svc *payments.Service, now func() time.Time, logger *slog.
 		},
 	}
 	if !cfg.Reconciliation.Disabled {
-		hour, _ := strconv.Atoi(cfg.Reconciliation.At[:2])
-		minute, _ := strconv.Atoi(cfg.Reconciliation.At[3:])
-		list = append(list, tick.Job{
-			Name: "till.reconcile", Schedule: tick.Daily(hour, minute), Timeout: time.Hour,
-			Run: func(ctx context.Context) error {
-				today := now().UTC()
-				// Days left out or whose bills were late or refused, then the latest,
-				// from the oldest on, as a later bill settles an earlier.
-				days, err := svc.LateDays(ctx, today.AddDate(0, 0, -cfg.Reconciliation.Days))
-				errs := []error{err}
-				for d := cfg.Reconciliation.Days; d >= 1; d-- {
-					days = append(days, today.AddDate(0, 0, -d))
-				}
-				for _, day := range days {
-					r, err := svc.Reconcile(ctx, day)
-					if err != nil {
-						errs = append(errs, fmt.Errorf("%s: %w", day.Format(time.DateOnly), err))
-						continue
-					}
-					level := slog.LevelInfo
-					if r.Status != payments.ReconciledOK {
-						level = slog.LevelWarn
-					}
-					logger.Log(ctx, level, "reconciled", slog.String("day", day.Format(time.DateOnly)),
-						slog.String("status", r.Status), slog.Int("transactions", r.Transactions), slog.Int("problems", len(r.Problems)))
-				}
-				return errors.Join(errs...)
-			},
-		})
+		// Every minute, since operators may change the time. One date has one run.
+		list = append(list, tick.Job{Name: "till.reconcile", Schedule: tick.Every(time.Minute), Timeout: time.Hour, Run: svc.ReconcileDaily})
 	}
 	return list
 }

@@ -75,6 +75,11 @@ func (h saveChannelHandler) Handle(ctx context.Context, cmd SaveChannelCommand) 
 		if now.Revision != c.Revision {
 			return nil, domain.ErrSettingsChanged
 		}
+		if c.Enabled && !now.Enabled {
+			if err := h.s.opens(all, c.Provider); err != nil {
+				return nil, err
+			}
+		}
 		next, err := h.s.apply(c, now)
 		if err != nil {
 			return nil, Public(err)
@@ -355,6 +360,11 @@ func (h switchChannelHandler) Handle(ctx context.Context, c SwitchChannelCommand
 		}
 		if now.Enabled == c.Enabled {
 			return nil, nil
+		}
+		if c.Enabled {
+			if err := h.s.opens(all, c.Provider); err != nil {
+				return nil, err
+			}
 		}
 		return h.s.turn(c.Operator, now.Channel, c.Enabled), nil
 	})

@@ -119,17 +119,49 @@ var endpoints = []struct {
 	{"GET", "/v1/disputes", false}, {"GET", "/v1/reconciliations", false}, {"GET", "/v1/reconciliations/2026-12-01", false},
 	{"POST", "/v1/reconciliations/2026-12-01/runs", true}, {"GET", "/v1/ledger/accounts", false}, {"GET", "/v1/ledger/entries", false},
 	{"GET", "/v1/audit", false}, {"GET", "/v1/nothing", false},
-	{"GET", "/v1/providers", false}, {"GET", "/v1/providers/stripe/versions", false}, {"GET", "/v1/apps", false}, {"GET", "/v1/apps/shop", false},
+	{"GET", "/v1/rules", false}, {"GET", "/v1/providers", false}, {"GET", "/v1/providers/stripe/versions", false}, {"GET", "/v1/apps", false}, {"GET", "/v1/apps/shop", false},
 	{"GET", "/v1/apps/shop/prices", false}, {"GET", "/v1/admin/apps", false},
 }
 
 // Every endpoint that changes what is set up, for which refunding is no right.
 var setUps = []struct{ method, path string }{
 	{"POST", "/v1/admin/apps"}, {"POST", "/v1/admin/apps/shop:setWardKey"},
-	{"PUT", "/v1/providers/stripe"}, {"DELETE", "/v1/providers/stripe"}, {"POST", "/v1/providers/stripe/switch"},
+	{"PUT", "/v1/rules"}, {"PUT", "/v1/providers/stripe"}, {"DELETE", "/v1/providers/stripe"}, {"POST", "/v1/providers/stripe/switch"},
 	{"POST", "/v1/providers/stripe/versions/1/restore"}, {"POST", "/v1/apps"}, {"PUT", "/v1/apps/shop"}, {"DELETE", "/v1/apps/shop"},
 	{"PUT", "/v1/apps/shop/ward-key"}, {"POST", "/v1/apps/shop/webhook-secret"}, {"POST", "/v1/apps/shop/keys"}, {"DELETE", "/v1/apps/shop/keys/x"},
 	{"PUT", "/v1/apps/shop/plans/pro"}, {"DELETE", "/v1/apps/shop/plans/pro"}, {"PUT", "/v1/apps/shop/packs/pts-100"}, {"DELETE", "/v1/apps/shop/packs/pts-100"},
+}
+
+// The rules of the till follow the configuration file until an operator sets them.
+func TestRulesOfTheTill(t *testing.T) {
+	a := start(t)
+	viewer, sue := a.operator("vic", consoleApp, "till.viewer"), a.operator("sue", consoleApp, "till.settings")
+	r := a.console(http.MethodGet, "/v1/rules", viewer, nil)
+	if b := r.ok(); b["revision"] != 0.0 || b["currencies"] != nil || b["reconcile_at"] != nil || b["reconcile_days"] != nil ||
+		!maps.EqualFunc(b["in_force"].(map[string]any), b["configured"].(map[string]any), func(x, y any) bool { return fmt.Sprint(x) == fmt.Sprint(y) }) ||
+		b["in_force"].(map[string]any)["reconcile_at"] != "03:00" || b["in_force"].(map[string]any)["reconcile_days"] != 3.0 || b["update_time"] != nil {
+		t.Fatalf("%s", r.raw)
+	}
+	if uses := r.list("uses"); len(uses) == 0 || uses[0]["currency"] != "USD" {
+		t.Fatalf("%s", r.raw)
+	}
+	save := func(body map[string]any) answer { return a.console(http.MethodPut, "/v1/rules", sue, body) }
+	if x := save(map[string]any{"revision": 0, "currencies": []string{"EUR"}}).want(http.StatusConflict, "TILL_IN_USE"); x.body["field"] != "currencies" {
+		t.Fatalf("%s", x.raw)
+	}
+	if x := save(map[string]any{"revision": 0, "reconcile_days": 32}).want(http.StatusBadRequest, "TILL_INVALID_ARGUMENT"); x.body["field"] != "reconcile_days" {
+		t.Fatalf("%s", x.raw)
+	}
+	saved := save(map[string]any{"revision": 0, "currencies": []string{"usd", "eur"}, "reconcile_at": "04:30"})
+	if b := saved.ok(); b["revision"] != 1.0 || b["reconcile_at"] != "04:30" || b["reconcile_days"] != nil || b["updated_by"] != "sue-name" ||
+		b["in_force"].(map[string]any)["reconcile_days"] != 3.0 {
+		t.Fatalf("%s", saved.raw)
+	}
+	save(map[string]any{"revision": 0}).want(http.StatusConflict, "TILL_SETTINGS_CHANGED")
+	if _, err := a.payments.CreatePayment(backend(t.Context()), &paymentv1.CreatePaymentRequest{CustomerId: "alice", Purpose: paymentv1.Purpose_PURPOSE_ORDER,
+		Amount: 4200, Currency: "gbp", IdempotencyKey: "pounds"}); err == nil {
+		t.Fatal("a payment in a currency that is not taken")
+	}
 }
 
 // TestAppProvisioning uses the same Ward applications and settings on both admin routes.

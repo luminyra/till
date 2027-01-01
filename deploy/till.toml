@@ -41,6 +41,8 @@ cors_origins = ["https://pay-console.example.com"]  # Deck origin for direct API
 [http]
 public_url = "https://pay.example.com"
 
+# The currencies, and the time and days of the reconciliation, hold until operators
+# set others in the console.
 [payments]
 currencies = ["usd", "eur"]  # add "cny" with Alipay or WeChat Pay
 

@@ -168,7 +168,7 @@ func (s *Service) saveApp(op Operator, a App, action string, attrs map[string]an
 func (s *Service) checkApp(ctx context.Context, x *AppSettings, a App, all Everything) error {
 	for i, c := range x.TopUpCurrencies {
 		x.TopUpCurrencies[i] = strings.ToUpper(strings.TrimSpace(c))
-		if err := s.currency("top_up_currencies", x.TopUpCurrencies[i]); err != nil {
+		if err := s.currency(all, "top_up_currencies", x.TopUpCurrencies[i]); err != nil {
 			return err
 		}
 	}
@@ -269,12 +269,12 @@ func webhookURL(s string) bool {
 }
 
 // currency checks a currency that payments are made in.
-func (s *Service) currency(field, c string) error {
-	switch {
+func (s *Service) currency(all Everything, field, c string) error {
+	switch r := all.Rules.Over(s.Defaults); {
 	case !domain.ValidCurrency(c):
 		return domain.InvalidField(field, "A currency is three letters, such as USD.")
-	case len(s.Currencies) > 0 && !slices.Contains(s.Currencies, c):
-		return domain.InvalidField(field, "This till takes payments in "+strings.Join(s.Currencies, ", ")+" only.")
+	case !r.Takes(c):
+		return only(field, r)
 	}
 	return nil
 }

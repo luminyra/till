@@ -39,6 +39,8 @@ type commands struct {
 	savePack   writ.Command[SavePackCommand, struct{}]
 	deletePack writ.Command[DeletePackCommand, struct{}]
 
+	updateRules writ.Command[UpdateRulesCommand, struct{}]
+
 	importSettings writ.Command[ImportCommand, map[domain.Provider]domain.ProviderAccount]
 	deleteTestData writ.Command[DeleteTestDataCommand, map[string]int64]
 }
@@ -220,6 +222,8 @@ func (s *Service) commands() *commands {
 			deletePlan: writ.NewCommand("settings.DeletePlan", deletePlanHandler{s}, layers...),
 			savePack:   writ.NewCommand("settings.SavePack", savePackHandler{s}, layers...),
 			deletePack: writ.NewCommand("settings.DeletePack", deletePackHandler{s}, layers...),
+
+			updateRules: writ.NewCommand("settings.UpdateRules", updateRulesHandler{s}, layers...),
 
 			importSettings: writ.NewCommand("settings.Import", importHandler{s}, layers...),
 			deleteTestData: writ.NewCommand("settings.DeleteTestData", deleteTestDataHandler{s}, layers...),

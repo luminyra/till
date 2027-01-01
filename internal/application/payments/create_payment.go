@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/luminyra/till/internal/domain"
-	"slices"
 	"time"
 )
 
@@ -88,7 +87,7 @@ func (h createPayment) allowed(ctx context.Context, c Caller, r *domain.PaymentR
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if len(s.cfg.Currencies) > 0 && !slices.Contains(s.cfg.Currencies, r.Currency) {
+	if !s.use(ctx).Rules.Takes(r.Currency) {
 		return domain.Fail(domain.ErrInvalid, "till does not take payments in "+r.Currency+".", "currency %s", r.Currency)
 	}
 	if err := s.available(ctx, c.App, r.Flow); err != nil {

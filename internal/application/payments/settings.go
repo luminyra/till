@@ -38,6 +38,8 @@ type Settings struct {
 	Accounts map[domain.Provider]domain.ProviderAccount
 	// Versions are those of the settings that the providers are called with.
 	Versions map[domain.Provider]int
+	// Rules hold for the till as a whole.
+	Rules domain.Rules
 }
 
 // Fixed returns settings that never change, for Deps.Settings.

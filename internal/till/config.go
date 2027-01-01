@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/till/internal/domain"
 )
 
 // Config is till's configuration, read from a TOML file and TILL_
@@ -158,9 +159,15 @@ func (c *Config) currencies() []string {
 	return out
 }
 
+// rules returns those that hold where operators set none.
+func (c *Config) rules() domain.Rules {
+	return domain.Rules{Currencies: c.currencies(), ReconcileAt: c.Reconciliation.At, ReconcileDays: c.Reconciliation.Days}
+}
+
 // Payments tunes payments.
 type Payments struct {
-	// Currencies payments may be made in; empty takes any.
+	// Currencies payments may be made in until operators set others in the
+	// console; empty takes any.
 	Currencies []string `toml:"currencies" env:"CURRENCIES"`
 	// PollInterval is how often till looks for payments and refunds that
 	// no webhook settled within PollAfter, and asks Stripe.
@@ -183,7 +190,7 @@ type Payments struct {
 type Reconciliation struct {
 	Disabled bool `toml:"disabled" env:"DISABLED"`
 	// At is the time of day, UTC, hh:mm, when the previous days are
-	// reconciled.
+	// reconciled, and Days how many, until operators set others in the console.
 	At string `toml:"at" env:"AT" default:"03:00"`
 	// Days are how many previous days each run reconciles again, so that
 	// late transactions are caught.

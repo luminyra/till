@@ -256,6 +256,7 @@ type Everything struct {
 	Keys     []Key
 	Plans    []Plan
 	Packs    []Pack
+	Rules    Rules
 }
 
 // Store keeps the settings. All of its writes happen in a transaction that
@@ -268,6 +269,9 @@ type Store interface {
 	SettingsRevision(ctx context.Context) (int64, error)
 	// Everything reads all settings as of one moment.
 	Everything(ctx context.Context) (Everything, error)
+
+	// SaveRules stores what is set for the till as a whole.
+	SaveRules(ctx context.Context, r Rules) error
 
 	SaveChannel(ctx context.Context, c Channel) error
 	// DeleteChannel deletes a provider with its versions and its account.

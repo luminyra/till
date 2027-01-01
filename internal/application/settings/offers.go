@@ -143,6 +143,11 @@ func (s *Service) planPlan(ctx context.Context, op Operator, c SavePlan, all Eve
 		next.Amount, next.Currency = price.UnitAmount, strings.ToUpper(price.Currency)
 		next.Interval, next.IntervalCount = price.Interval, price.IntervalCount
 	}
+	if currency := cmp.Or(next.Currency, last.Currency); c.OnSale && c.StripePrice != "" && (repriced || !now.OnSale) {
+		if err := s.takes(all, "stripe_price", currency); err != nil {
+			return nil, err
+		}
+	}
 	fields := differs(map[string]bool{
 		"name": now.Name != c.Name, "trial_days": now.TrialDays != c.TrialDays, "user_selectable": now.UserSelectable != c.UserSelectable,
 		"on_sale": now.OnSale != c.OnSale, "stripe_price": last.StripePrice != c.StripePrice,
@@ -263,10 +268,14 @@ func (s *Service) planPack(op Operator, c SavePack, all Everything) (func(contex
 	}
 	c.Currency = strings.ToUpper(strings.TrimSpace(c.Currency))
 	c.CreditCurrency = strings.ToUpper(strings.TrimSpace(cmp.Or(c.CreditCurrency, c.Currency)))
-	if err := s.currency("currency", c.Currency); err != nil {
-		return nil, err
+	if c.OnSale {
+		if err := s.currency(all, "currency", c.Currency); err != nil {
+			return nil, err
+		}
 	}
 	switch {
+	case !domain.ValidCurrency(c.Currency):
+		return nil, domain.InvalidField("currency", "A currency is three letters, such as USD.")
 	case c.Amount <= 0 || c.Amount > 99_999_999:
 		return nil, domain.InvalidField("amount", "The price must be from 1 to 99999999 in the currency's smallest unit.")
 	case c.Credit <= 0 || c.Credit > domain.MaxPackCredit:

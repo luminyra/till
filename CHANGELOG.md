@@ -7,6 +7,17 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+The migration `0002_rules.sql` adds the tables `payment_rules` and `reconcile_schedule`. Update every replica before setting rules in the console: one of a version before still follows its configuration file.
+
+### Added
+
+- The currencies that payments may be made in, the time of the daily reconciliation and the days it takes can be set in the console, with `GET` and `PUT /v1/rules` of the admin API and a role of `admin.settings_roles`. They hold for the till as a whole, within about a second and without a restart. What is not set follows `payments.currencies`, `reconciliation.at` and `reconciliation.days` as before.
+- A currency cannot be taken off while a plan or pack on sale, the top-ups of an app or a provider that is on needs it. Taken off, it is so for new payments alone.
+
+### Changed
+
+- The job `till.reconcile` looks every minute whether the daily reconciliation is due, and runs each date once, on one replica. Its tick metrics count every look; `till.reconciliations` counts the days as before. A till that was down at the time now runs the reconciliation when it is back the same day, where it waited for the next day before.
+
 ## [0.21.0, sdk/go 0.2.0] - 2027-01-01
 
 Released as `v0.21.0` and `sdk/go/v0.2.0`.

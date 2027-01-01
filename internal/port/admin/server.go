@@ -37,8 +37,10 @@ type Config struct {
 	SettingsRoles []string
 	// CORSOrigins are the origins the console is served from.
 	CORSOrigins []string
-	// Currencies are those that payments may be made in; empty is any.
-	Currencies []string
+	// Defaults are the rules of the configuration file, and ReconcileOff says that
+	// it turns the daily reconciliation off.
+	Defaults     domain.Rules
+	ReconcileOff bool
 }
 
 // LiveSettings exposes the running configuration to the console.
@@ -167,6 +169,8 @@ func (s *Server) Handler() http.Handler {
 	read("GET /v1/ledger/accounts", s.ledgerAccounts)
 	read("GET /v1/ledger/entries", s.ledgerEntries)
 	read("GET /v1/audit", s.auditLog)
+	read("GET /v1/rules", s.rules)
+	setUp("PUT /v1/rules", s.saveRules)
 	read("GET /v1/providers", s.providers)
 	setUp("PUT /v1/providers/{provider}", s.saveProvider)
 	setUp("DELETE /v1/providers/{provider}", s.deleteProvider)
@@ -368,9 +372,10 @@ func (s *Server) me(_ *http.Request, c caller) (any, error) {
 		"test_providers": s.Live.Test()}, nil
 }
 
-// currencies are those that the configuration and the apps name.
+// currencies are those that the configuration, the rules and the apps name, and
+// those that the rules once named, in which there may be payments.
 func (s *Server) currencies() []string {
-	all := append(slices.Clone(s.Currencies), s.Live.Currencies()...)
+	all := append(slices.Clone(s.Defaults.Currencies), s.Live.Currencies()...)
 	slices.Sort(all)
 	return slices.Compact(all)
 }

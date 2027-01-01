@@ -527,3 +527,46 @@ type PriceCheck struct {
 	Interval      string `json:"interval"`
 	IntervalCount int    `json:"interval_count"`
 }
+
+// RuleValues are the rules of a till: the currencies of new payments, where none
+// is any, and the time, hh:mm in UTC, and days of the daily reconciliation.
+type RuleValues struct {
+	Currencies    []string `json:"currencies"`
+	ReconcileAt   string   `json:"reconcile_at"`
+	ReconcileDays int      `json:"reconcile_days"`
+}
+
+// RuleChoices are the rules that operators set. What is nil follows till's
+// configuration file.
+type RuleChoices struct {
+	Currencies    *[]string `json:"currencies"`
+	ReconcileAt   *string   `json:"reconcile_at"`
+	ReconcileDays *int      `json:"reconcile_days"`
+}
+
+// CurrencyUse is a provider, top_up, plan or pack, by its Kind, that needs a
+// currency now.
+type CurrencyUse struct {
+	Currency string `json:"currency"`
+	Kind     string `json:"kind"`
+	App      string `json:"app"`
+	ID       string `json:"id"`
+}
+
+type Rules struct {
+	RuleChoices
+	Revision      int64         `json:"revision"`
+	InForce       RuleValues    `json:"in_force"`
+	Configured    RuleValues    `json:"configured"`
+	Uses          []CurrencyUse `json:"uses"`
+	ReconcileOff  bool          `json:"reconcile_off"`
+	NextReconcile *time.Time    `json:"next_reconcile_time"`
+	UpdateTime    *time.Time    `json:"update_time"`
+	UpdatedBy     string        `json:"updated_by"`
+}
+
+// UpdateRulesRequest replaces all of the rules that were read at Revision.
+type UpdateRulesRequest struct {
+	RuleChoices
+	Revision int64 `json:"revision"`
+}

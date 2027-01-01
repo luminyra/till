@@ -42,8 +42,10 @@ type Config struct {
 	Providers *providers.Providers
 	// ConsoleApp is the app that operators sign in to, which is never served.
 	ConsoleApp string
-	Logger     *slog.Logger
-	Now        func() time.Time
+	// Defaults are the rules of the configuration file.
+	Defaults domain.Rules
+	Logger   *slog.Logger
+	Now      func() time.Time
 }
 
 // Settings are the settings in use. Its methods are safe for concurrent use.
@@ -59,6 +61,7 @@ type snapshot struct {
 	ids      []string // of the apps that are on.
 	keys     map[string]string
 	channels map[domain.Provider]channel
+	known    []string // the currencies that new payments were ever made in.
 }
 
 type app struct {
@@ -118,6 +121,7 @@ func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everyth
 	next := &snapshot{apps: map[string]app{}, keys: map[string]string{}, channels: map[domain.Provider]channel{},
 		use: payments.Settings{Apps: map[string]payments.App{}, Channels: map[domain.Provider]provider.Channel{}, Bills: map[domain.Provider]bool{},
 			Closed: map[domain.Provider]bool{}, Unusable: map[domain.Provider]bool{}, Accounts: map[domain.Provider]domain.ProviderAccount{}, Versions: map[domain.Provider]int{}}}
+	next.use.Rules, next.known = all.Rules.Over(s.Defaults), all.Rules.Known
 	var bundles []appstore.App
 	for _, a := range all.Apps {
 		if a.ID == s.ConsoleApp {
@@ -351,10 +355,12 @@ func (s *Settings) Test() []domain.Provider {
 	return out
 }
 
-// Currencies are those that the apps' top-ups and packs name.
+// Currencies are those that the rules name, or once did, and the apps' top-ups and
+// packs.
 func (s *Settings) Currencies() []string {
-	var out []string
-	for _, a := range s.now().use.Apps {
+	now := s.now()
+	out := slices.Concat(now.use.Rules.Currencies, now.known)
+	for _, a := range now.use.Apps {
 		out = append(out, a.TopUpCurrencies...)
 		for _, p := range a.Packs {
 			out = append(out, p.Currency, p.CreditCurrency)

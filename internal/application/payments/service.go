@@ -44,9 +44,6 @@ type App struct {
 
 // Config configures the service.
 type Config struct {
-	// Currencies are the currencies payments may be made in; empty takes
-	// any that Stripe takes.
-	Currencies []string
 	// PollAfter is how long a payment or refund that is not final goes
 	// unheard of before till asks Stripe about it.
 	PollAfter time.Duration
