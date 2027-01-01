@@ -53,6 +53,11 @@ const (
 	// first charge. It comes once per trial, and only while the
 	// subscription is still trialing.
 	SubscriptionTrialEnding Type = "subscription.trial_ending"
+	// SubscriptionExpiring tells that what is paid of a prepaid subscription, or
+	// its trial, ends in three days or less: nothing charges the customer by
+	// itself, so remind them to pay for the next period. It comes once for each
+	// end.
+	SubscriptionExpiring Type = "subscription.expiring"
 	// SubscriptionCancellationNeeded tells that a customer whom ward deleted
 	// has a subscription that goes on charging them, and that only they can
 	// cancel: one of the App Store. Ask them to, with its manageUrl. It
@@ -68,7 +73,7 @@ const (
 
 // Types lists every type till sends.
 var Types = []Type{PaymentSucceeded, PaymentFailed, PaymentCanceled, PaymentDisputed, RefundSucceeded, RefundFailed,
-	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, SubscriptionTrialEnding,
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionCanceled, SubscriptionTrialEnding, SubscriptionExpiring,
 	SubscriptionCancellationNeeded, InvoicePaid, InvoicePaymentFailed}
 
 // DefaultSubjectPrefix comes before the app and the type in the NATS
@@ -218,8 +223,12 @@ type Subscription struct {
 	CancelTime           time.Time `json:"cancelTime,omitzero"`
 	StripeSubscriptionID string    `json:"stripeSubscriptionId,omitempty"`
 	CreateTime           time.Time `json:"createTime"`
-	// Provider is stripe or appstore.
+	// Provider is stripe or appstore, or, for a prepaid one, alipay or wechatpay,
+	// which took its last payment.
 	Provider string `json:"provider,omitempty"`
+	// Prepaid is true when the customer pays it period by period, and it ends
+	// unless they pay for the next.
+	Prepaid bool `json:"prepaid,omitempty"`
 	// ManageURL is the page where the customer cancels or changes one that
 	// till cannot, as Apple's for the App Store.
 	ManageURL string `json:"manageUrl,omitempty"`

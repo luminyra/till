@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Released as `event/v0.4.0`.
+
+### Added
+
+- `SubscriptionExpiring`, `subscription.expiring`: the paid time of a prepaid subscription ends within three days. `Subscription.Prepaid` tells them.
+
+## [0.3.0] - 2026-12-27
+
+Released as `event/v0.3.0`.
+
 ### Added
 
 - `SubscriptionCancellationNeeded`, `subscription.cancellation_needed`: a customer whom ward deleted has a subscription in the App Store that only they can cancel. Its data is `SubscriptionData`; ask them to, with `manageUrl`.
