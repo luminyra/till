@@ -1,6 +1,6 @@
 {
   "name": "@luminyra/till",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Browser client for Luminyra Till",
   "homepage": "https://luminyra.dev/docs/till/",
   "bugs": "https://github.com/luminyra/till/issues",

@@ -7,6 +7,10 @@ The `api`, `event` and `sdk` modules keep their own changelogs.
 
 ## [Unreleased]
 
+## [0.23.0, sdk/go 0.4.0, sdk/typescript 0.2.0, sdk/swift 0.2.0, sdk/kotlin 0.3.0] - 2027-01-01
+
+Released as `v0.23.0`, `sdk/go/v0.4.0`, `sdk/typescript/v0.2.0`, `sdk/swift/v0.2.0` and `sdk/kotlin/v0.3.0`.
+
 The migration `0003_prepaid.sql` adds columns to `subscriptions` and `invoices`, and `0004_simulated.sql` the tables `simulated_trades` and `simulated_refunds`. Update every replica before giving a plan a price of its own: one of a version before asks Stripe about its subscriptions.
 
 ### Added

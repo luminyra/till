@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Released as `sdk/go/v0.4.0`.
+
 ### Added
 
 - `Events.SubscriptionExpiring`.
